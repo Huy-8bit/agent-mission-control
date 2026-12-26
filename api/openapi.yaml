@@ -1,0 +1,771 @@
+openapi: 3.1.0
+info:
+  title: Agent Mission Control API
+  version: 1.0.0
+  description: |
+    All paths are under /api/v1. Errors use the Error schema. A null value means "not known".
+    Lists that can grow use an opaque cursor: pass next_cursor as cursor; a null next_cursor is the end.
+servers: [{ url: /api/v1 }]
+security: [{ cookie: [] }, { bearer: [] }]
+tags: [{ name: auth }, { name: overview }, { name: workspaces }, { name: sessions }, { name: agents }, { name: tasks }, { name: executions }, { name: factory }, { name: events }, { name: outputs }, { name: attachments }, { name: inbox }, { name: assistant }, { name: approvals }, { name: analytics }, { name: admin }, { name: collector }]
+
+paths:
+  /auth/login:
+    post:
+      tags: [auth]
+      security: []
+      summary: Exchange a one-time code or an admin/viewer token for a session cookie
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [secret], properties: { secret: { type: string } } } } } }
+      responses: { "200": { description: ok, content: { application/json: { schema: { $ref: "#/components/schemas/Me" } } } }, default: { $ref: "#/components/responses/Error" } }
+  /auth/logout:
+    post: { tags: [auth], responses: { "204": { description: ok }, default: { $ref: "#/components/responses/Error" } } }
+  /auth/me:
+    get: { tags: [auth], responses: { "200": { description: ok, content: { application/json: { schema: { $ref: "#/components/schemas/Me" } } } }, default: { $ref: "#/components/responses/Error" } } }
+  /auth/login-codes:
+    post:
+      tags: [auth]
+      summary: Create a one-time login code (admin token; used by "amc login")
+      responses: { "201": { description: ok, content: { application/json: { schema: { type: object, required: [code, url, expires_at], properties: { code: { type: string }, url: { type: string }, expires_at: { type: string, format: date-time } } } } } }, default: { $ref: "#/components/responses/Error" } }
+
+  /overview:
+    get:
+      tags: [overview]
+      parameters: [{ $ref: "#/components/parameters/workspace_id" }, { $ref: "#/components/parameters/project_id" }, { $ref: "#/components/parameters/repository_id" }, { $ref: "#/components/parameters/provider" }, { $ref: "#/components/parameters/machine_id" }, { $ref: "#/components/parameters/from" }, { $ref: "#/components/parameters/to" }]
+      responses: { "200": { description: ok, content: { application/json: { schema: { $ref: "#/components/schemas/Overview" } } } }, default: { $ref: "#/components/responses/Error" } }
+  /analytics:
+    get:
+      tags: [analytics]
+      parameters: [{ $ref: "#/components/parameters/workspace_id" }, { $ref: "#/components/parameters/project_id" }, { $ref: "#/components/parameters/repository_id" }, { $ref: "#/components/parameters/provider" }, { $ref: "#/components/parameters/machine_id" }, { $ref: "#/components/parameters/from" }, { $ref: "#/components/parameters/to" }]
+      responses: { "200": { description: ok, content: { application/json: { schema: { $ref: "#/components/schemas/Analytics" } } } }, default: { $ref: "#/components/responses/Error" } }
+  /usage:
+    get: { tags: [analytics], summary: "Limits of the plan of each account, as the provider reports them, and an estimate from the logs", responses: { "200": { description: ok, content: { application/json: { schema: { type: object, required: [items], properties: { items: { type: array, items: { $ref: "#/components/schemas/AccountUsage" } } } } } } }, default: { $ref: "#/components/responses/Error" } } }
+
+  /workspaces:
+    get: { tags: [workspaces], responses: { "200": { description: ok, content: { application/json: { schema: { type: object, required: [items], properties: { items: { type: array, items: { $ref: "#/components/schemas/Workspace" } } } } } } }, default: { $ref: "#/components/responses/Error" } } }
+    post:
+      tags: [workspaces]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/WorkspaceInput" } } } }
+      responses: { "201": { description: ok, content: { application/json: { schema: { $ref: "#/components/schemas/Workspace" } } } }, default: { $ref: "#/components/responses/Error" } }
+  /workspaces/{id}:
+    parameters: [{ $ref: "#/components/parameters/id" }]
+    get: { tags: [workspaces], responses: { "200": { description: ok, content: { application/json: { schema: { $ref: "#/components/schemas/Workspace" } } } }, default: { $ref: "#/components/responses/Error" } } }
+    patch:
+      tags: [workspaces]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/WorkspaceInput" } } } }
+      responses: { "200": { description: ok, content: { application/json: { schema: { $ref: "#/components/schemas/Workspace" } } } }, default: { $ref: "#/components/responses/Error" } }
+    delete:
+      tags: [workspaces]
+      summary: Archive a workspace. Its repositories return to Inbox; nothing is deleted
+      responses: { "204": { description: ok }, default: { $ref: "#/components/responses/Error" } }
+  /projects:
+    get: { tags: [workspaces], parameters: [{ $ref: "#/components/parameters/workspace_id" }], responses: { "200": { description: ok, content: { application/json: { schema: { type: object, required: [items], properties: { items: { type: array, items: { $ref: "#/components/schemas/Project" } } } } } } }, default: { $ref: "#/components/responses/Error" } } }
+  /projects/{id}:
+    parameters: [{ $ref: "#/components/parameters/id" }]
+    put:
+      tags: [workspaces]
+      summary: Create or replace a project. The caller chooses the ID. What lies in its folder and is still in Inbox moves to its workspace
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/ProjectInput" } } } }
+      responses: { "200": { description: ok, content: { application/json: { schema: { $ref: "#/components/schemas/Project" } } } }, default: { $ref: "#/components/responses/Error" } }
+    delete: { tags: [workspaces], responses: { "204": { description: ok }, default: { $ref: "#/components/responses/Error" } } }
+  /repositories:
+    get: { tags: [workspaces], parameters: [{ $ref: "#/components/parameters/workspace_id" }, { $ref: "#/components/parameters/project_id" }], responses: { "200": { description: ok, content: { application/json: { schema: { type: object, required: [items], properties: { items: { type: array, items: { $ref: "#/components/schemas/Repository" } } } } } } }, default: { $ref: "#/components/responses/Error" } } }
+  /repositories/{id}:
+    parameters: [{ $ref: "#/components/parameters/id" }]
+    patch:
+      tags: [workspaces]
+      summary: Assign a repository to a workspace or project. Its sessions and inferred tasks move with it
+      requestBody: { required: true, content: { application/json: { schema: { type: object, properties: { workspace_id: { type: string, format: uuid }, project_id: { type: [string, "null"], format: uuid }, name: { type: string } } } } } }
+      responses: { "200": { description: ok, content: { application/json: { schema: { $ref: "#/components/schemas/Repository" } } } }, default: { $ref: "#/components/responses/Error" } }
+  /machines:
+    get: { tags: [admin], responses: { "200": { description: ok, content: { application/json: { schema: { type: object, required: [items], properties: { items: { type: array, items: { $ref: "#/components/schemas/Machine" } } } } } } }, default: { $ref: "#/components/responses/Error" } } }
+  /machines/{id}:
+    parameters: [{ $ref: "#/components/parameters/id" }]
+    patch:
+      tags: [admin]
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [display_name], properties: { display_name: { type: string } } } } } }
+      responses: { "200": { description: ok, content: { application/json: { schema: { $ref: "#/components/schemas/Machine" } } } }, default: { $ref: "#/components/responses/Error" } }
+  /machines/{id}/scan-directory:
+    parameters: [{ $ref: "#/components/parameters/id" }]
+    post:
+      tags: [admin]
+      summary: List the documents and agents of an allowed folder on that machine, by name
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [directory], properties: { directory: { type: string } } } } } }
+      responses: { "200": { description: ok, content: { application/json: { schema: { type: object, required: [directory, scan], properties: { directory: { type: string }, scan: { $ref: "#/components/schemas/FolderScan" } } } } } }, default: { $ref: "#/components/responses/Error" } }
+  /factory:
+    get: { tags: [factory], summary: Roles and workflows, responses: { "200": { description: ok, content: { application/json: { schema: { $ref: "#/components/schemas/Factory" } } } }, default: { $ref: "#/components/responses/Error" } } }
+  /factory/roles/{id}:
+    parameters: [{ $ref: "#/components/parameters/id" }]
+    put:
+      tags: [factory]
+      summary: Create or replace a role. The caller chooses the ID
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/AgentRoleInput" } } } }
+      responses: { "200": { description: ok, content: { application/json: { schema: { $ref: "#/components/schemas/AgentRole" } } } }, default: { $ref: "#/components/responses/Error" } }
+    delete: { tags: [factory], responses: { "204": { description: ok }, default: { $ref: "#/components/responses/Error" } } }
+  /factory/workflows/{id}:
+    parameters: [{ $ref: "#/components/parameters/id" }]
+    put:
+      tags: [factory]
+      summary: Create or replace a workflow. The caller chooses the ID
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/WorkflowInput" } } } }
+      responses: { "200": { description: ok, content: { application/json: { schema: { $ref: "#/components/schemas/Workflow" } } } }, default: { $ref: "#/components/responses/Error" } }
+    delete: { tags: [factory], responses: { "204": { description: ok }, default: { $ref: "#/components/responses/Error" } } }
+  /machines/{id}/choose-directory:
+    parameters: [{ $ref: "#/components/parameters/id" }]
+    post:
+      tags: [admin]
+      summary: Open the folder window on that machine and wait for the person there
+      description: The chosen folder becomes an allowed directory of the collector. The answer is null if the person closed the window. It can take three minutes.
+      requestBody: { required: true, content: { application/json: { schema: { type: object, properties: { language: { type: string, enum: [en, vi] } } } } } }
+      responses: { "200": { description: ok, content: { application/json: { schema: { type: object, required: [directory], properties: { directory: { type: [string, "null"] } } } } } }, default: { $ref: "#/components/responses/Error" } }
+
+  /sessions:
+    get:
+      tags: [sessions]
+      parameters: [{ $ref: "#/components/parameters/workspace_id" }, { $ref: "#/components/parameters/project_id" }, { $ref: "#/components/parameters/repository_id" }, { $ref: "#/components/parameters/provider" }, { $ref: "#/components/parameters/machine_id" }, { $ref: "#/components/parameters/from" }, { $ref: "#/components/parameters/to" }, { name: status, in: query, description: Comma-separated, schema: { type: string } }, { $ref: "#/components/parameters/q" }, { $ref: "#/components/parameters/cursor" }, { $ref: "#/components/parameters/limit" }]
+      responses: { "200": { description: ok, content: { application/json: { schema: { type: object, required: [items, next_cursor], properties: { items: { type: array, items: { $ref: "#/components/schemas/Session" } }, next_cursor: { type: [string, "null"] } } } } } }, default: { $ref: "#/components/responses/Error" } }
+  /sessions/{id}:
+    parameters: [{ $ref: "#/components/parameters/id" }]
+    get: { tags: [sessions], responses: { "200": { description: ok, content: { application/json: { schema: { $ref: "#/components/schemas/Session" } } } }, default: { $ref: "#/components/responses/Error" } } }
+  /sessions/{id}/resume:
+    parameters: [{ $ref: "#/components/parameters/id" }]
+    post:
+      tags: [sessions]
+      summary: Continue a session that is not running, as a new attempt of its task
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [prompt], properties: { prompt: { type: string }, permission_mode: { type: string }, max_duration_sec: { type: integer } } } } } }
+      responses: { "202": { description: queued, content: { application/json: { schema: { $ref: "#/components/schemas/Execution" } } } }, default: { $ref: "#/components/responses/Error" } }
+
+  /graph:
+    get:
+      tags: [agents]
+      summary: Agents, their relationships and tasks. Give one of session_id, task_id, or workspace filters
+      parameters: [{ name: session_id, in: query, schema: { type: string, format: uuid } }, { name: task_id, in: query, schema: { type: string, format: uuid } }, { $ref: "#/components/parameters/workspace_id" }, { $ref: "#/components/parameters/project_id" }, { name: active, in: query, description: Only agents that are active or were active in the last hour, schema: { type: boolean } }, { $ref: "#/components/parameters/limit" }]
+      responses: { "200": { description: ok, content: { application/json: { schema: { $ref: "#/components/schemas/Graph" } } } }, default: { $ref: "#/components/responses/Error" } }
+  /agents/{id}:
+    parameters: [{ $ref: "#/components/parameters/id" }]
+    get: { tags: [agents], responses: { "200": { description: ok, content: { application/json: { schema: { $ref: "#/components/schemas/Agent" } } } }, default: { $ref: "#/components/responses/Error" } } }
+  /tool-calls:
+    get:
+      tags: [agents]
+      parameters: [{ name: session_id, in: query, schema: { type: string, format: uuid } }, { name: agent_id, in: query, schema: { type: string, format: uuid } }, { name: task_id, in: query, schema: { type: string, format: uuid } }, { name: kind, in: query, schema: { type: string } }, { name: status, in: query, schema: { type: string } }, { $ref: "#/components/parameters/cursor" }, { $ref: "#/components/parameters/limit" }]
+      responses: { "200": { description: ok, content: { application/json: { schema: { type: object, required: [items, next_cursor], properties: { items: { type: array, items: { $ref: "#/components/schemas/ToolCall" } }, next_cursor: { type: [string, "null"] } } } } } }, default: { $ref: "#/components/responses/Error" } }
+  /timeline:
+    get:
+      tags: [agents]
+      summary: Hierarchical spans of a session or task
+      parameters: [{ name: session_id, in: query, schema: { type: string, format: uuid } }, { name: task_id, in: query, schema: { type: string, format: uuid } }, { $ref: "#/components/parameters/limit" }]
+      responses: { "200": { description: ok, content: { application/json: { schema: { $ref: "#/components/schemas/Timeline" } } } }, default: { $ref: "#/components/responses/Error" } }
+
+  /tasks:
+    get:
+      tags: [tasks]
+      parameters: [{ $ref: "#/components/parameters/workspace_id" }, { $ref: "#/components/parameters/project_id" }, { $ref: "#/components/parameters/repository_id" }, { $ref: "#/components/parameters/provider" }, { $ref: "#/components/parameters/from" }, { $ref: "#/components/parameters/to" }, { name: status, in: query, description: Comma-separated, schema: { type: string } }, { name: origin, in: query, description: Comma-separated, schema: { type: string } }, { name: parent_id, in: query, schema: { type: string, format: uuid } }, { name: session_id, in: query, schema: { type: string, format: uuid } }, { name: tag, in: query, schema: { type: string } }, { name: view, in: query, description: "attention: has an open item in the inbox. running: at work or queued. recent: ended in the last 7 days. A task is in one of these three at most. tracked: all real work. discovered, inferred and history are what Mission Control found by itself", schema: { type: string, enum: [focus, tracked, running, attention, recent, discovered, inferred, history, unknown, archived] } }, { $ref: "#/components/parameters/q" }, { $ref: "#/components/parameters/cursor" }, { $ref: "#/components/parameters/limit" }]
+      responses: { "200": { description: ok, content: { application/json: { schema: { type: object, required: [items, next_cursor], properties: { items: { type: array, items: { $ref: "#/components/schemas/Task" } }, next_cursor: { type: [string, "null"] } } } } } }, default: { $ref: "#/components/responses/Error" } }
+    post:
+      tags: [tasks]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/TaskCreate" } } } }
+      responses: { "201": { description: ok, content: { application/json: { schema: { $ref: "#/components/schemas/TaskDetail" } } } }, default: { $ref: "#/components/responses/Error" } }
+  /tasks/{id}:
+    parameters: [{ $ref: "#/components/parameters/id" }]
+    get: { tags: [tasks], responses: { "200": { description: ok, content: { application/json: { schema: { $ref: "#/components/schemas/TaskDetail" } } } }, default: { $ref: "#/components/responses/Error" } } }
+    patch:
+      tags: [tasks]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/TaskPatch" } } } }
+      responses: { "200": { description: ok, content: { application/json: { schema: { $ref: "#/components/schemas/TaskDetail" } } } }, default: { $ref: "#/components/responses/Error" } }
+  /tasks/{id}/status:
+    parameters: [{ $ref: "#/components/parameters/id" }]
+    post:
+      tags: [tasks]
+      summary: Set the status as a user decision. 409 if the transition is not allowed. Does not stop a running execution
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [status], properties: { status: { $ref: "#/components/schemas/TaskStatus" }, reason: { type: string } } } } } }
+      responses: { "200": { description: ok, content: { application/json: { schema: { $ref: "#/components/schemas/TaskDetail" } } } }, default: { $ref: "#/components/responses/Error" } }
+  /tasks/{id}/dependencies:
+    parameters: [{ $ref: "#/components/parameters/id" }]
+    post:
+      tags: [tasks]
+      summary: This task depends on another. 409 if it would make a cycle
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [depends_on_id], properties: { depends_on_id: { type: string, format: uuid } } } } } }
+      responses: { "204": { description: ok }, default: { $ref: "#/components/responses/Error" } }
+  /tasks/{id}/dependencies/{dep_id}:
+    parameters: [{ $ref: "#/components/parameters/id" }, { name: dep_id, in: path, required: true, schema: { type: string, format: uuid } }]
+    delete: { tags: [tasks], responses: { "204": { description: ok }, default: { $ref: "#/components/responses/Error" } } }
+  /tasks/{id}/sessions:
+    parameters: [{ $ref: "#/components/parameters/id" }]
+    post:
+      tags: [tasks]
+      summary: Link a session to this task
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [session_id], properties: { session_id: { type: string, format: uuid } } } } } }
+      responses: { "204": { description: ok }, default: { $ref: "#/components/responses/Error" } }
+  /tasks/{id}/merge:
+    parameters: [{ $ref: "#/components/parameters/id" }]
+    post:
+      tags: [tasks]
+      summary: Merge this discovered or inferred task into another task of the same workspace
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [into_task_id], properties: { into_task_id: { type: string, format: uuid } } } } } }
+      responses: { "200": { description: the target, content: { application/json: { schema: { $ref: "#/components/schemas/TaskDetail" } } } }, default: { $ref: "#/components/responses/Error" } }
+  /tasks/{id}/messages:
+    parameters: [{ $ref: "#/components/parameters/id" }]
+    post:
+      tags: [tasks]
+      summary: Write to an agent of a task. It goes the way that GET /channel describes
+      description: "Give the mechanism that the person saw. If the way has changed since then, the answer is 409 channel_changed and nothing is sent. The same id twice is one message."
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [text], properties: { id: { type: string, format: uuid }, text: { type: string }, session_id: { type: string, format: uuid }, agent_id: { type: string, format: uuid }, model: { type: string }, effort: { type: string }, permission_mode: { type: string }, attachment_ids: { type: array, items: { type: string, format: uuid } }, mechanism: { type: string, enum: [direct, parent_agent, queued, resume] }, scope: { $ref: "#/components/schemas/Scope" } } } } } }
+      responses: { "202": { description: ok, content: { application/json: { schema: { $ref: "#/components/schemas/TaskMessage" } } } }, default: { $ref: "#/components/responses/Error" } }
+  /tasks/{id}/messages/{message_id}:
+    parameters: [{ $ref: "#/components/parameters/id" }, { name: message_id, in: path, required: true, schema: { type: string, format: uuid } }]
+    delete: { tags: [tasks], summary: Remove a message that was not sent, responses: { "204": { description: ok }, default: { $ref: "#/components/responses/Error" } } }
+  /tasks/{id}/send-back:
+    parameters: [{ $ref: "#/components/parameters/id" }]
+    post:
+      tags: [tasks]
+      summary: Give the result of a stage to an earlier stage, and run the stages after that one again
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [to_task_id], properties: { to_task_id: { type: string, format: uuid }, text: { type: string } } } } } }
+      responses: { "202": { description: ok, content: { application/json: { schema: { $ref: "#/components/schemas/Execution" } } } }, default: { $ref: "#/components/responses/Error" } }
+  /tasks/{id}/run:
+    parameters: [{ $ref: "#/components/parameters/id" }]
+    post:
+      tags: [tasks]
+      summary: Queue a new attempt with the task's execution configuration
+      responses: { "202": { description: queued, content: { application/json: { schema: { $ref: "#/components/schemas/Execution" } } } }, default: { $ref: "#/components/responses/Error" } }
+  /task-graph:
+    get:
+      tags: [tasks]
+      parameters: [{ $ref: "#/components/parameters/workspace_id" }, { $ref: "#/components/parameters/project_id" }, { name: task_id, in: query, description: Only tasks connected to this one, schema: { type: string, format: uuid } }]
+      responses: { "200": { description: ok, content: { application/json: { schema: { type: object, required: [tasks, dependencies, truncated], properties: { tasks: { type: array, items: { $ref: "#/components/schemas/Task" } }, dependencies: { type: array, items: { $ref: "#/components/schemas/TaskDependency" } }, truncated: { type: boolean } } } } } }, default: { $ref: "#/components/responses/Error" } }
+
+  /executions/{id}:
+    parameters: [{ $ref: "#/components/parameters/id" }]
+    get: { tags: [executions], responses: { "200": { description: ok, content: { application/json: { schema: { $ref: "#/components/schemas/Execution" } } } }, default: { $ref: "#/components/responses/Error" } } }
+  /executions/{id}/cancel:
+    parameters: [{ $ref: "#/components/parameters/id" }]
+    post:
+      tags: [executions]
+      summary: Stop the provider process. Queued attempts are cancelled at once
+      responses: { "202": { description: ok, content: { application/json: { schema: { $ref: "#/components/schemas/Execution" } } } }, default: { $ref: "#/components/responses/Error" } }
+  /execution-targets:
+    get:
+      tags: [executions]
+      summary: Machine and provider pairs that can run tasks now, or why they cannot
+      responses: { "200": { description: ok, content: { application/json: { schema: { type: object, required: [items], properties: { items: { type: array, items: { $ref: "#/components/schemas/ExecutionTarget" } } } } } } }, default: { $ref: "#/components/responses/Error" } }
+
+  /events:
+    get:
+      tags: [events]
+      parameters: [{ $ref: "#/components/parameters/workspace_id" }, { $ref: "#/components/parameters/project_id" }, { $ref: "#/components/parameters/provider" }, { $ref: "#/components/parameters/machine_id" }, { $ref: "#/components/parameters/from" }, { $ref: "#/components/parameters/to" }, { name: session_id, in: query, schema: { type: string, format: uuid } }, { name: task_id, in: query, schema: { type: string, format: uuid } }, { name: agent_id, in: query, schema: { type: string, format: uuid } }, { name: execution_id, in: query, schema: { type: string, format: uuid } }, { name: correlation_id, in: query, schema: { type: string } }, { name: type, in: query, description: Comma-separated; a trailing .* matches a group, schema: { type: string } }, { name: severity, in: query, description: Comma-separated, schema: { type: string } }, { $ref: "#/components/parameters/q" }, { name: order, in: query, schema: { type: string, enum: [desc, asc], default: desc } }, { $ref: "#/components/parameters/cursor" }, { $ref: "#/components/parameters/limit" }]
+      responses: { "200": { description: "ok (payload is included)", content: { application/json: { schema: { type: object, required: [items, next_cursor], properties: { items: { type: array, items: { $ref: "#/components/schemas/Event" } }, next_cursor: { type: [string, "null"] } } } } } }, default: { $ref: "#/components/responses/Error" } }
+  /events/{event_id}:
+    parameters: [{ name: event_id, in: path, required: true, schema: { type: string, format: uuid } }]
+    get: { tags: [events], responses: { "200": { description: ok, content: { application/json: { schema: { $ref: "#/components/schemas/Event" } } } }, default: { $ref: "#/components/responses/Error" } } }
+  /stream:
+    get:
+      tags: [events]
+      summary: Server-Sent Events
+      description: |
+        Messages: `event: event` (data: Event without payload, id: seq); `event: change` (data: {"kinds": [...]}, projections that
+        changed without an event, such as machines, settings, notifications); `event: reset` (refetch everything);
+        `event: hello` (data: {"seq": n}). `event: ping` is sent every 15 seconds; reconnect after about 40 seconds of silence. Resume with Last-Event-ID or ?after=seq.
+      parameters: [{ $ref: "#/components/parameters/workspace_id" }, { name: after, in: query, schema: { type: integer, format: int64 } }]
+      responses: { "200": { description: stream, content: { text/event-stream: { schema: { type: string } } } }, default: { $ref: "#/components/responses/Error" } }
+
+  /changes:
+    get:
+      tags: [outputs]
+      parameters: [{ $ref: "#/components/parameters/workspace_id" }, { $ref: "#/components/parameters/project_id" }, { name: session_id, in: query, schema: { type: string, format: uuid } }, { name: task_id, in: query, schema: { type: string, format: uuid } }, { name: agent_id, in: query, schema: { type: string, format: uuid } }, { name: include_reads, in: query, schema: { type: boolean, default: false } }, { $ref: "#/components/parameters/q" }, { $ref: "#/components/parameters/cursor" }, { $ref: "#/components/parameters/limit" }]
+      responses: { "200": { description: ok, content: { application/json: { schema: { type: object, required: [items, next_cursor], properties: { items: { type: array, items: { $ref: "#/components/schemas/FileChange" } }, next_cursor: { type: [string, "null"] } } } } } }, default: { $ref: "#/components/responses/Error" } }
+  /artifacts:
+    get:
+      tags: [outputs]
+      parameters: [{ $ref: "#/components/parameters/workspace_id" }, { $ref: "#/components/parameters/project_id" }, { name: session_id, in: query, schema: { type: string, format: uuid } }, { name: task_id, in: query, schema: { type: string, format: uuid } }, { name: kind, in: query, schema: { type: string } }, { $ref: "#/components/parameters/cursor" }, { $ref: "#/components/parameters/limit" }]
+      responses: { "200": { description: ok (without content), content: { application/json: { schema: { type: object, required: [items, next_cursor], properties: { items: { type: array, items: { $ref: "#/components/schemas/Artifact" } }, next_cursor: { type: [string, "null"] } } } } } }, default: { $ref: "#/components/responses/Error" } }
+  /artifacts/{id}:
+    parameters: [{ $ref: "#/components/parameters/id" }]
+    get: { tags: [outputs], responses: { "200": { description: with content, content: { application/json: { schema: { $ref: "#/components/schemas/Artifact" } } } }, default: { $ref: "#/components/responses/Error" } } }
+
+  /approvals:
+    get:
+      tags: [approvals]
+      parameters: [{ $ref: "#/components/parameters/workspace_id" }, { $ref: "#/components/parameters/project_id" }, { name: status, in: query, description: Comma-separated, schema: { type: string } }, { name: session_id, in: query, schema: { type: string, format: uuid } }, { name: task_id, in: query, schema: { type: string, format: uuid } }, { $ref: "#/components/parameters/cursor" }, { $ref: "#/components/parameters/limit" }]
+      responses: { "200": { description: ok, content: { application/json: { schema: { type: object, required: [items, next_cursor], properties: { items: { type: array, items: { $ref: "#/components/schemas/Approval" } }, next_cursor: { type: [string, "null"] } } } } } }, default: { $ref: "#/components/responses/Error" } }
+  /approvals/{id}/decision:
+    parameters: [{ $ref: "#/components/parameters/id" }]
+    post:
+      tags: [approvals]
+      summary: Approve or reject. 409 if it is not decidable, already resolved or expired
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [decision], properties: { decision: { type: string, enum: [approve, reject] }, reason: { type: string } } } } } }
+      responses: { "200": { description: ok, content: { application/json: { schema: { $ref: "#/components/schemas/Approval" } } } }, default: { $ref: "#/components/responses/Error" } }
+
+  /providers:
+    get:
+      tags: [admin]
+      summary: What each machine's collector declares
+      responses: { "200": { description: ok, content: { application/json: { schema: { type: object, required: [items], properties: { items: { type: array, items: { $ref: "#/components/schemas/ProviderStatus" } } } } } } }, default: { $ref: "#/components/responses/Error" } }
+  /notifications:
+    get:
+      tags: [admin]
+      parameters: [{ name: unread, in: query, schema: { type: boolean } }, { $ref: "#/components/parameters/limit" }]
+      responses: { "200": { description: ok, content: { application/json: { schema: { type: object, required: [items, unread], properties: { items: { type: array, items: { $ref: "#/components/schemas/Notification" } }, unread: { type: integer } } } } } }, default: { $ref: "#/components/responses/Error" } }
+  /notifications/read:
+    post:
+      tags: [admin]
+      summary: Mark the given notifications as read, or all of them if ids is empty
+      requestBody: { required: true, content: { application/json: { schema: { type: object, properties: { ids: { type: array, items: { type: string, format: uuid } } } } } } }
+      responses: { "204": { description: ok }, default: { $ref: "#/components/responses/Error" } }
+  /settings:
+    get: { tags: [admin], responses: { "200": { description: ok, content: { application/json: { schema: { $ref: "#/components/schemas/Settings" } } } }, default: { $ref: "#/components/responses/Error" } } }
+    put:
+      tags: [admin]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/Settings" } } } }
+      responses: { "200": { description: ok, content: { application/json: { schema: { $ref: "#/components/schemas/Settings" } } } }, default: { $ref: "#/components/responses/Error" } }
+  /tokens:
+    get: { tags: [admin], responses: { "200": { description: ok, content: { application/json: { schema: { type: object, required: [items], properties: { items: { type: array, items: { $ref: "#/components/schemas/Token" } } } } } } }, default: { $ref: "#/components/responses/Error" } } }
+    post:
+      tags: [admin]
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [name, role], properties: { name: { type: string }, role: { type: string, enum: [admin, viewer, collector, mcp] }, workspace_id: { type: string, format: uuid, description: Required for mcp } } } } } }
+      responses: { "201": { description: The secret is shown once, content: { application/json: { schema: { type: object, required: [token, secret], properties: { token: { $ref: "#/components/schemas/Token" }, secret: { type: string } } } } } }, default: { $ref: "#/components/responses/Error" } }
+  /tokens/{id}:
+    parameters: [{ $ref: "#/components/parameters/id" }]
+    delete: { tags: [admin], responses: { "204": { description: revoked }, default: { $ref: "#/components/responses/Error" } } }
+  /audit:
+    get:
+      tags: [admin]
+      parameters: [{ $ref: "#/components/parameters/cursor" }, { $ref: "#/components/parameters/limit" }]
+      responses: { "200": { description: ok, content: { application/json: { schema: { type: object, required: [items, next_cursor], properties: { items: { type: array, items: { $ref: "#/components/schemas/AuditEntry" } }, next_cursor: { type: [string, "null"] } } } } } }, default: { $ref: "#/components/responses/Error" } }
+  /system:
+    get: { tags: [admin], responses: { "200": { description: ok, content: { application/json: { schema: { $ref: "#/components/schemas/System" } } } }, default: { $ref: "#/components/responses/Error" } } }
+  /app:
+    get: { tags: [admin], summary: Where the source of this app is and how its last update went, responses: { "200": { description: ok, content: { application/json: { schema: { $ref: "#/components/schemas/AppInfo" } } } }, default: { $ref: "#/components/responses/Error" } } }
+  /app/update:
+    post: { tags: [admin], summary: "Install the source as it is now, after a trial on a copy of the data", requestBody: { required: true, content: { application/json: { schema: { type: object, properties: { task_id: { type: [string, "null"], format: uuid, description: The task that changed the source } } } } } }, responses: { "202": { description: started }, default: { $ref: "#/components/responses/Error" } } }
+  /app/improve:
+    post: { tags: [admin], summary: Start a task that changes this app, requestBody: { required: true, content: { application/json: { schema: { type: object, required: [text], properties: { text: { type: string } } } } } }, responses: { "201": { description: created, content: { application/json: { schema: { $ref: "#/components/schemas/TaskDetail" } } } }, default: { $ref: "#/components/responses/Error" } } }
+  /dead-letters:
+    get:
+      tags: [admin]
+      parameters: [{ $ref: "#/components/parameters/cursor" }, { $ref: "#/components/parameters/limit" }]
+      responses: { "200": { description: ok, content: { application/json: { schema: { type: object, required: [items, next_cursor], properties: { items: { type: array, items: { $ref: "#/components/schemas/DeadLetter" } }, next_cursor: { type: [string, "null"] } } } } } }, default: { $ref: "#/components/responses/Error" } }
+  /dead-letters/{id}/retry:
+    parameters: [{ $ref: "#/components/parameters/id" }]
+    post: { tags: [admin], responses: { "200": { description: ok, content: { application/json: { schema: { type: object, required: [accepted], properties: { accepted: { type: boolean }, reason: { type: string } } } } } }, default: { $ref: "#/components/responses/Error" } } }
+
+  /attachments:
+    get:
+      tags: [attachments]
+      parameters: [{ $ref: "#/components/parameters/workspace_id" }, { name: task_id, in: query, schema: { type: string, format: uuid } }, { name: project_id, in: query, schema: { type: string, format: uuid } }, { $ref: "#/components/parameters/q" }, { $ref: "#/components/parameters/cursor" }, { $ref: "#/components/parameters/limit" }]
+      responses: { "200": { description: ok, content: { application/json: { schema: { type: object, required: [items, next_cursor], properties: { items: { type: array, items: { $ref: "#/components/schemas/Attachment" } }, next_cursor: { type: [string, "null"] } } } } } }, default: { $ref: "#/components/responses/Error" } }
+    post:
+      tags: [attachments]
+      summary: Upload one file. The body is the file itself. Its content decides the type, not its name
+      parameters: [{ name: name, in: query, required: true, schema: { type: string } }, { $ref: "#/components/parameters/workspace_id" }]
+      requestBody: { required: true, content: { application/octet-stream: { schema: { type: string, format: binary } } } }
+      responses: { "201": { description: ok, content: { application/json: { schema: { $ref: "#/components/schemas/Attachment" } } } }, default: { $ref: "#/components/responses/Error" } }
+  /attachments/{id}:
+    parameters: [{ $ref: "#/components/parameters/id" }]
+    get: { tags: [attachments], responses: { "200": { description: ok, content: { application/json: { schema: { $ref: "#/components/schemas/Attachment" } } } }, default: { $ref: "#/components/responses/Error" } } }
+    delete: { tags: [attachments], summary: "Delete a file and its links. A run that has it already keeps its copy until the run is cleaned up", responses: { "204": { description: ok }, default: { $ref: "#/components/responses/Error" } } }
+  /attachments/{id}/content:
+    parameters: [{ $ref: "#/components/parameters/id" }]
+    get:
+      tags: [attachments]
+      parameters: [{ name: inline, in: query, description: "Show images and PDF in the browser. Everything else is always a download", schema: { type: boolean } }]
+      responses: { "200": { description: The file, content: { application/octet-stream: { schema: { type: string, format: binary } } } }, default: { $ref: "#/components/responses/Error" } }
+  /attachments/{id}/text:
+    parameters: [{ $ref: "#/components/parameters/id" }]
+    get: { tags: [attachments], summary: The text that agents and previews get, responses: { "200": { description: ok, content: { application/json: { schema: { type: object, required: [text, truncated], properties: { text: { type: string }, truncated: { type: boolean } } } } } }, default: { $ref: "#/components/responses/Error" } } }
+  /attachments/{id}/links:
+    parameters: [{ $ref: "#/components/parameters/id" }]
+    post: { tags: [attachments], summary: Link a file to a task or a project of the same workspace, requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/AttachmentLink" } } } }, responses: { "200": { description: ok, content: { application/json: { schema: { $ref: "#/components/schemas/Attachment" } } } }, default: { $ref: "#/components/responses/Error" } } }
+    delete: { tags: [attachments], parameters: [{ name: task_id, in: query, schema: { type: string, format: uuid } }, { name: project_id, in: query, schema: { type: string, format: uuid } }], responses: { "204": { description: ok }, default: { $ref: "#/components/responses/Error" } } }
+  /inbox:
+    get:
+      tags: [inbox]
+      summary: Everything that waits for the person, most urgent first
+      parameters: [{ $ref: "#/components/parameters/workspace_id" }, { $ref: "#/components/parameters/project_id" }, { name: dismissed, in: query, description: "Show what was put aside instead", schema: { type: boolean } }]
+      responses: { "200": { description: ok, content: { application/json: { schema: { type: object, required: [items], properties: { items: { type: array, items: { $ref: "#/components/schemas/InboxItem" } } } } } } }, default: { $ref: "#/components/responses/Error" } }
+  /inbox/dismiss:
+    post:
+      tags: [inbox]
+      summary: Put items aside, or bring them back. A new occurrence shows again. Requests for permission cannot be put aside
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [keys], properties: { keys: { type: array, items: { type: string } }, restore: { type: boolean } } } } } }
+      responses: { "204": { description: ok }, default: { $ref: "#/components/responses/Error" } }
+  /activity:
+    get:
+      tags: [events]
+      summary: "What agents did, in steps that a person can follow. Neighbouring calls of one agent are one item. Made by fixed rules, not by a model"
+      parameters: [{ $ref: "#/components/parameters/workspace_id" }, { $ref: "#/components/parameters/project_id" }, { name: task_id, in: query, schema: { type: string, format: uuid } }, { name: session_id, in: query, schema: { type: string, format: uuid } }, { name: agent_id, in: query, schema: { type: string, format: uuid } }, { name: before, in: query, schema: { type: string, format: date-time } }, { $ref: "#/components/parameters/limit" }]
+      responses: { "200": { description: ok, content: { application/json: { schema: { type: object, required: [items, next_before], properties: { items: { type: array, items: { $ref: "#/components/schemas/ActivityItem" } }, next_before: { type: [string, "null"], format: date-time } } } } } }, default: { $ref: "#/components/responses/Error" } }
+  /channel:
+    get:
+      tags: [tasks]
+      summary: How a message would reach an agent now
+      parameters: [{ name: task_id, in: query, schema: { type: string, format: uuid } }, { name: agent_id, in: query, schema: { type: string, format: uuid } }, { name: session_id, in: query, schema: { type: string, format: uuid } }]
+      responses: { "200": { description: ok, content: { application/json: { schema: { $ref: "#/components/schemas/Channel" } } } }, default: { $ref: "#/components/responses/Error" } }
+  /task-views:
+    get: { tags: [tasks], summary: Number of tasks in each view, parameters: [{ $ref: "#/components/parameters/workspace_id" }, { $ref: "#/components/parameters/project_id" }], responses: { "200": { description: ok, content: { application/json: { schema: { type: object, required: [focus, tracked, running, attention, recent, discovered, inferred, history, unknown, archived], properties: { focus: { type: integer }, tracked: { type: integer }, running: { type: integer }, attention: { type: integer }, recent: { type: integer }, discovered: { type: integer }, inferred: { type: integer }, history: { type: integer }, unknown: { type: integer }, archived: { type: integer } } } } } }, default: { $ref: "#/components/responses/Error" } } }
+  /tasks/bulk:
+    post:
+      tags: [tasks]
+      summary: Classify many tasks at once. Nothing is deleted
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [ids, action], properties: { ids: { type: array, items: { type: string, format: uuid } }, action: { type: string, enum: [archive, unarchive, confirm, project] }, project_id: { type: [string, "null"], format: uuid, description: "For the action project. Null takes the tasks out of their project" } } } } } }
+      responses: { "200": { description: ok, content: { application/json: { schema: { type: object, required: [changed], properties: { changed: { type: integer } } } } } }, default: { $ref: "#/components/responses/Error" } }
+  /tasks/{id}/revisions:
+    parameters: [{ $ref: "#/components/parameters/id" }]
+    get: { tags: [tasks], summary: "What the task asked for before each change, newest first", responses: { "200": { description: ok, content: { application/json: { schema: { type: object, required: [items], properties: { items: { type: array, items: { $ref: "#/components/schemas/TaskRevision" } } } } } } }, default: { $ref: "#/components/responses/Error" } } }
+  /collector/register:
+    post:
+      tags: [collector]
+      summary: Bind a collector token to a machine. The first call wins; later calls must give the same machine_id
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [machine_id, hostname, os, arch, version], properties: { machine_id: { type: string, format: uuid }, hostname: { type: string }, os: { type: string }, arch: { type: string }, version: { type: string } } } } } }
+      responses: { "200": { description: ok, content: { application/json: { schema: { type: object, required: [server_time], properties: { server_time: { type: string, format: date-time } } } } } }, default: { $ref: "#/components/responses/Error" } }
+  /collector/events:
+    post:
+      tags: [collector]
+      summary: Ingest a batch (at most 1000 events, 8 MiB; gzip allowed). Safe to repeat
+      description: 429 with Retry-After means the queue is full. 200 means every event is stored, was already stored, or is a dead letter.
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [events], properties: { events: { type: array, items: { $ref: "#/components/schemas/EventEnvelope" } } } } } } }
+      responses: { "200": { description: ok, content: { application/json: { schema: { type: object, required: [accepted, duplicates, rejected], properties: { accepted: { type: integer }, duplicates: { type: integer }, rejected: { type: array, items: { type: object, properties: { event_id: { type: string }, reason: { type: string } } } } } } } } }, default: { $ref: "#/components/responses/Error" } }
+  /collector/heartbeat:
+    post:
+      tags: [collector]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/Heartbeat" } } } }
+      responses: { "200": { description: ok, content: { application/json: { schema: { type: object, required: [server_time], properties: { server_time: { type: string, format: date-time } } } } } }, default: { $ref: "#/components/responses/Error" } }
+  /collector/commands:
+    get:
+      tags: [collector]
+      summary: Long poll for work. Returns at once if there is any, else after wait seconds (at most 30)
+      description: A "run" stays assigned until the collector acknowledges it or its lease of 60 seconds ends.
+      parameters: [{ name: wait, in: query, schema: { type: integer, default: 25 } }]
+      responses: { "200": { description: ok, content: { application/json: { schema: { type: object, required: [commands], properties: { commands: { type: array, items: { $ref: "#/components/schemas/CollectorCommand" } } } } } } }, default: { $ref: "#/components/responses/Error" } }
+  /collector/commands/{id}/ack:
+    parameters: [{ $ref: "#/components/parameters/id" }]
+    post:
+      tags: [collector]
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [accepted], properties: { accepted: { type: boolean }, reason: { type: string }, directory: { type: string, description: "The chosen folder, for choose_directory" }, cancelled: { type: boolean }, scan: { $ref: "#/components/schemas/FolderScan" }, picture: { type: string, format: byte, description: "PNG, for capture_page" } } } } } }
+      responses: { "204": { description: ok }, default: { $ref: "#/components/responses/Error" } }
+  /collector/pictures:
+    post:
+      tags: [collector]
+      summary: Offer a picture to the person in the Telegram chat
+      description: The server makes a PNG or JPEG anew from its pixels and keeps it for an hour. It is sent only after somebody who may give orders presses the button.
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [name, data], properties: { name: { type: string }, caption: { type: string }, data: { type: string, format: byte }, execution_id: { type: string, format: uuid, description: The run that asks } } } } } }
+      responses: { "202": { description: The chat was asked }, default: { $ref: "#/components/responses/Error" } }
+  /collector/attachments/{id}:
+    parameters: [{ $ref: "#/components/parameters/id" }]
+    get:
+      tags: [collector]
+      summary: A file for a run on this machine
+      parameters: [{ name: execution_id, in: query, required: true, schema: { type: string, format: uuid } }, { name: part, in: query, schema: { type: string, enum: [original, text] } }]
+      responses: { "200": { description: The file, content: { application/octet-stream: { schema: { type: string, format: binary } } } }, default: { $ref: "#/components/responses/Error" } }
+  /collector/approvals/{id}:
+    parameters: [{ $ref: "#/components/parameters/id" }]
+    get:
+      tags: [collector]
+      summary: Long poll for a decision
+      description: Post the approval.requested event first. 404 means the server does not know the approval yet.
+      parameters: [{ name: wait, in: query, schema: { type: integer, default: 25 } }]
+      responses: { "200": { description: ok, content: { application/json: { schema: { type: object, required: [status], properties: { status: { type: string, enum: [PENDING, APPROVED, REJECTED, EXPIRED, RESOLVED_EXTERNALLY] }, reason: { type: string } } } } } }, default: { $ref: "#/components/responses/Error" } }
+
+  /mcp/call:
+    post:
+      tags: [mcp]
+      description: "Runs one MCP tool for `amc mcp`. Needs an mcp token and works only in the workspace of that token."
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [tool], properties: { tool: { type: string }, arguments: { type: object } } } } } }
+      responses: { "200": { description: ok, content: { application/json: { schema: { type: object, required: [result], properties: { result: {} } } } } }, default: { $ref: "#/components/responses/Error" } }
+
+  /assistant/conversations:
+    get:
+      tags: [assistant]
+      summary: The latest conversations with the assistant. Each is a task that the task list leaves out
+      responses: { "200": { description: ok, content: { application/json: { schema: { type: object, required: [items], properties: { items: { type: array, items: { $ref: "#/components/schemas/Task" } } } } } } }, default: { $ref: "#/components/responses/Error" } }
+    post:
+      tags: [assistant]
+      summary: Start a conversation with the assistant. Go on with POST /tasks/{id}/messages
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [text], properties: { text: { type: string }, machine_id: { type: string, format: uuid }, provider: { type: string }, model: { type: string }, effort: { type: string }, attachment_ids: { type: array, items: { type: string, format: uuid } }, scope: { $ref: "#/components/schemas/Scope" } } } } } }
+      responses: { "201": { description: ok, content: { application/json: { schema: { $ref: "#/components/schemas/TaskDetail" } } } }, default: { $ref: "#/components/responses/Error" } }
+  /assistant/call:
+    post:
+      tags: [assistant]
+      description: Runs one tool of the assistant. Needs a collector token and a conversation that runs on the machine of that token.
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [execution_id, tool], properties: { execution_id: { type: string, format: uuid }, tool: { type: string }, arguments: { type: object } } } } } }
+      responses: { "200": { description: ok, content: { application/json: { schema: { type: object, required: [result], properties: { result: {} } } } } }, default: { $ref: "#/components/responses/Error" } }
+
+components:
+  securitySchemes:
+    cookie: { type: apiKey, in: cookie, name: amc_session }
+    bearer: { type: http, scheme: bearer }
+  responses:
+    Error: { description: error, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+  parameters:
+    id: { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+    workspace_id: { name: workspace_id, in: query, schema: { type: string, format: uuid } }
+    project_id: { name: project_id, in: query, schema: { type: string, format: uuid } }
+    repository_id: { name: repository_id, in: query, schema: { type: string, format: uuid } }
+    machine_id: { name: machine_id, in: query, schema: { type: string, format: uuid } }
+    provider: { name: provider, in: query, schema: { type: string } }
+    from: { name: from, in: query, schema: { type: string, format: date-time } }
+    to: { name: to, in: query, schema: { type: string, format: date-time } }
+    q: { name: q, in: query, schema: { type: string } }
+    cursor: { name: cursor, in: query, schema: { type: string } }
+    limit: { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 500 } }
+  schemas:
+    Error: { type: object, required: [error], properties: { error: { type: object, required: [code, message], properties: { code: { type: string }, message: { type: string }, fields: { type: object, additionalProperties: { type: string } } } } } }
+    Me: { type: object, required: [role, name, login_required, max_upload_bytes], properties: { max_upload_bytes: { type: integer }, role: { type: string, enum: [admin, viewer] }, name: { type: string }, login_required: { type: boolean, description: False when the server runs with AMC_LOGIN=off on this machine } } }
+    Basis: { type: string, enum: [reported, measured, inferred, user] }
+    TaskStatus: { type: string, enum: [DRAFT, QUEUED, READY, PLANNING, RUNNING, WAITING_FOR_AGENT, WAITING_FOR_USER, WAITING_FOR_APPROVAL, BLOCKED, RETRYING, COMPLETED, FAILED, CANCELLED, INTERRUPTED, UNKNOWN] }
+    SessionStatus: { type: string, enum: [ACTIVE, IDLE, WAITING_FOR_APPROVAL, ENDED, STALE, UNKNOWN] }
+    RunStatus: { type: string, enum: [RUNNING, IDLE, COMPLETED, FAILED, CANCELLED, DENIED, UNKNOWN] }
+    ExecutionStatus: { type: string, enum: [QUEUED, DISPATCHED, RUNNING, COMPLETED, FAILED, CANCELLED, INTERRUPTED, TIMED_OUT] }
+    Ref: { type: object, required: [id, name], properties: { id: { type: string, format: uuid }, name: { type: string } } }
+    Overview:
+      type: object
+      required: [counts, trend, workspaces, providers, attention, active_tasks, active_agents, recent_tasks]
+      properties:
+        counts:
+          type: object
+          required: [workspaces, projects, machines_connected, machines_total, sessions_active, sessions_total, tasks_running, tasks_waiting, tasks_blocked, tasks_completed, tasks_failed, approvals_pending, agents_active, subagents_active]
+          description: "*_active, *_running, *_waiting, *_blocked and approvals_pending are current. completed, failed and sessions_total are within the time range."
+          properties: { workspaces: { type: integer }, projects: { type: integer }, machines_connected: { type: integer }, machines_total: { type: integer }, sessions_active: { type: integer }, sessions_total: { type: integer }, tasks_running: { type: integer }, tasks_waiting: { type: integer }, tasks_blocked: { type: integer }, tasks_completed: { type: integer }, tasks_failed: { type: integer }, approvals_pending: { type: integer }, agents_active: { type: integer }, subagents_active: { type: integer } }
+        active_tasks: { type: array, description: "Tasks at work or waiting for the person, at most 50", items: { $ref: "#/components/schemas/ActiveTask" } }
+        active_agents: { type: array, description: At most 50, items: { $ref: "#/components/schemas/Agent" } }
+        recent_tasks: { type: array, description: Finished within the time range, items: { $ref: "#/components/schemas/Task" } }
+        trend: { type: array, items: { type: object, required: [at, sessions, tool_calls, tool_errors], properties: { at: { type: string, format: date-time }, sessions: { type: integer }, tool_calls: { type: integer }, tool_errors: { type: integer } } } }
+        trend_bucket: { type: string, enum: [minute, hour, day] }
+        workspaces: { type: array, items: { type: object, required: [id, name, sessions_active, agents_active, tasks_active, tool_calls, tool_errors, approvals_pending, last_activity_at], properties: { id: { type: string, format: uuid }, name: { type: string }, sessions_active: { type: integer }, agents_active: { type: integer }, tasks_active: { type: integer }, tool_calls: { type: integer }, tool_errors: { type: integer }, approvals_pending: { type: integer }, last_activity_at: { type: [string, "null"], format: date-time } } } }
+        providers: { type: array, items: { $ref: "#/components/schemas/ProviderStatus" } }
+        attention: { type: array, description: "Things that need a person, most urgent first", items: { type: object, required: [kind, id, title, at], properties: { kind: { type: string, enum: [approval, task_waiting, task_failed, task_blocked, session_waiting, machine_offline] }, id: { type: string, format: uuid }, title: { type: string }, detail: { type: string }, at: { type: string, format: date-time } } } }
+    Metric:
+      type: object
+      required: [value, basis]
+      properties: { value: { type: [number, "null"] }, basis: { type: string, enum: [measured, estimated, inferred, unavailable] }, note: { type: string } }
+    Analytics:
+      type: object
+      required: [summary, tasks_by_status, tools, errors, daily, providers, tokens]
+      properties:
+        summary:
+          type: object
+          description: Durations are in milliseconds, rates 0..1
+          required: [task_completion_rate, task_failure_rate, avg_execution_ms, avg_session_ms, avg_task_wait_ms, avg_approval_wait_ms, retry_rate, tool_error_rate, max_concurrent_agents, agent_utilization, estimated_cost_usd]
+          properties: { task_completion_rate: { $ref: "#/components/schemas/Metric" }, task_failure_rate: { $ref: "#/components/schemas/Metric" }, avg_execution_ms: { $ref: "#/components/schemas/Metric" }, avg_session_ms: { $ref: "#/components/schemas/Metric" }, avg_task_wait_ms: { $ref: "#/components/schemas/Metric" }, avg_approval_wait_ms: { $ref: "#/components/schemas/Metric" }, retry_rate: { $ref: "#/components/schemas/Metric" }, tool_error_rate: { $ref: "#/components/schemas/Metric" }, max_concurrent_agents: { $ref: "#/components/schemas/Metric" }, agent_utilization: { $ref: "#/components/schemas/Metric" }, estimated_cost_usd: { $ref: "#/components/schemas/Metric" } }
+        tasks_by_status: { type: array, items: { type: object, required: [status, count], properties: { status: { $ref: "#/components/schemas/TaskStatus" }, count: { type: integer } } } }
+        tools: { type: array, items: { type: object, required: [name, calls, errors, avg_ms, p95_ms], properties: { name: { type: string }, calls: { type: integer }, errors: { type: integer }, avg_ms: { type: [number, "null"] }, p95_ms: { type: [number, "null"] } } } }
+        errors: { type: array, items: { type: object, required: [message, count], properties: { message: { type: string }, tool: { type: string }, count: { type: integer } } } }
+        daily: { type: array, items: { type: object, required: [at, sessions, agents, tool_calls, tool_errors, input_tokens, output_tokens], properties: { at: { type: string, format: date-time }, sessions: { type: integer }, agents: { type: integer }, tool_calls: { type: integer }, tool_errors: { type: integer }, input_tokens: { type: integer }, output_tokens: { type: integer } } } }
+        providers: { type: array, items: { type: object, required: [provider, sessions, agents, tool_calls, tool_errors, avg_session_ms], properties: { provider: { type: string }, sessions: { type: integer }, agents: { type: integer }, tool_calls: { type: integer }, tool_errors: { type: integer }, avg_session_ms: { type: [number, "null"] } } } }
+        tokens: { type: array, items: { type: object, required: [model, input_tokens, output_tokens, cache_read_tokens, cache_creation_tokens], properties: { model: { type: string }, input_tokens: { type: integer }, output_tokens: { type: integer }, cache_read_tokens: { type: integer }, cache_creation_tokens: { type: integer } } } }
+    WorkspaceInput: { type: object, properties: { name: { type: string }, description: { type: string }, knowledge: { type: array, items: { $ref: "#/components/schemas/KnowledgeSource" } }, rules: { type: string }, settings: { $ref: "#/components/schemas/WorkspaceSettings" } } }
+    WorkspaceSettings: { type: object, properties: { max_concurrent_executions: { type: [integer, "null"] }, default_permission_mode: { type: [string, "null"] }, execution_enabled: { type: boolean } } }
+    Workspace: { type: object, required: [id, name, description, knowledge, rules, is_inbox, settings, created_at, stats], properties: { id: { type: string, format: uuid }, name: { type: string }, description: { type: string }, knowledge: { type: array, description: What all its projects share, items: { $ref: "#/components/schemas/KnowledgeSource" } }, rules: { type: string }, is_inbox: { type: boolean }, settings: { $ref: "#/components/schemas/WorkspaceSettings" }, created_at: { type: string, format: date-time }, stats: { type: object, required: [projects, repositories, machines, sessions_active, sessions_total, tasks_active, agents_active, tool_errors_24h, last_activity_at], properties: { projects: { type: integer }, repositories: { type: integer }, machines: { type: integer }, sessions_active: { type: integer }, sessions_total: { type: integer }, tasks_active: { type: integer }, agents_active: { type: integer }, tool_errors_24h: { type: integer }, last_activity_at: { type: [string, "null"], format: date-time } } } } }
+    ProjectInput:
+      type: object
+      required: [workspace_id, name]
+      properties: { workspace_id: { type: string, format: uuid }, name: { type: string }, description: { type: string }, machine_id: { type: [string, "null"], format: uuid }, root: { type: [string, "null"], description: The folder in which its agents work. Several projects may use one }, rules: { type: string }, knowledge: { type: array, items: { $ref: "#/components/schemas/KnowledgeSource" } }, role_agents: { type: object, additionalProperties: { type: string } }, workflow_id: { type: [string, "null"], format: uuid }, model: { type: string }, subagent_model: { type: string } }
+    Project:
+      type: object
+      required: [id, workspace_id, name, description, created_at, machine_id, root, rules, knowledge, role_agents, workflow_id, model, subagent_model, machine_name, scan, scanned_at, updated_at, stats]
+      properties: { id: { type: string, format: uuid }, workspace_id: { type: string, format: uuid }, created_at: { type: string, format: date-time }, name: { type: string }, description: { type: string }, machine_id: { type: [string, "null"], format: uuid }, root: { type: [string, "null"], description: The folder in which its agents work. Several projects may use one }, rules: { type: string }, knowledge: { type: array, items: { $ref: "#/components/schemas/KnowledgeSource" } }, role_agents: { type: object, additionalProperties: { type: string } }, workflow_id: { type: [string, "null"], format: uuid }, model: { type: string }, subagent_model: { type: string }, machine_name: { type: [string, "null"] }, scan: { oneOf: [{ $ref: "#/components/schemas/FolderScan" }, { type: "null" }] }, scanned_at: { type: [string, "null"], format: date-time }, updated_at: { type: string, format: date-time }, stats: { type: object, required: [tasks_active, sessions_active], properties: { tasks_active: { type: integer }, sessions_active: { type: integer } } } }
+    Repository: { type: object, required: [id, workspace_id, project_id, name, kind, remote, locations, sessions_active, sessions_total, last_activity_at], properties: { id: { type: string, format: uuid }, workspace_id: { type: string, format: uuid }, project_id: { type: [string, "null"], format: uuid }, name: { type: string }, kind: { type: string, enum: [git, directory] }, remote: { type: [string, "null"] }, sessions_active: { type: integer }, sessions_total: { type: integer }, last_activity_at: { type: [string, "null"], format: date-time }, locations: { type: array, items: { type: object, required: [machine_id, machine_name, root, branch, commit, is_worktree, last_seen_at], properties: { machine_id: { type: string, format: uuid }, machine_name: { type: string }, root: { type: string }, branch: { type: [string, "null"] }, commit: { type: [string, "null"] }, is_worktree: { type: boolean }, last_seen_at: { type: string, format: date-time } } } } } }
+    Machine: { type: object, required: [id, hostname, display_name, os, arch, collector_version, connected, last_seen_at, created_at, health], properties: { id: { type: string, format: uuid }, hostname: { type: string }, display_name: { type: string }, os: { type: string }, arch: { type: string }, collector_version: { type: string }, connected: { type: boolean }, last_seen_at: { type: [string, "null"], format: date-time }, created_at: { type: string, format: date-time }, health: { $ref: "#/components/schemas/CollectorHealth" } } }
+    CollectorHealth:
+      type: object
+      properties: { queued_events: { type: integer }, queued_bytes: { type: integer }, dropped_events: { type: integer }, sent_events: { type: integer }, rss_bytes: { type: integer }, uptime_sec: { type: integer }, running_executions: { type: integer }, max_executions: { type: integer }, execution_enabled: { type: boolean }, allowed_roots: { type: array, items: { type: string } }, capture: { type: string, enum: [metadata, standard] }, last_error: { type: string }, app_dir: { type: string }, update: { $ref: "#/components/schemas/AppUpdate" }, source: { $ref: "#/components/schemas/AppSource" }, plan_usage: { type: array, description: "The last reading of each provider that can report the limits of its plan", items: { type: object, required: [provider, checked_at, read_at, limits], properties: { provider: { type: string }, checked_at: { type: string, format: date-time }, read_at: { type: [string, "null"], format: date-time }, reason: { $ref: "#/components/schemas/PlanReason" }, limits: { type: array, items: { type: object, required: [kind, used_percent, resets_at], properties: { kind: { $ref: "#/components/schemas/PlanLimitKind" }, scope: { type: string }, used_percent: { type: [number, "null"] }, resets_at: { type: [string, "null"], format: date-time } } } } } } } }
+    PlanLimitKind: { type: string, enum: [session, weekly, weekly_model, other] }
+    PlanReason: { type: string, enum: [not_installed, old_version, no_limits, failed], description: Why the last reading gave no limits }
+    AccountUsage:
+      type: object
+      required: [provider, provider_name, machine_id, machine_name, machine_connected, supported, read_at, stale, reason, limits, local_tokens]
+      properties:
+        provider: { type: string }
+        provider_name: { type: string }
+        machine_id: { type: string, format: uuid }
+        machine_name: { type: string }
+        machine_connected: { type: boolean }
+        supported: { type: boolean, description: "False: the provider has no supported way to report its limits" }
+        read_at: { type: [string, "null"], format: date-time, description: When the provider reported the limits }
+        stale: { type: boolean, description: The reading is too old to be the present state }
+        reason: { anyOf: [{ $ref: "#/components/schemas/PlanReason" }, { type: "null" }] }
+        limits: { type: array, items: { $ref: "#/components/schemas/PlanLimit" } }
+        local_tokens: { type: array, description: "Tokens in the logs of this machine. An estimate that says nothing about what is left. A window without records is left out", items: { $ref: "#/components/schemas/LocalTokens" } }
+    PlanLimit: { type: object, required: [kind, scope, used_percent, remaining_percent, resets_at, was_reset], properties: { kind: { $ref: "#/components/schemas/PlanLimitKind" }, scope: { type: [string, "null"], description: The model of weekly_model }, used_percent: { type: [number, "null"], description: From the provider. Null when not known }, remaining_percent: { type: [number, "null"], description: 100 minus used_percent }, resets_at: { type: [string, "null"], format: date-time }, was_reset: { type: boolean, description: "The limit started again after the reading, so its use is not known" } } }
+    LocalTokens: { type: object, required: [window, basis, from, input_tokens, output_tokens, cache_read_tokens, cache_creation_tokens], properties: { window: { type: string, enum: [session, weekly] }, basis: { type: string, enum: [estimated] }, from: { type: string, format: date-time }, input_tokens: { type: integer }, output_tokens: { type: integer }, cache_read_tokens: { type: integer }, cache_creation_tokens: { type: integer } } }
+    CapabilityInfo: { type: object, required: [level], properties: { level: { type: string, enum: [full, partial, experimental, unsupported] }, note: { type: string } } }
+    ProviderDescriptor:
+      type: object
+      required: [id, name, capabilities]
+      properties: { id: { type: string }, name: { type: string }, simulated: { type: boolean }, capabilities: { type: object, additionalProperties: { $ref: "#/components/schemas/CapabilityInfo" } }, execution_modes: { type: array, items: { type: object, required: [id, name, description], properties: { id: { type: string }, name: { type: string }, description: { type: string } } } }, models: { type: array, items: { type: object, required: [id, name], properties: { id: { type: string }, name: { type: string }, tier: { type: string } } } }, efforts: { type: array, items: { type: string } } }
+    ProviderStatus:
+      type: object
+      required: [machine_id, machine_name, machine_connected, descriptor, installed, version, logged_in, detail, updated_at, last_event_at]
+      properties: { machine_id: { type: string, format: uuid }, machine_name: { type: string }, machine_connected: { type: boolean }, descriptor: { $ref: "#/components/schemas/ProviderDescriptor" }, installed: { type: boolean }, version: { type: [string, "null"] }, logged_in: { type: [boolean, "null"] }, detail: { type: string }, updated_at: { type: string, format: date-time }, last_event_at: { type: [string, "null"], format: date-time } }
+    Heartbeat:
+      type: object
+      required: [version, health, providers]
+      properties: { version: { type: string }, health: { $ref: "#/components/schemas/CollectorHealth" }, providers: { type: array, items: { type: object, required: [descriptor, status], properties: { descriptor: { $ref: "#/components/schemas/ProviderDescriptor" }, status: { type: object, required: [installed], properties: { installed: { type: boolean }, version: { type: string }, logged_in: { type: [boolean, "null"] }, detail: { type: string } } } } } }, live_sessions: { type: array, description: "IDs of sessions known to be running. Absent if not known", items: { type: string, format: uuid } } }
+    ExecutionTarget: { type: object, required: [machine_id, machine_name, provider, provider_name, simulated, available, reason, allowed_roots, execution_modes, models, efforts], properties: { machine_id: { type: string, format: uuid }, machine_name: { type: string }, provider: { type: string }, provider_name: { type: string }, simulated: { type: boolean }, available: { type: boolean }, reason: { type: string }, allowed_roots: { type: array, items: { type: string } }, execution_modes: { type: array, items: { type: object, required: [id, name, description], properties: { id: { type: string }, name: { type: string }, description: { type: string } } } }, models: { type: array, items: { type: object, required: [id, name], properties: { id: { type: string }, name: { type: string }, tier: { type: string } } } }, efforts: { type: array, items: { type: string } } } }
+    Usage: { type: object, required: [input_tokens, output_tokens, cache_read_tokens, cache_creation_tokens, estimated_cost_usd], properties: { input_tokens: { type: integer }, output_tokens: { type: integer }, cache_read_tokens: { type: integer }, cache_creation_tokens: { type: integer }, estimated_cost_usd: { type: [number, "null"] } } }
+    Session:
+      type: object
+      required: [id, external_id, provider, simulated, managed, machine, workspace, repository, title, cwd, branch, commit, is_worktree, model, permission_mode, entrypoint, status, status_basis, waiting_for, end_reason, started_at, ended_at, last_activity_at, agent_count, active_agent_count, tool_call_count, error_count, usage, task_ids, can_resume]
+      properties: { id: { type: string, format: uuid }, external_id: { type: string }, provider: { type: string }, simulated: { type: boolean }, managed: { type: boolean, description: Started by Mission Control }, machine: { $ref: "#/components/schemas/Ref" }, workspace: { $ref: "#/components/schemas/Ref" }, repository: { oneOf: [{ $ref: "#/components/schemas/Ref" }, { type: "null" }] }, title: { type: [string, "null"] }, cwd: { type: [string, "null"] }, branch: { type: [string, "null"] }, commit: { type: [string, "null"] }, is_worktree: { type: boolean }, model: { type: [string, "null"] }, permission_mode: { type: [string, "null"] }, entrypoint: { type: [string, "null"] }, status: { $ref: "#/components/schemas/SessionStatus" }, status_basis: { $ref: "#/components/schemas/Basis" }, waiting_for: { type: [string, "null"] }, end_reason: { type: [string, "null"] }, started_at: { type: [string, "null"], format: date-time }, ended_at: { type: [string, "null"], format: date-time }, last_activity_at: { type: string, format: date-time }, agent_count: { type: integer }, active_agent_count: { type: integer }, tool_call_count: { type: integer }, error_count: { type: integer }, usage: { oneOf: [{ $ref: "#/components/schemas/Usage" }, { type: "null" }] }, task_ids: { type: array, items: { type: string, format: uuid } }, can_resume: { type: boolean } }
+    Agent:
+      type: object
+      required: [id, external_id, session_id, parent_agent_id, parent_known, is_main, name, agent_type, role, description, task_id, provider, simulated, model, status, status_basis, activity, started_at, ended_at, last_activity_at, tool_call_count, error_count, files_read, files_modified, result, error, usage]
+      properties: { id: { type: string, format: uuid }, external_id: { type: [string, "null"] }, session_id: { type: string, format: uuid }, parent_agent_id: { type: [string, "null"], format: uuid }, parent_known: { type: boolean, description: "False: a sub-agent whose parent the provider has not reported. Show it under the session, marked unknown" }, is_main: { type: boolean }, name: { type: [string, "null"] }, agent_type: { type: [string, "null"] }, role: { type: [string, "null"] }, description: { type: [string, "null"] }, task_id: { type: [string, "null"], format: uuid }, provider: { type: string }, simulated: { type: boolean }, model: { type: [string, "null"] }, status: { $ref: "#/components/schemas/RunStatus" }, status_basis: { $ref: "#/components/schemas/Basis" }, activity: { type: [string, "null"] }, started_at: { type: [string, "null"], format: date-time }, ended_at: { type: [string, "null"], format: date-time }, last_activity_at: { type: string, format: date-time }, tool_call_count: { type: integer }, error_count: { type: integer }, files_read: { type: integer }, files_modified: { type: integer }, result: { type: [string, "null"] }, error: { type: [string, "null"] }, usage: { oneOf: [{ $ref: "#/components/schemas/Usage" }, { type: "null" }] } }
+    Graph: { type: object, required: [agents, sessions, tasks, truncated], properties: { agents: { type: array, items: { $ref: "#/components/schemas/Agent" } }, sessions: { type: array, items: { $ref: "#/components/schemas/Session" } }, tasks: { type: array, items: { $ref: "#/components/schemas/Task" } }, truncated: { type: boolean } } }
+    ToolCall:
+      type: object
+      required: [id, session_id, agent_id, name, kind, status, input_summary, input, output_excerpt, truncated, error, command, exit_code, started_at, ended_at, duration_ms]
+      properties: { id: { type: string, format: uuid }, session_id: { type: string, format: uuid }, agent_id: { type: string, format: uuid }, name: { type: string }, kind: { type: string }, status: { $ref: "#/components/schemas/RunStatus" }, input_summary: { type: [string, "null"] }, input: { type: [object, "null"], additionalProperties: true }, output_excerpt: { type: [string, "null"] }, truncated: { type: boolean }, error: { type: [string, "null"] }, command: { type: [string, "null"] }, exit_code: { type: [integer, "null"] }, started_at: { type: [string, "null"], format: date-time }, ended_at: { type: [string, "null"], format: date-time }, duration_ms: { type: [integer, "null"] } }
+    Timeline: { type: object, required: [from, to, spans, truncated], properties: { from: { type: [string, "null"], format: date-time }, to: { type: [string, "null"], format: date-time }, truncated: { type: boolean }, spans: { type: array, items: { $ref: "#/components/schemas/Span" } } } }
+    Span: { type: object, required: [id, parent_id, kind, name, status, started_at, ended_at, estimated_end], properties: { id: { type: string }, parent_id: { type: [string, "null"] }, kind: { type: string, enum: [session, execution, agent, tool, command, approval, idle] }, ref_id: { type: string, format: uuid }, name: { type: string }, detail: { type: [string, "null"] }, status: { type: string }, started_at: { type: string, format: date-time }, ended_at: { type: [string, "null"], format: date-time, description: "null: still open" }, estimated_end: { type: boolean, description: "True: the end was not observed" } } }
+    Progress: { type: object, required: [value, source, confidence], properties: { value: { type: number }, source: { type: string, enum: [reported, acceptance_criteria, child_tasks] }, confidence: { type: string, enum: [high, medium, low] }, note: { type: string } } }
+    AcceptanceCriterion: { type: object, required: [text, done], properties: { text: { type: string }, done: { type: boolean } } }
+    Factory:
+      type: object
+      required: [roles, workflows]
+      properties: { roles: { type: array, items: { $ref: "#/components/schemas/AgentRole" } }, workflows: { type: array, items: { $ref: "#/components/schemas/Workflow" } } }
+    AgentRoleInput:
+      type: object
+      required: [key, name, description, instructions, model, effort, read_only, subagent]
+      properties: { tools: { type: array, description: "The only tools it may use. Empty: all", items: { type: string } }, skills: { type: array, description: Skills that it loads at its start, items: { type: string } }, key: { type: string }, name: { type: string }, description: { type: string }, instructions: { type: string }, model: { type: string, description: "Empty: that of the run. @strong, @balanced and @fast name a tier" }, effort: { type: string }, read_only: { type: boolean }, subagent: { type: boolean, description: Offered to every run as a sub-agent } }
+    AgentRole:
+      type: object
+      required: [id, key, name, description, instructions, model, effort, read_only, subagent, tools, skills, builtin, updated_at]
+      properties: { tools: { type: array, description: "The only tools it may use. Empty: all", items: { type: string } }, skills: { type: array, description: Skills that it loads at its start, items: { type: string } }, id: { type: string, format: uuid }, key: { type: string }, name: { type: string }, description: { type: string }, instructions: { type: string }, model: { type: string, description: "Empty: that of the run. @strong, @balanced and @fast name a tier" }, effort: { type: string }, read_only: { type: boolean }, subagent: { type: boolean, description: Offered to every run as a sub-agent }, builtin: { type: boolean }, updated_at: { type: string, format: date-time } }
+    WorkflowStage:
+      type: object
+      required: [key, name, role, instructions]
+      properties: { after: { type: array, description: "Keys of the stages that it waits for. Absent: the stage before it", items: { type: string } }, key: { type: string }, name: { type: string }, role: { type: string }, instructions: { type: string }, model: { type: string }, effort: { type: string }, gate: { type: boolean, description: A person approves the result before the next stage }, verdict: { type: boolean, description: The stage passes only if its agent says so } }
+    WorkflowInput:
+      type: object
+      required: [name, description, stages]
+      properties: { name: { type: string }, description: { type: string }, stages: { type: array, items: { $ref: "#/components/schemas/WorkflowStage" } } }
+    Workflow:
+      type: object
+      required: [id, name, description, stages, builtin, updated_at]
+      properties: { id: { type: string, format: uuid }, name: { type: string }, description: { type: string }, stages: { type: array, items: { $ref: "#/components/schemas/WorkflowStage" } }, builtin: { type: boolean }, updated_at: { type: string, format: date-time } }
+    KnowledgeSource:
+      type: object
+      required: [path, about]
+      properties: { path: { type: string, description: "Below the root, or a full path" }, about: { type: string } }
+    FolderScan:
+      type: object
+      required: [sources, agents, instructions, truncated]
+      properties: { sources: { type: array, items: { type: object, required: [path, kind, documents, suggested], properties: { path: { type: string }, kind: { type: string, enum: [directory, file] }, documents: { type: integer }, suggested: { type: boolean } } } }, agents: { type: array, items: { type: object, required: [name], properties: { name: { type: string }, description: { type: string }, model: { type: string } } } }, instructions: { type: array, items: { type: string } }, truncated: { type: boolean } }
+    AttachmentKind: { type: string, enum: [image, pdf, text, office] }
+    Attachment:
+      type: object
+      required: [id, workspace_id, name, mime, kind, size, sha256, status, error, meta, has_text, created_by, created_at, task_ids, project_ids, message_count]
+      properties: { id: { type: string, format: uuid }, workspace_id: { type: string, format: uuid }, name: { type: string }, mime: { type: string }, kind: { $ref: "#/components/schemas/AttachmentKind" }, size: { type: integer }, sha256: { type: string }, status: { type: string, enum: [PROCESSING, AVAILABLE, FAILED] }, error: { type: [string, "null"] }, meta: { type: object, properties: { width: { type: integer }, height: { type: integer }, chars: { type: integer }, truncated: { type: boolean } } }, message_count: { type: integer, description: Messages that carry the file }, has_text: { type: boolean, description: GET text works }, created_by: { type: string }, created_at: { type: string, format: date-time }, task_ids: { type: array, items: { type: string, format: uuid } }, project_ids: { type: array, items: { type: string, format: uuid } } }
+    AttachmentLink: { type: object, properties: { task_id: { type: string, format: uuid }, project_id: { type: string, format: uuid } } }
+    AttachmentDelivery:
+      type: object
+      required: [attachment_id, name, kind, status, mechanism, error, updated_at]
+      properties: { attachment_id: { type: string, format: uuid }, name: { type: string }, kind: { $ref: "#/components/schemas/AttachmentKind" }, status: { type: string, enum: [PENDING, DELIVERED, FAILED, UNSUPPORTED], description: "DELIVERED: the provider took the input that holds the file or its path. It does not say that the agent read it" }, mechanism: { type: [string, "null"], enum: [native_image, native_document, extracted_text, file_reference, null] }, error: { type: [string, "null"] }, updated_at: { type: string, format: date-time } }
+    Scope:
+      type: object
+      description: What the person looks at while writing to the assistant
+      properties: { workspace_id: { type: string, format: uuid }, project_id: { type: string, format: uuid }, task_id: { type: string, format: uuid }, session_id: { type: string, format: uuid }, agent_id: { type: string, format: uuid }, page: { type: string } }
+    InboxItem:
+      type: object
+      required: [key, kind, severity, workspace_id, task_id, work_id, task_title, session_id, agent_id, agent_name, approval_id, message_id, machine_id, title, detail, state, at, can_dismiss]
+      properties: { key: { type: string }, kind: { type: string, enum: [approval, question, review, blocked, failed, interrupted, result, message_failed, file_failed, machine_offline, provider_problem] }, severity: { type: string, enum: [info, warn, error] }, workspace_id: { type: [string, "null"], format: uuid }, task_id: { type: [string, "null"], format: uuid }, work_id: { type: [string, "null"], format: uuid, description: "The task that a person knows. For a stage it is the task of its workflow" }, task_title: { type: [string, "null"] }, session_id: { type: [string, "null"], format: uuid }, agent_id: { type: [string, "null"], format: uuid }, agent_name: { type: [string, "null"] }, approval_id: { type: [string, "null"], format: uuid }, message_id: { type: [string, "null"], format: uuid }, machine_id: { type: [string, "null"], format: uuid }, title: { type: string }, detail: { type: [string, "null"] }, state: { type: string }, at: { type: string, format: date-time }, can_dismiss: { type: boolean } }
+    ActivityItem:
+      type: object
+      required: [id, kind, status, at, until, session_id, agent_id, agent_name, agent_is_main, task_id, task_title, workspace_id, count, failed, names, text, error, tool_call_ids]
+      properties: { id: { type: string }, kind: { type: string, enum: [edited, read, searched, tested, ran, delegated, tool, said, asked, agent_started, agent_completed, agent_failed, run_started, run_ended, artifact] }, status: { type: string, enum: [RUNNING, COMPLETED, FAILED, INFO] }, at: { type: string, format: date-time }, until: { type: [string, "null"], format: date-time }, session_id: { type: [string, "null"], format: uuid }, agent_id: { type: [string, "null"], format: uuid }, agent_name: { type: [string, "null"] }, agent_is_main: { type: boolean }, task_id: { type: [string, "null"], format: uuid }, task_title: { type: [string, "null"] }, workspace_id: { type: [string, "null"], format: uuid }, count: { type: integer }, failed: { type: integer }, names: { type: array, description: "At most 5 files, commands or tools", items: { type: string } }, text: { type: [string, "null"] }, error: { type: [string, "null"] }, tool_call_ids: { type: array, items: { type: string, format: uuid } } }
+    Channel:
+      type: object
+      required: [mechanism, starts_run, reason, task_id, session_id, agent_id, agent_name, execution_id, attachments]
+      properties: { mechanism: { type: string, enum: [direct, parent_agent, queued, resume, none], description: "direct: the running agent gets it at its next step. parent_agent: the main agent gets it with the request to pass it on. queued: it waits for the end of the run and then starts another one. resume: it starts a new run in the same conversation. none: not possible, see reason" }, starts_run: { type: boolean }, reason: { type: string }, task_id: { type: [string, "null"], format: uuid }, session_id: { type: [string, "null"], format: uuid }, agent_id: { type: [string, "null"], format: uuid }, agent_name: { type: [string, "null"] }, execution_id: { type: [string, "null"], format: uuid }, attachments: { type: object, description: How the provider takes each kind of file, additionalProperties: { type: string } } }
+    TaskRevision: { type: object, required: [revision, title, description, acceptance_criteria, replaced_at, replaced_by, execution_id, message_id], properties: { revision: { type: integer }, title: { type: string }, description: { type: string }, acceptance_criteria: { type: array, items: { $ref: "#/components/schemas/AcceptanceCriterion" } }, replaced_at: { type: string, format: date-time }, replaced_by: { type: string }, execution_id: { type: [string, "null"], format: uuid }, message_id: { type: [string, "null"], format: uuid } } }
+    ContextSource: { type: object, required: [project, path, shared], properties: { project: { type: string }, path: { type: string }, about: { type: string }, shared: { type: boolean, description: It belongs to another project of the workspace } } }
+    ActiveTask:
+      allOf:
+        - { $ref: "#/components/schemas/Task" }
+        - { type: object, required: [activity, agents_active, approvals_pending, branch, current_stage], properties: { activity: { type: [object, "null"], description: The newest step that was observed, required: [name, summary, status, agent_name, at], properties: { name: { type: string }, summary: { type: [string, "null"] }, status: { type: string }, agent_name: { type: [string, "null"] }, at: { type: string, format: date-time } } }, agents_active: { type: integer }, approvals_pending: { type: integer }, branch: { type: [string, "null"] }, current_stage: { type: [string, "null"] } } }
+    TaskMessage:
+      type: object
+      required: [id, conversation_id, session_id, agent_id, agent_name, target, sender_type, sender, text, model, effort, permission_mode, status, mechanism, error, execution_id, created_at, delivered_at, acknowledged_at, attachments]
+      properties: { id: { type: string, format: uuid }, conversation_id: { type: [string, "null"], format: uuid }, session_id: { type: string, format: uuid }, agent_id: { type: [string, "null"], format: uuid }, agent_name: { type: [string, "null"] }, target: { type: string, enum: [assistant, main_agent, sub_agent] }, sender_type: { type: string, enum: [user, assistant] }, sender: { type: string }, text: { type: string }, model: { type: string }, effort: { type: string }, permission_mode: { type: string }, status: { type: string, enum: [QUEUED, SENDING, DELIVERED, ACKNOWLEDGED, FAILED, CANCELLED], description: "DELIVERED: written to the provider. ACKNOWLEDGED: the provider confirmed that the agent has it" }, mechanism: { type: [string, "null"], enum: [direct, parent_agent, resume, null] }, error: { type: [string, "null"] }, execution_id: { type: [string, "null"], format: uuid }, created_at: { type: string, format: date-time }, delivered_at: { type: [string, "null"], format: date-time }, acknowledged_at: { type: [string, "null"], format: date-time }, attachments: { type: array, items: { $ref: "#/components/schemas/Attachment" } } }
+    TaskStage:
+      type: object
+      required: [key, name, role, index, total]
+      properties: { after: { type: array, items: { type: string } }, key: { type: string }, name: { type: string }, role: { type: string }, index: { type: integer, description: From 1 }, total: { type: integer }, model: { type: string }, effort: { type: string }, gate: { type: boolean }, verdict: { type: boolean } }
+    StageTask:
+      allOf:
+        - { $ref: "#/components/schemas/Task" }
+        - type: object
+          required: [result, error, instructions]
+          properties: { result: { type: [string, "null"] }, error: { type: [string, "null"] }, instructions: { type: [string, "null"] } }
+    ExecConfig:
+      type: object
+      properties: { knowledge_projects: { type: [array, "null"], description: "Whose knowledge the run is told about. Absent: the project and the others of its workspace", items: { type: string, format: uuid } }, provider: { type: string }, machine_id: { type: string, format: uuid }, cwd: { type: string }, use_worktree: { type: boolean }, permission_mode: { type: string }, allowed_tools: { type: array, items: { type: string } }, model: { type: string }, max_duration_sec: { type: integer }, max_turns: { type: integer }, accept_provider_result: { type: boolean, description: "Complete the task when the provider reports success. Default false: a person reviews" }, effort: { type: string }, subagent_model: { type: string, description: Replaces the model of every sub-agent }, team: { type: string, enum: [auto, lead, solo], description: "Who does a task without a workflow. lead: a main agent splits the work, gives the parts to workers (sub-agents) that run at the same time, and checks the result. solo: one agent. auto or absent: the server decides by the size of the request. In the config of an execution it is what was decided" }, team_auto: { type: boolean, description: "Only in the config of an execution: the server decided team, not a person" } }
+    TaskCreate:
+      type: object
+      required: [title]
+      properties: { attachment_ids: { type: array, items: { type: string, format: uuid } }, conversation_id: { type: string, format: uuid, description: The conversation with the assistant that this came from }, title: { type: string }, description: { type: string }, workspace_id: { type: string, format: uuid }, project_id: { type: string, format: uuid }, repository_id: { type: string, format: uuid }, parent_task_id: { type: string, format: uuid }, priority: { type: integer, minimum: 0, maximum: 3, description: "0 low, 1 normal, 2 high, 3 urgent" }, tags: { type: array, items: { type: string } }, acceptance_criteria: { type: array, items: { $ref: "#/components/schemas/AcceptanceCriterion" } }, depends_on: { type: array, items: { type: string, format: uuid } }, exec_config: { $ref: "#/components/schemas/ExecConfig" }, run: { type: boolean, description: Queue it now }, draft: { type: boolean }, workflow_id: { type: string, format: uuid }, stage_models: { type: object, description: "The model of single stages, by stage key", additionalProperties: { type: string } } }
+    TaskPatch:
+      type: object
+      properties: { tell_agent: { type: boolean, description: "Also send the changed request to the running agent, if it takes messages while it works" }, title: { type: string }, description: { type: string }, project_id: { type: [string, "null"], format: uuid }, repository_id: { type: [string, "null"], format: uuid }, parent_task_id: { type: [string, "null"], format: uuid }, priority: { type: integer }, tags: { type: array, items: { type: string } }, plan: { type: string }, acceptance_criteria: { type: array, items: { $ref: "#/components/schemas/AcceptanceCriterion" } }, exec_config: { $ref: "#/components/schemas/ExecConfig" } }
+    Task:
+      type: object
+      required: [id, workspace_id, project_id, repository_id, parent_task_id, title, status, status_basis, status_reason, origin, provider, simulated, priority, tags, progress, created_at, started_at, completed_at, last_activity_at, source_session_id, child_count, child_done_count, blocked_by_count, attempt_count, active_execution_id, agent_count, allowed_transitions, workflow, stage, archived, confirmed, conversation_id, attachment_count, execution_status, active_agent_count]
+      properties: { archived: { type: boolean }, confirmed: { type: boolean, description: A person said that this is a real task }, conversation_id: { type: [string, "null"], format: uuid }, attachment_count: { type: integer }, active_agent_count: { type: integer, description: Agents that work now }, execution_status: { type: [string, "null"], description: State of the last run. It is not the state of the task }, id: { type: string, format: uuid }, workspace_id: { type: string, format: uuid }, project_id: { type: [string, "null"], format: uuid }, repository_id: { type: [string, "null"], format: uuid }, parent_task_id: { type: [string, "null"], format: uuid }, title: { type: string }, status: { $ref: "#/components/schemas/TaskStatus" }, status_basis: { $ref: "#/components/schemas/Basis" }, status_reason: { type: [string, "null"] }, origin: { type: string, enum: [created, discovered, mcp, inferred] }, provider: { type: [string, "null"] }, simulated: { type: boolean }, priority: { type: integer }, tags: { type: array, items: { type: string } }, progress: { oneOf: [{ $ref: "#/components/schemas/Progress" }, { type: "null" }] }, created_at: { type: string, format: date-time }, started_at: { type: [string, "null"], format: date-time }, completed_at: { type: [string, "null"], format: date-time }, last_activity_at: { type: string, format: date-time }, source_session_id: { type: [string, "null"], format: uuid }, child_count: { type: integer }, child_done_count: { type: integer }, blocked_by_count: { type: integer, description: Dependencies that are not completed }, attempt_count: { type: integer }, active_execution_id: { type: [string, "null"], format: uuid }, agent_count: { type: integer }, allowed_transitions: { type: array, items: { $ref: "#/components/schemas/TaskStatus" } }, workflow: { type: [string, "null"], description: The name of the workflow whose stages do the work }, stage: { oneOf: [{ $ref: "#/components/schemas/TaskStage" }, { type: "null" }] } }
+    TaskDetail:
+      allOf:
+        - { $ref: "#/components/schemas/Task" }
+        - type: object
+          required: [description, plan, acceptance_criteria, exec_config, result, error, depends_on, dependents, children, sessions, executions, messages, stages, attachments, revision_count]
+          properties: { description: { type: string }, plan: { type: [string, "null"] }, acceptance_criteria: { type: array, items: { $ref: "#/components/schemas/AcceptanceCriterion" } }, exec_config: { oneOf: [{ $ref: "#/components/schemas/ExecConfig" }, { type: "null" }] }, result: { type: [string, "null"] }, error: { type: [string, "null"] }, depends_on: { type: array, items: { $ref: "#/components/schemas/Task" } }, dependents: { type: array, items: { $ref: "#/components/schemas/Task" } }, children: { type: array, items: { $ref: "#/components/schemas/Task" } }, sessions: { type: array, items: { $ref: "#/components/schemas/Session" } }, executions: { type: array, items: { $ref: "#/components/schemas/Execution" } }, attachments: { type: array, items: { $ref: "#/components/schemas/Attachment" } }, revision_count: { type: integer }, messages: { type: array, description: What was written to the agents of this task in Mission Control, items: { $ref: "#/components/schemas/TaskMessage" } }, stages: { type: array, items: { $ref: "#/components/schemas/StageTask" } } }
+    TaskDependency: { type: object, required: [task_id, depends_on_id], properties: { task_id: { type: string, format: uuid }, depends_on_id: { type: string, format: uuid } } }
+    Execution:
+      type: object
+      required: [id, task_id, attempt, machine_id, provider, session_id, status, status_reason, config, resume, requested_at, started_at, ended_at, exit_code, provider_outcome, result, error, estimated_cost_usd, cancel_requested_at, can_cancel, context, deliveries]
+      properties: { context: { type: array, description: The knowledge sources that the run was told about, items: { $ref: "#/components/schemas/ContextSource" } }, deliveries: { type: array, items: { $ref: "#/components/schemas/AttachmentDelivery" } }, id: { type: string, format: uuid }, task_id: { type: string, format: uuid }, attempt: { type: integer }, machine_id: { type: string, format: uuid }, provider: { type: string }, session_id: { type: [string, "null"], format: uuid }, status: { $ref: "#/components/schemas/ExecutionStatus" }, status_reason: { type: [string, "null"] }, config: { $ref: "#/components/schemas/ExecConfig" }, resume: { type: boolean }, requested_at: { type: string, format: date-time }, started_at: { type: [string, "null"], format: date-time }, ended_at: { type: [string, "null"], format: date-time }, exit_code: { type: [integer, "null"] }, provider_outcome: { type: [string, "null"] }, result: { type: [string, "null"] }, error: { type: [string, "null"] }, estimated_cost_usd: { type: [number, "null"] }, cancel_requested_at: { type: [string, "null"], format: date-time }, can_cancel: { type: boolean } }
+    EventEnvelope:
+      type: object
+      description: See docs/event-model.md
+      required: [event_id, schema_version, event_type, timestamp, provider, machine_id, source, basis, severity]
+      properties: { event_id: { type: string, format: uuid }, schema_version: { type: integer }, event_type: { type: string }, timestamp: { type: string, format: date-time }, provider: { type: string }, machine_id: { type: string, format: uuid }, session_id: { type: string, format: uuid }, task_id: { type: string, format: uuid }, agent_id: { type: string, format: uuid }, parent_agent_id: { type: string, format: uuid }, execution_id: { type: string, format: uuid }, correlation_id: { type: string }, causation_id: { type: string, format: uuid }, external: { type: object, properties: { session: { type: string }, agent: { type: string }, tool_call: { type: string }, task: { type: string } } }, source: { type: string }, basis: { $ref: "#/components/schemas/Basis" }, severity: { type: string, enum: [info, warn, error] }, simulated: { type: boolean }, summary: { type: string }, payload: { type: object, additionalProperties: true }, raw: {} }
+    Event:
+      allOf:
+        - { $ref: "#/components/schemas/EventEnvelope" }
+        - { type: object, required: [seq, workspace_id, received_at], properties: { seq: { type: integer, format: int64 }, workspace_id: { type: [string, "null"], format: uuid }, received_at: { type: string, format: date-time }, agent_name: { type: [string, "null"] }, session_title: { type: [string, "null"] } } }
+    FileChange: { type: object, required: [id, session_id, agent_id, tool_call_id, task_id, path, relative_path, change, added, removed, patch, at], properties: { id: { type: string, format: uuid }, session_id: { type: string, format: uuid }, agent_id: { type: [string, "null"], format: uuid }, tool_call_id: { type: [string, "null"], format: uuid }, task_id: { type: [string, "null"], format: uuid }, path: { type: string }, relative_path: { type: string }, change: { type: string, enum: [read, created, modified, deleted] }, added: { type: [integer, "null"] }, removed: { type: [integer, "null"] }, patch: { type: [string, "null"] }, at: { type: string, format: date-time } } }
+    Artifact: { type: object, required: [id, kind, title, mime, size, uri, truncated, task_id, session_id, agent_id, execution_id, created_at], properties: { id: { type: string, format: uuid }, kind: { type: string }, title: { type: string }, mime: { type: string }, size: { type: integer }, uri: { type: [string, "null"] }, truncated: { type: boolean }, content: { type: string }, task_id: { type: [string, "null"], format: uuid }, session_id: { type: [string, "null"], format: uuid }, agent_id: { type: [string, "null"], format: uuid }, execution_id: { type: [string, "null"], format: uuid }, created_at: { type: string, format: date-time } } }
+    Approval: { type: object, required: [id, session_id, agent_id, agent_name, task_id, task_title, execution_id, provider, tool_name, action, input, reason, risk, decidable, status, requested_at, expires_at, resolved_at, resolved_by, resolution_reason, simulated], properties: { id: { type: string, format: uuid }, session_id: { type: string, format: uuid }, agent_id: { type: [string, "null"], format: uuid }, agent_name: { type: [string, "null"] }, task_id: { type: [string, "null"], format: uuid }, task_title: { type: [string, "null"] }, execution_id: { type: [string, "null"], format: uuid }, provider: { type: string }, tool_name: { type: string }, action: { type: string }, input: { type: [object, "null"], additionalProperties: true }, reason: { type: [string, "null"] }, risk: { oneOf: [{ type: object, required: [level, reasons], properties: { level: { type: string, enum: [low, medium, high] }, reasons: { type: array, items: { type: string } } } }, { type: "null" }] }, decidable: { type: boolean, description: "False: answer in the provider's own client" }, status: { type: string, enum: [PENDING, APPROVED, REJECTED, EXPIRED, RESOLVED_EXTERNALLY] }, requested_at: { type: string, format: date-time }, expires_at: { type: [string, "null"], format: date-time }, resolved_at: { type: [string, "null"], format: date-time }, resolved_by: { type: [string, "null"] }, resolution_reason: { type: [string, "null"] }, simulated: { type: boolean } } }
+    Notification: { type: object, required: [id, kind, severity, title, body, link, created_at, read_at], properties: { id: { type: string, format: uuid }, kind: { type: string }, severity: { type: string, enum: [info, warn, error] }, title: { type: string }, body: { type: string }, link: { type: [string, "null"], description: A path in the web app }, created_at: { type: string, format: date-time }, read_at: { type: [string, "null"], format: date-time } } }
+    Settings:
+      type: object
+      required: [retention_days, raw_retention_days, max_concurrent_executions, approval_timeout_sec, stale_after_min, notify, attachment_days]
+      properties: { attachment_days: { type: integer, minimum: 0, description: Delete files that nothing uses after this many days. 0 keeps them }, retention_days: { type: integer, minimum: 0, description: 0 keeps events forever }, raw_retention_days: { type: integer, minimum: 0 }, max_concurrent_executions: { type: integer, minimum: 1, maximum: 32 }, approval_timeout_sec: { type: integer, minimum: 30, maximum: 3600 }, stale_after_min: { type: integer, minimum: 5 }, notify: { type: object, required: [approval, task_failed, task_waiting, machine_offline], properties: { approval: { type: boolean }, task_failed: { type: boolean }, task_waiting: { type: boolean }, machine_offline: { type: boolean } } } }
+    Token: { type: object, required: [id, name, role, machine_id, workspace_id, created_at, last_used_at, revoked_at], properties: { id: { type: string, format: uuid }, name: { type: string }, role: { type: string }, machine_id: { type: [string, "null"], format: uuid }, workspace_id: { type: [string, "null"], format: uuid }, created_at: { type: string, format: date-time }, last_used_at: { type: [string, "null"], format: date-time }, revoked_at: { type: [string, "null"], format: date-time } } }
+    AuditEntry: { type: object, required: [id, at, actor, action, target_type, target_id, detail], properties: { id: { type: string, format: uuid }, at: { type: string, format: date-time }, actor: { type: string }, action: { type: string }, target_type: { type: string }, target_id: { type: [string, "null"] }, detail: { type: [object, "null"], additionalProperties: true } } }
+    System: { type: object, required: [version, started_at, database, ingest, stream_clients, workers], properties: { version: { type: string }, started_at: { type: string, format: date-time }, database: { type: object, required: [ok, size_bytes, events, oldest_event_at, schema_version], properties: { ok: { type: boolean }, size_bytes: { type: integer }, events: { type: integer, description: Estimated by the database }, oldest_event_at: { type: [string, "null"], format: date-time }, schema_version: { type: integer } } }, ingest: { type: object, required: [queue_length, queue_capacity, accepted, duplicates, dead_letters, last_batch_ms, last_seq], properties: { queue_length: { type: integer }, queue_capacity: { type: integer }, accepted: { type: integer }, duplicates: { type: integer }, dead_letters: { type: integer }, last_batch_ms: { type: number }, last_seq: { type: integer } } }, stream_clients: { type: integer }, workers: { type: array, items: { type: object, required: [name, last_run_at, last_error], properties: { name: { type: string }, last_run_at: { type: [string, "null"], format: date-time }, last_error: { type: [string, "null"] } } } } } }
+    AppInfo:
+      type: object
+      required: [machine_id, machine_name, directory, connected, update, telegram]
+      properties:
+        machine_id: { type: [string, "null"], format: uuid }
+        machine_name: { type: [string, "null"] }
+        directory: { type: [string, "null"], description: Null when no machine has the source }
+        connected: { type: boolean }
+        telegram: { type: boolean, description: A bot is configured }
+        update: { anyOf: [{ $ref: "#/components/schemas/AppUpdate" }, { type: "null" }] }
+    AppUpdate: { type: object, required: [id, state, step, error, started_at, ended_at], properties: { id: { type: string, format: uuid }, state: { type: string, enum: [running, done, failed] }, step: { type: string, enum: [start, check, backup, build, try, replace, collector] }, error: { type: string }, started_at: { type: string, format: date-time }, ended_at: { type: [string, "null"], format: date-time }, runs: { type: string, enum: [old, new], description: "The version that runs after the update. Absent when it is not known" } } }
+    AppSource:
+      type: object
+      description: The source as it is now, compared with the program that runs. Absent when Git cannot list its files
+      required: [id, commit, subject, uncommitted, built_at, changed_at, changed, files]
+      properties:
+        id: { type: string, format: uuid, description: "Made from the names, sizes and times of the files" }
+        commit: { type: string }
+        subject: { type: string }
+        uncommitted: { type: integer }
+        built_at: { type: string, format: date-time }
+        changed_at: { type: [string, "null"], format: date-time }
+        changed: { type: integer, description: Files that are newer than the program }
+        files: { type: array, description: The first of them, items: { type: string } }
+    DeadLetter: { type: object, required: [id, received_at, machine_id, reason, body, retried_at], properties: { id: { type: string, format: uuid }, received_at: { type: string, format: date-time }, machine_id: { type: [string, "null"], format: uuid }, reason: { type: string }, body: {}, retried_at: { type: [string, "null"], format: date-time } } }
+    CollectorCommand:
+      type: object
+      required: [id, type]
+      properties: { id: { type: string, format: uuid }, type: { type: string, enum: [run, cancel, message, choose_directory, scan_directory, update, capture_page] }, page: { type: string, enum: [overview, inbox, tasks, activity, agents, analytics], description: "For capture_page" }, message: { type: object, description: "contracts.Message, for message", additionalProperties: true }, directory: { type: string, description: "For scan_directory" }, source: { type: string, format: uuid, description: "For update: the ID of the AppSource that the person agreed to. The collector refuses any other" }, language: { type: string }, execution_id: { type: string, format: uuid }, spec: { type: object, description: "contracts.ExecSpec, for run", additionalProperties: true } }

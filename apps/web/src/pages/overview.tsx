@@ -1,0 +1,67 @@
+import { Link } from "react-router";
+import type { Task } from "@/api/types";
+import { useInbox, useIsAdmin, useTasks, useTaskViews } from "@/api/queries";
+import { Body, Page, PageHeader } from "@/components/layout";
+import { ErrorState, RowSkeleton } from "@/components/states";
+import { Button } from "@/components/ui/button";
+import { isMachineProblem, needsYou } from "@/features/inbox/kinds";
+import { needsOf } from "@/features/inbox/needs";
+import { Block, DoneRow, MachineTrouble, NeedCard, OpenSessions, useWorkspaceOf } from "@/features/overview/blocks";
+import { RunningCards } from "@/features/overview/running";
+import { PlanLine } from "@/features/usage/plan-usage";
+import { formatInt } from "@/lib/format";
+import { tx } from "@/lib/i18n";
+import { useTo, useWhere } from "@/lib/nav";
+import { useUi } from "@/stores/ui";
+
+const NEEDS = 6, RECENT = 4;
+
+/** What waits for me, what runs, what was just finished. Everything else is on its own page. */
+export default function OverviewPage() {
+  const to = useTo();
+  const where = useWhere();
+  const admin = useIsAdmin();
+  const create = useUi((s) => s.openCreateTask);
+  const place = useWorkspaceOf();
+  const inbox = useInbox(where);
+  const running = useTasks({ view: "running", ...where }, 50);
+  const recent = useTasks({ view: "recent", ...where }, RECENT);
+  const open = useTasks({ view: "inferred", status: "WAITING_FOR_USER", ...where }, 50);
+  const views = useTaskViews(where).data;
+
+  const failed = [inbox, running, recent].find((q) => q.error && !q.data);
+  const needs = inbox.data && needsYou(inbox.data);
+  // The lists are loaded one after the other. In between, a task that needs you must not show up twice.
+  const mine = inbox.data && needsOf(inbox.data);
+  const others = (rows: Task[]) => rows.filter((t) => !mine?.has(t.id));
+  // A stage of a workflow is shown on the card of its task.
+  const listed = new Set(running.rows.map((t) => t.id));
+  const work = others(running.rows).filter((t) => !t.parent_task_id || !listed.has(t.parent_task_id));
+  const link = (path: string, text: string) => <Link to={to(path)} className="text-accent hover:underline">{text}</Link>;
+  return (
+    <Page>
+      <PageHeader title={tx("Today")} />
+      <Body width="read">
+        {failed ? <ErrorState error={failed.error} retry={() => void failed.refetch()} /> : !needs || !running.data || !recent.data ? <RowSkeleton rows={8} /> : (
+          <div className="space-y-8">
+            <MachineTrouble items={(inbox.data ?? []).filter(isMachineProblem)} />
+            <div>
+              <Block title={tx("Needs you")} count={needs.length} empty={tx("Nothing needs you right now.")} more={needs.length > NEEDS && link("/inbox", tx("See all {0}", formatInt(needs.length)))}>
+                <ul className="space-y-2">{needs.slice(0, NEEDS).map((i, n) => <NeedCard key={i.key} i={i} first={n === 0} />)}</ul>
+              </Block>
+              <OpenSessions tasks={open.rows} />
+            </div>
+            <Block title={tx("Running")} count={views?.running ?? work.length} empty={tx("No agent is working at the moment.")} more={running.hasNextPage && link("/tasks?show=running", tx("See all"))}>
+              <RunningCards tasks={work} place={place} />
+            </Block>
+            <Block title={tx("Just done")} note={tx("Last 7 days")} count={views?.recent ?? recent.rows.length} empty={tx("Nothing was completed in the last 7 days.")} more={link("/tasks?show=recent", tx("See all"))}>
+              <ul className="divide-y overflow-hidden rounded-lg border bg-surface">{others(recent.rows).map((t) => <DoneRow key={t.id} t={t} href={to(`/tasks/${t.id}`)} place={place(t.workspace_id)} />)}</ul>
+            </Block>
+            {admin && !needs.length && !running.rows.length && !recent.rows.length && <Button variant="primary" onClick={() => create()}>{tx("New task")}</Button>}
+          </div>
+        )}
+        <div className="mt-8 [&>div]:mb-0"><PlanLine /></div>
+      </Body>
+    </Page>
+  );
+}

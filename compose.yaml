@@ -1,0 +1,48 @@
+# PostgreSQL and the server. Only the server is published, and only on this machine.
+name: mission-control
+services:
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: amc
+      POSTGRES_DB: amc
+      POSTGRES_PASSWORD: ${AMC_DB_PASSWORD:?run make setup, or set AMC_DB_PASSWORD in .env}
+    volumes: ["db:/var/lib/postgresql/data"]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U amc -d amc"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+  server:
+    build:
+      context: .
+      dockerfile: deployments/Dockerfile
+      args: { VERSION: "${AMC_VERSION:-dev}" }
+    image: mission-control-server:${AMC_VERSION:-dev}
+    environment:
+      AMC_ADDR: 0.0.0.0:7410
+      AMC_DATABASE_URL: postgres://amc:${AMC_DB_PASSWORD}@db:5432/${AMC_DB_NAME:-amc}?sslmode=disable
+      AMC_PUBLIC_URL: ${AMC_PUBLIC_URL:-http://localhost:${AMC_PORT:-7410}}
+      AMC_ALLOWED_HOSTS: ${AMC_ALLOWED_HOSTS:-127.0.0.1:${AMC_PORT:-7410}}
+      # No login on this machine: the port is published on 127.0.0.1 only. Use "on" with any other address.
+      AMC_LOGIN: ${AMC_LOGIN:-off}
+      AMC_LOG_LEVEL: ${AMC_LOG_LEVEL:-info}
+      AMC_DATA_DIR: /data
+      AMC_MAX_UPLOAD_MB: ${AMC_MAX_UPLOAD_MB:-25}
+      # A bot for one Telegram chat. "amc telegram" writes these into .env.
+      TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
+      TELEGRAM_CHAT_ID: ${TELEGRAM_CHAT_ID:-}
+      TELEGRAM_USER_IDS: ${TELEGRAM_USER_IDS:-}
+      TELEGRAM_LANGUAGE: ${TELEGRAM_LANGUAGE:-vi}
+    volumes: ["files:/data"]
+    ports: ["127.0.0.1:${AMC_PORT:-7410}:7410"]
+    depends_on: { db: { condition: service_healthy } }
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    stop_grace_period: 20s
+    restart: unless-stopped
+volumes:
+  db:
+  files:
