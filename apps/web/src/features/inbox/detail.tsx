@@ -1,5 +1,5 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { Archive, ArrowLeft, ArrowRight, CircleCheck, ExternalLink, SquareTerminal, Undo2 } from "lucide-react";
+import { Archive, ArrowLeft, ArrowRight, CircleCheck, ExternalLink, Lightbulb, SquareTerminal, Undo2 } from "lucide-react";
 import { useEffect, useRef, type ReactNode } from "react";
 import { Link } from "react-router";
 import type { InboxItem, TaskDetail } from "@/api/types";
@@ -50,13 +50,30 @@ export function InboxDetail(p: Props) {
             )}
           </span>
         </div>
-        <h2 className="mt-1.5 flex items-center gap-2 text-lg font-semibold tracking-[-0.01em] [overflow-wrap:anywhere]">{headline(i)}{task.data?.simulated && <SimulatedBadge />}</h2>
+        <h2 className="mt-2 flex items-center gap-2 text-lg font-semibold tracking-[-0.01em] [overflow-wrap:anywhere]">{headline(i)}{task.data?.simulated && <SimulatedBadge />}</h2>
         {(i.workspace_id || i.agent_name) && <p className="mt-0.5 flex min-w-0 items-center gap-1.5 text-xs text-ink-3">{i.workspace_id && <Place of={task.data ?? { workspace_id: i.workspace_id }} />}{i.agent_name && <span className="truncate">· {tx("Agent {0}", i.agent_name)}</span>}</p>}
+        {!settled && !aside && <p className="mt-2 flex items-start gap-2 rounded-md bg-hover px-3 py-2 text-sm"><Lightbulb className="mt-0.5 size-4 shrink-0 text-ink-3" aria-hidden /><span><span className="font-semibold">{tx("What to do:")}</span> {whatToDo(i)}</span></p>}
       </header>
       {settled && <p role="status" className="flex shrink-0 flex-wrap items-center gap-2 border-b bg-hover px-5 py-1.5 text-sm text-ink-2"><CircleCheck className="size-3.5 text-ok" aria-hidden />{tx("This is settled. Nothing waits here any more.")}<Button size="sm" className="ml-auto" onClick={p.onDone}>{tx("Next")}<ArrowRight /></Button></p>}
       <Body {...p} task={task} />
     </article>
   );
+}
+
+/** One plain sentence about the next step, so that nobody has to guess what the page wants. */
+function whatToDo(i: InboxItem): string {
+  switch (i.kind) {
+    case "approval": return i.state === "OUTSIDE" ? tx("Allow or refuse it in the window where the agent runs.") : tx("Read the request below, then allow or refuse it.");
+    case "question": return i.state === "OUTSIDE" ? tx("Answer in the window where the agent runs.") : tx("Read the question below and write your answer.");
+    case "review": return tx("Read the result below, then approve it or say what to change.");
+    case "result": return tx("Read the result below if you like. Nothing else is needed.");
+    case "failed": case "interrupted": return tx("Read what went wrong, then try again or give new instructions.");
+    case "blocked": return tx("Remove the cause, then set the task to Ready.");
+    case "message_failed": return tx("Send the message again.");
+    case "file_failed": return tx("Send the file again in another form, or write what matters from it.");
+    case "machine_offline": return tx("Wake the machine up and start the collector there.");
+    case "provider_problem": return tx("Sign in to the AI tool on that machine.");
+  }
 }
 
 /** Kinds whose label says the state already do not repeat it. */

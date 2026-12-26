@@ -18,8 +18,9 @@ import { FilePicker } from "../chat/picker";
 import { useUploads } from "../chat/uploads";
 import { projectsAt } from "../factory/models";
 import { StageList } from "../factory/stage-list";
+import { CrewPreview } from "../team/crew-view";
 import { TeamChoice, useHasWorkers } from "../team/team-choice";
-import { closeTaskDraft, useTaskDraft } from "./draft";
+import { closeTaskDraft, titleOf, useTaskDraft } from "./draft";
 import { ExecFields } from "./exec-fields";
 import { defaultExec, emptyTask, findTarget, toCreateBody, validateTask, type ExecForm, type SubmitMode, type TaskForm } from "./form";
 import { TaskField, TaskName, TaskPicker } from "./pickers";
@@ -59,7 +60,8 @@ export function TaskCreateDialog() {
   // The folder of the project. Without one, a workspace with a single folder leaves no doubt either.
   const roots = [...new Set((project ? [project] : projects).flatMap((p) => (p.root && usualExec.target.startsWith(`${p.machine_id}|`) ? [p.root] : [])))];
   if (!fields.repository_id && roots.length === 1) usualExec.cwd = roots[0] ?? "";
-  const f: TaskForm = { ...fields, exec: exec ?? usualExec };
+  // Without a title of its own, the task is named by the first line of what should be done.
+  const f: TaskForm = { ...fields, title: fields.title.trim() ? fields.title : titleOf(fields.description), exec: exec ?? usualExec };
   const canRun = targets.some((t) => t.available) && workspace?.settings.execution_enabled !== false;
   const repos = useMemo(() => (repositories ?? []).filter((r) => !wsId || r.workspace_id === wsId), [repositories, wsId]);
   // Errors show after the first attempt, then follow the typing.
@@ -74,13 +76,15 @@ export function TaskCreateDialog() {
   const lead = useHasWorkers(target);
   const team: ExecForm["team"] = workflow ? "" : chosen === "solo" ? "solo" : chosen === "lead" && lead ? "lead" : "";
   f.exec = { ...f.exec, team };
+  const crew = !workflow && lead && team !== "solo";
+  const own = project ?? (target ? only(projectsAt(projects, target.machine_id, f.exec.cwd)) : undefined);
   const errors = { target: server["exec_config.machine_id"] ?? server["exec_config.provider"], cwd: server["exec_config.cwd"], permission_mode: server["exec_config.permission_mode"], max_minutes: server["exec_config.max_duration_sec"], title: server.title, ...local };
   // The options unfold by themselves when something there is missing or wrong, and stay open.
   const [options, setOptions] = useState(!!parentId);
   const missing = !!targetList && !!repositories && (!targets.some((t) => t.available) || (!f.exec.target && targets.some((t) => t.available && !t.simulated)) || (!!target && (!f.exec.cwd.trim() || !f.exec.permission_mode)));
   const wrong = !!(errors.target || errors.cwd || errors.permission_mode || errors.max_minutes);
   useEffect(() => { if (missing || wrong) setOptions(true); }, [missing, wrong]);
-  const dirty = f.title.trim() !== "" || f.description.trim() !== "" || uploads.list.length > 0;
+  const dirty = fields.title.trim() !== "" || f.description.trim() !== "" || uploads.list.length > 0;
   const more = draft?.files?.filter((a) => !uploads.ids.includes(a.id)) ?? [];
   const inbox = workspaces.find((w) => w.is_inbox)?.id;
   const foreign = uploads.list.filter((u) => u.attachment && u.attachment.workspace_id !== wsId && u.attachment.workspace_id !== inbox);
@@ -115,7 +119,7 @@ export function TaskCreateDialog() {
       onOpenChange={(v) => { if (!v) { if (dirty) setDiscard(true); else closeTaskDraft(); } }}
       title={tx("New task")}
       description={draft?.conversation_id ? tx("Filled in from your conversation with the assistant. Everything can be changed.") : undefined}
-      className="w-[min(96vw,640px)]"
+      className="w-[min(96vw,720px)]"
       footer={
         <>
           <Button variant="ghost" className="mr-auto" disabled={busy} onClick={() => submit("draft")}>{tx("Save as draft")}</Button>
@@ -126,13 +130,14 @@ export function TaskCreateDialog() {
     >
       <form className="space-y-3" onSubmit={(e) => { e.preventDefault(); submit("create"); }}>
         <DropZone className="space-y-3" onFiles={uploads.add}>
-          <div className="grid grid-cols-2 gap-3">
+          <Field label={tx("What should be done")} help={tx("The agent gets this text as its request. Say what to do and what the result should be.")}>{(p) => <Textarea {...p} autoFocus className="max-h-80 min-h-32 text-md" value={f.description} onChange={(e) => set({ description: e.target.value })}
+            placeholder={tx("For example: let a person download the order list as a CSV file, with tests.")}
+            onPaste={(e) => { const files = [...e.clipboardData.files]; if (files.length && !e.clipboardData.getData("text/plain")) { e.preventDefault(); uploads.add(files); } }} />}</Field>
+          <Field label={tx("Title")} help={fields.title.trim() ? undefined : tx("Empty: the first line of the text above")} error={errors.title}>{(p) => <Input {...p} value={fields.title} onChange={(e) => set({ title: e.target.value })} placeholder={titleOf(fields.description)} />}</Field>
+          <div className="grid gap-3 sm:grid-cols-2">
             <Field label={tx("Workspace")}>{(p) => <Select {...p} value={wsId} onChange={(v) => { set({ workspace_id: v ?? "", repository_id: "", project_id: "" }); follow(undefined); }} options={workspaces.map((w) => ({ value: w.id, label: w.name }))} />}</Field>
             <Field label={tx("Project")} error={server.project_id}>{(p) => <Select {...p} clearable placeholder={projects.length ? tx("Choose a project") : tx("No project yet")} value={f.project_id || undefined} onChange={(v) => { set({ project_id: v ?? "" }); follow(projects.find((x) => x.id === v)); }} options={projects.map((x) => ({ value: x.id, label: x.name, hint: x.description || undefined }))} />}</Field>
           </div>
-          <Field label={tx("Title")} required error={errors.title}>{(p) => <Input {...p} autoFocus value={f.title} onChange={(e) => set({ title: e.target.value })} placeholder={tx("What should be done")} />}</Field>
-          <Field label={tx("Description")} help={tx("The agent gets this text as its request. Say what to do and what the result should be.")}>{(p) => <Textarea {...p} className="max-h-80 min-h-20" value={f.description} onChange={(e) => set({ description: e.target.value })}
-            onPaste={(e) => { const files = [...e.clipboardData.files]; if (files.length && !e.clipboardData.getData("text/plain")) { e.preventDefault(); uploads.add(files); } }} />}</Field>
           <div className="space-y-1.5">
             <div className="flex flex-wrap items-center gap-1.5"><span className="mr-auto text-sm font-medium text-ink-2">{tx("Files")}</span><FilePicker workspaceId={wsId || undefined} chosen={uploads.ids} label={tx("Choose files")} onToggle={(a) => { const u = uploads.list.find((x) => x.attachment?.id === a.id); if (u) uploads.remove(u.key); else uploads.attach(a); }} /><UploadButton uploads={uploads} size="sm" /></div>
             <UploadList uploads={uploads} />
@@ -143,13 +148,14 @@ export function TaskCreateDialog() {
         </DropZone>
         <TeamChoice value={workflow?.id ?? (team || "auto")} onChange={(v) => { setWay(v); set({ stage_models: {} }); }} lead={lead}
           more={(factory?.workflows ?? []).map((w) => ({ value: w.id, name: tr(w.name), hint: w.stages.map((s) => tr(s.name)).join(" → ") }))} />
+        {crew && <CrewPreview exec={f.exec} onChange={(p) => setExec({ ...f.exec, ...p })} target={target} project={own} />}
         {workflow && <div className="space-y-1.5"><p className="text-sm text-ink-3">{tr(workflow.description)}</p><StageList stages={workflow.stages} roles={factory?.roles ?? []} models={target?.models ?? []} chosen={f.stage_models} onChoose={(key, model) => set({ stage_models: { ...f.stage_models, [key]: model } })} /></div>}
         <div className="rounded-lg border">
           <button type="button" aria-expanded={options} aria-controls="task-options" onClick={() => setOptions(!options)} className="flex w-full items-center gap-1.5 px-3 py-2 text-left font-medium hover:bg-hover"><ChevronRight className={cn("size-3.5 transition-transform", options && "rotate-90")} aria-hidden />{tx("More options")}</button>
           <WhatHappens className="px-3 pb-2.5" exec={f.exec} target={target} staged={!!workflow} project={project} uploads={uploads} />
           {/* Kept in the page while folded, so nothing that was typed is lost. */}
           <div id="task-options" hidden={!options} className="space-y-3 border-t p-3">
-            <ExecFields staged={!!workflow} workspaceId={wsId || undefined} projectId={f.project_id || undefined} value={f.exec} onChange={setExec} errors={errors} targets={targets} repositories={repositories ?? []} repositoryId={f.repository_id} defaultMode={workspace?.settings.default_permission_mode} />
+            <ExecFields staged={!!workflow} crew={crew && !!target} workspaceId={wsId || undefined} projectId={f.project_id || undefined} value={f.exec} onChange={setExec} errors={errors} targets={targets} repositories={repositories ?? []} repositoryId={f.repository_id} defaultMode={workspace?.settings.default_permission_mode} />
           <Field label={tx("Repository")} help={tx("The project folder that the task is about.")}>{(p) => <Select {...p} clearable placeholder={tx("None")} value={f.repository_id || undefined} onChange={(v) => set({ repository_id: v ?? "" })} options={repos.map((r) => ({ value: r.id, label: r.name }))} />}</Field>
           <div>
             <p className="mb-1 text-sm font-medium text-ink-2">{tx("Acceptance criteria")}</p>

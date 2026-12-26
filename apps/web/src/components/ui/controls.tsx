@@ -33,8 +33,8 @@ export function Select({
         aria-describedby={aria["aria-describedby"]}
         aria-invalid={aria["aria-invalid"]}
         className={cn(
-          "inline-flex min-w-0 items-center justify-between gap-1.5 rounded-md border border-line-strong bg-surface px-2 text-left text-ink hover:bg-hover disabled:opacity-50 aria-invalid:border-err data-[placeholder]:text-ink-3",
-          size === "sm" ? "h-7 text-sm" : "h-7 w-full text-base",
+          "inline-flex min-w-0 items-center justify-between gap-1.5 rounded-md border border-line-strong bg-surface px-2.5 text-left text-ink hover:bg-hover disabled:opacity-50 aria-invalid:border-err data-[placeholder]:text-ink-3",
+          size === "sm" ? "h-8 text-sm" : "h-8 w-full text-base",
           className,
         )}
       >
@@ -73,8 +73,8 @@ export function Checkbox({ className, ...p }: ComponentProps<typeof C.Root>) {
 
 export function Switch({ className, ...p }: ComponentProps<typeof W.Root>) {
   return (
-    <W.Root className={cn("relative h-4 w-7 shrink-0 rounded-full border border-line-strong bg-hover transition-colors data-[state=checked]:border-ink data-[state=checked]:bg-ink disabled:opacity-50", className)} {...p}>
-      <W.Thumb className="block size-3 translate-x-px rounded-full bg-ink-2 transition-transform data-[state=checked]:translate-x-3 data-[state=checked]:bg-bg" />
+    <W.Root className={cn("relative h-5 w-9 shrink-0 rounded-full border border-line-strong bg-hover transition-colors data-[state=checked]:border-ink data-[state=checked]:bg-ink disabled:opacity-50", className)} {...p}>
+      <W.Thumb className="block size-3.5 translate-x-0.5 rounded-full bg-ink-2 transition-transform data-[state=checked]:translate-x-4.5 data-[state=checked]:bg-bg" />
     </W.Root>
   );
 }
@@ -98,9 +98,9 @@ export function TabsList({ className, ...p }: ComponentProps<typeof T.List>) {
 }
 export function Tab({ children, count, className, ...p }: ComponentProps<typeof T.Trigger> & { count?: number | null }) {
   return (
-    <T.Trigger className={cn("-mb-px flex h-9 shrink-0 items-center gap-1.5 border-b-2 border-transparent text-ink-2 hover:text-ink data-[state=active]:border-ink data-[state=active]:font-medium data-[state=active]:text-ink", className)} {...p}>
+    <T.Trigger className={cn("-mb-px flex h-10 shrink-0 items-center gap-1.5 border-b-2 border-transparent text-ink-2 hover:text-ink data-[state=active]:border-ink data-[state=active]:font-semibold data-[state=active]:text-ink [&_svg]:size-4 [&_svg]:shrink-0", className)} {...p}>
       {children}
-      {!!count && <span className="tnum text-xs font-normal text-ink-3">{count}</span>}
+      {!!count && <span className="tnum rounded-full bg-hover px-1.5 text-2xs font-medium text-ink-2">{count}</span>}
     </T.Trigger>
   );
 }
@@ -110,9 +110,9 @@ export function Segmented<V extends string>({
   value, onChange, options, label,
 }: { value: V; onChange: (v: V) => void; options: { value: V; label: ReactNode; title?: string }[]; label: string }) {
   return (
-    <G.Root type="single" aria-label={label} value={value} onValueChange={(v) => v && onChange(v as V)} className="inline-flex h-7 shrink-0 items-stretch rounded-md border border-line-strong bg-surface p-px">
+    <G.Root type="single" aria-label={label} value={value} onValueChange={(v) => v && onChange(v as V)} className="inline-flex h-8 shrink-0 items-stretch gap-0.5 rounded-md border bg-hover p-0.5">
       {options.map((o) => (
-        <G.Item key={o.value} value={o.value} title={o.title} aria-label={o.title} className="flex items-center gap-1.5 rounded-[4px] px-2 text-sm text-ink-2 hover:text-ink data-[state=on]:bg-hover data-[state=on]:font-medium data-[state=on]:text-ink [&_svg]:size-3.5">
+        <G.Item key={o.value} value={o.value} title={o.title} aria-label={o.title} className="flex items-center gap-1.5 rounded-sm px-2.5 text-sm text-ink-2 hover:text-ink data-[state=on]:bg-raised data-[state=on]:font-medium data-[state=on]:text-ink data-[state=on]:shadow-card [&_svg]:size-3.5">
           {o.label}
         </G.Item>
       ))}

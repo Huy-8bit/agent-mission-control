@@ -17,6 +17,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
+	"missioncontrol/internal/event"
 	"missioncontrol/providers/contracts"
 )
 
@@ -35,6 +36,8 @@ var (
 	effortKey = regexp.MustCompile(`^[a-z]{0,16}$`)
 	modelKey  = regexp.MustCompile(`^(?:@(?:strong|balanced|fast)|[A-Za-z0-9][A-Za-z0-9._:/@\[\]-]{0,99})?$`)
 )
+
+const maxRoleModels = 50
 
 type role struct {
 	ID           uuid.UUID `json:"id"`
@@ -238,6 +241,16 @@ func (s *Server) roles(ctx context.Context, q querier) (map[string]*role, error)
 	return out, nil
 }
 
+// tierOf is the tier of a model of the provider, or empty.
+func tierOf(d contracts.Descriptor, id string) string {
+	for _, m := range d.Models {
+		if m.ID == id {
+			return m.Tier
+		}
+	}
+	return ""
+}
+
 // modelFor turns a tier into the provider's model. A tier that the provider does not
 // have gives its default model.
 func modelFor(d contracts.Descriptor, want string) string {
@@ -282,16 +295,43 @@ func (s *Server) equip(ctx context.Context, tx querier, spec *contracts.ExecSpec
 		if own == nil {
 			return nil, conflict("The role %s of this stage does not exist any more.", st.Role)
 		}
-		model, effort = first(st.Model, own.Model, cfg.Model), first(st.Effort, own.Effort, cfg.Effort)
+		model, effort = first(st.Model, cfg.RoleModels[own.Key], own.Model, cfg.Model), first(st.Effort, own.Effort, cfg.Effort)
 		spec.ReadOnly = own.ReadOnly
 		// An agent of the project brings its own instructions.
 		spec.Agent = f.RoleAgents[own.Key]
 	}
+	model = first(model, f.Model)
+	lead := cfg.Team == teamLead
+	// The main agent of a team plans and judges, so it gets the strong model unless somebody chose.
+	if lead && res == nil {
+		model = first(model, "@strong")
+	}
 	if res != nil {
+		// A conversation keeps the model that it worked with, also none, unless the message names
+		// one. An attempt that failed or never started says nothing: its model may be the fault.
+		var before string
+		err := tx.QueryRow(ctx, `SELECT coalesce(config ->> 'model', '') FROM executions WHERE session_id = $1 AND started_at IS NOT NULL AND status <> 'FAILED' ORDER BY requested_at DESC, attempt DESC LIMIT 1`,
+			event.SessionID(cfg.Provider, *cfg.MachineID, res.external)).Scan(&before)
+		switch {
+		case err == nil:
+			model = before
+		case !errors.Is(err, pgx.ErrNoRows):
+			return nil, err
+		case lead: // nothing worked yet, so as for a new run
+			model = first(model, "@strong")
+		}
 		model, effort = first(res.model, model), first(res.effort, effort)
 	}
-	cfg.Model, cfg.Effort = modelFor(d, first(model, f.Model)), effort
-	cfg.SubagentModel = modelFor(d, first(cfg.SubagentModel, f.SubagentModel))
+	cfg.Model, cfg.Effort = modelFor(d, model), effort
+	// One model for all workers is the task's choice, else the project's. The provider puts it
+	// over every worker, so when the task chose models for single roles, the project's is
+	// written into the other roles instead.
+	projects := ""
+	if cfg.SubagentModel == "" && choosesRoles(cfg.RoleModels, roles, f.RoleAgents) {
+		projects = modelFor(d, f.SubagentModel)
+	} else {
+		cfg.SubagentModel = modelFor(d, first(cfg.SubagentModel, f.SubagentModel))
+	}
 	spec.Model, spec.Effort, spec.SubagentModel = cfg.Model, cfg.Effort, cfg.SubagentModel
 
 	var b strings.Builder
@@ -381,18 +421,38 @@ func (s *Server) equip(ctx context.Context, tx querier, spec *contracts.ExecSpec
 	if strings.TrimSpace(f.Rules) != "" {
 		b.WriteString("# Rules of this project\n\n" + strings.TrimSpace(f.Rules) + "\n\n")
 	}
+	cfg.Workers = nil
 	var team strings.Builder
 	for _, x := range sorted(roles) {
 		if !x.Subagent {
 			continue
 		}
 		name := x.Key
-		if a := f.RoleAgents[x.Key]; a != "" {
-			name = a // the provider finds it in the project
-		} else {
-			spec.Agents = append(spec.Agents, contracts.AgentDef{Key: x.Key, Description: x.Description, Prompt: x.Instructions, Model: modelFor(d, x.Model), Effort: x.Effort, ReadOnly: x.ReadOnly, Tools: x.Tools, Skills: x.Skills})
+		pick := first(projects, modelFor(d, x.Model))
+		if m := cfg.RoleModels[x.Key]; m != "" {
+			pick = modelFor(d, m)
 		}
-		fmt.Fprintf(&team, "- %s: %s\n", name, x.Description)
+		w := crewWorker{Key: x.Key, Name: x.Name, Model: pick, Effort: x.Effort, ReadOnly: x.ReadOnly}
+		if a := f.RoleAgents[x.Key]; a != "" {
+			name = a                            // the provider finds it in the project
+			w = crewWorker{Key: x.Key, Name: a} // its model and limits are the project's own
+		} else {
+			spec.Agents = append(spec.Agents, contracts.AgentDef{Key: x.Key, Description: x.Description, Prompt: x.Instructions, Model: w.Model, Effort: x.Effort, ReadOnly: x.ReadOnly, Tools: x.Tools, Skills: x.Skills})
+		}
+		w.Model = first(cfg.SubagentModel, w.Model) // one model for every worker
+		if lead {
+			cfg.Workers = append(cfg.Workers, w)
+		}
+		model := "no model of its own"
+		if w.Model != "" {
+			model = "model: " + w.Model
+			if t := tierOf(d, w.Model); t != "" {
+				model += ", " + t
+			}
+		} else if f.RoleAgents[x.Key] != "" {
+			model = "the project's own agent"
+		}
+		fmt.Fprintf(&team, "- %s: %s [%s]\n", name, x.Description, model)
 	}
 	b.WriteString(workers(cfg.Team, res != nil, team.String()))
 	if s.cfg.Telegram.Token != "" && !spec.ReadOnly {
@@ -400,6 +460,17 @@ func (s *Server) equip(ctx context.Context, tx querier, spec *contracts.ExecSpec
 	}
 	spec.Instructions = strings.TrimSpace(b.String())
 	return told, nil
+}
+
+// choosesRoles says whether a choice of the task reaches a worker that this run defines.
+// An agent of the project is not defined by the run, so a choice for its role does nothing.
+func choosesRoles(chosen map[string]string, roles map[string]*role, projects map[string]string) bool {
+	for k := range chosen {
+		if x := roles[k]; x != nil && x.Subagent && projects[k] == "" {
+			return true
+		}
+	}
+	return false
 }
 
 // contextSource is a source that a run was told about. The agent decides what it reads.

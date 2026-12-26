@@ -112,7 +112,7 @@ export function App() {
     <QueryClientProvider client={client}>
       <TooltipProvider delayDuration={350} skipDelayDuration={200}>
         <RouterProvider router={router} />
-        <Toaster theme={theme} position="top-right" offset={{ top: 52 }} toastOptions={{ classNames: { toast: "bg-raised! text-ink! border-line-strong! rounded-lg! text-base! font-sans!", description: "text-ink-2!" } }} />
+        <Toaster theme={theme} position="top-right" offset={{ top: 60 }} toastOptions={{ classNames: { toast: "bg-raised! text-ink! border-line-strong! rounded-lg! text-base! font-sans!", description: "text-ink-2!" } }} />
       </TooltipProvider>
     </QueryClientProvider>
   );

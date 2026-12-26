@@ -5,10 +5,10 @@ import { isTyping, overlayOpen } from "@/lib/hooks";
 import { tx } from "@/lib/i18n";
 
 const field =
-  "w-full rounded-md border border-line-strong bg-surface px-2 text-base text-ink outline-none transition-colors focus-visible:border-accent focus-visible:outline-1 focus-visible:outline-offset-0 disabled:opacity-50 aria-invalid:border-err";
+  "w-full rounded-md border border-line-strong bg-surface px-2.5 text-base text-ink outline-none transition-colors focus-visible:border-accent focus-visible:outline-2 focus-visible:outline-offset-0 disabled:opacity-50 aria-invalid:border-err";
 
 export function Input({ className, ...p }: ComponentProps<"input">) {
-  return <input className={cn(field, "h-7", className)} {...p} />;
+  return <input className={cn(field, "h-8", className)} {...p} />;
 }
 export function Textarea({ className, ...p }: ComponentProps<"textarea">) {
   return <textarea className={cn(field, "min-h-18 resize-y py-1.5", className)} {...p} />;
@@ -61,7 +61,7 @@ export function SearchInput({
   }, [main]);
   return (
     <div className={cn("relative w-56", className)}>
-      <Search className="pointer-events-none absolute top-1/2 left-2 size-3.5 -translate-y-1/2 text-ink-3" aria-hidden />
+      <Search className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-ink-3" aria-hidden />
       <input
         ref={ref}
         type="text"
@@ -76,7 +76,7 @@ export function SearchInput({
           else ref.current?.blur();
           e.stopPropagation();
         }}
-        className={cn(field, "h-7 pr-7 pl-7 text-sm")}
+        className={cn(field, "h-8 pr-7 pl-8 text-sm")}
       />
       {value ? (
         <button type="button" aria-label={tx("Clear search")} onClick={() => onChange("")} className="absolute top-1/2 right-1.5 -translate-y-1/2 rounded p-0.5 text-ink-3 hover:text-ink">

@@ -25,8 +25,9 @@ export function allModels(targets: readonly ExecutionTarget[] | undefined): Mode
 type Control = { id?: string; "aria-describedby"?: string; "aria-invalid"?: true };
 
 /** A value that the list does not know, such as a full model name, stays selectable. */
-export function ModelSelect({ value, onChange, models, tiers, empty = tx("The usual model"), label, size, className, ...p }: { value: string; onChange: (v: string) => void; models: readonly Model[]; tiers?: boolean; empty?: string; label?: string; size?: "sm" | "md"; className?: string } & Control) {
-  const options: Option[] = [...(tiers ? tierOptions : []), ...models.map((m) => ({ value: m.id, label: m.name, hint: m.tier && TIERS[m.tier] }))];
+export function ModelSelect({ value, onChange, models, tiers, reported, empty = tx("The usual model"), label, size, className, ...p }: { value: string; onChange: (v: string) => void; models: readonly Model[]; tiers?: boolean; /** Offer only the tiers that these models have. */ reported?: boolean; empty?: string; label?: string; size?: "sm" | "md"; className?: string } & Control) {
+  const known = reported ? tierOptions.filter((o) => models.some((m) => `@${m.tier}` === o.value)) : [];
+  const options: Option[] = [...(tiers ? (known.length ? known : tierOptions) : []), ...models.map((m) => ({ value: m.id, label: m.name, hint: m.tier && TIERS[m.tier] }))];
   if (value && !options.some((o) => o.value === value)) options.push({ value, label: modelName(value) });
   return <Select {...p} label={label} size={size} className={className} clearable placeholder={empty} value={value || undefined} onChange={(v) => onChange(v ?? "")} options={options} />;
 }

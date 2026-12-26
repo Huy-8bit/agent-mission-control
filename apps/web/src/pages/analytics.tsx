@@ -86,13 +86,16 @@ function Daily({ rows }: { rows: Analytics["daily"] }) {
   const dot = data.length < 3 ? { r: 3 } : false;
   return (
     <div className="grid gap-4 lg:grid-cols-3">
-      <Section title={tx("Tool calls per day")} actions={<Legend items={[{ label: tx("Done"), color: "var(--ok)" }, { label: tx("Error"), color: "var(--err)" }]} />}>
+      <Section title={tx("Tool calls per day")}>
+        <Legend items={[{ label: tx("Done"), color: "var(--ok)" }, { label: tx("Error"), color: "var(--err)" }]} />
         <Frame><BarChart data={data} margin={margin} barCategoryGap="22%">{grid}{x}{y}{tip}<Bar dataKey="ok" name={tx("Done")} stackId="a" fill="var(--ok)" maxBarSize={24} isAnimationActive={false} /><Bar dataKey="tool_errors" name={tx("Error")} stackId="a" fill="var(--err)" maxBarSize={24} radius={[3, 3, 0, 0]} isAnimationActive={false} /></BarChart></Frame>
       </Section>
-      <Section title={tx("Sessions and agents per day")} actions={<Legend items={[{ label: tx("Sessions"), color: "var(--series-1)", line: true }, { label: tx("Agents"), color: "var(--series-2)", line: true }]} />}>
+      <Section title={tx("Sessions and agents per day")}>
+        <Legend items={[{ label: tx("Sessions"), color: "var(--series-1)", line: true }, { label: tx("Agents"), color: "var(--series-2)", line: true }]} />
         <Frame><LineChart data={data} margin={margin}>{grid}{x}{y}{tip}<Line dataKey="sessions" name={tx("Sessions")} stroke="var(--series-1)" strokeWidth={2} dot={dot} isAnimationActive={false} /><Line dataKey="agents" name={tx("Agents")} stroke="var(--series-2)" strokeWidth={2} dot={dot} isAnimationActive={false} /></LineChart></Frame>
       </Section>
-      <Section title={tx("Tokens per day")} actions={<Legend items={[{ label: tx("Input"), color: "var(--series-1)", line: true }, { label: tx("Output"), color: "var(--series-2)", line: true }]} />}>
+      <Section title={tx("Tokens per day")}>
+        <Legend items={[{ label: tx("Input"), color: "var(--series-1)", line: true }, { label: tx("Output"), color: "var(--series-2)", line: true }]} />
         {data.some((d) => d.input_tokens || d.output_tokens) ? <Frame><LineChart data={data} margin={margin}>{grid}{x}{y}{tip}<Line dataKey="input_tokens" name={tx("Input")} stroke="var(--series-1)" strokeWidth={2} dot={dot} isAnimationActive={false} /><Line dataKey="output_tokens" name={tx("Output")} stroke="var(--series-2)" strokeWidth={2} dot={dot} isAnimationActive={false} /></LineChart></Frame>
           : <div className="flex h-48 items-center justify-center"><p className="text-ink-3">{tx("Not available: no provider reported usage.")}</p></div>}
       </Section>

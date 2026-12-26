@@ -21,7 +21,7 @@ export function AreaNav() {
   const extra = area.more.find((i) => i.path === root);
   const tab = (i: NavItem) => (
     <Link key={i.path} to={href(i)} aria-current={root === i.path ? "page" : undefined}
-      className={cn("-mb-px flex h-9 shrink-0 items-center border-b-2 border-transparent px-2 text-sm text-ink-2 hover:text-ink", root === i.path && "border-ink font-medium text-ink")}>{i.label}</Link>
+      className={cn("-mb-px flex h-10 shrink-0 items-center gap-1.5 border-b-2 border-transparent px-2.5 text-sm text-ink-2 hover:text-ink", root === i.path && "border-ink font-semibold text-ink")}><i.icon aria-hidden className={cn("size-4", root === i.path && "text-ink")} />{i.label}</Link>
   );
   return (
     <nav aria-label={area.label} className="flex shrink-0 items-center gap-1 overflow-x-auto border-b bg-surface px-3 [scrollbar-width:none]">

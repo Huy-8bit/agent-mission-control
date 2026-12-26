@@ -11,6 +11,7 @@ import { tr, tx } from "@/lib/i18n";
 import { statusMeta } from "@/lib/status";
 import { EffortSelect, ModelSelect } from "../factory/models";
 import { agentLabel } from "../graph/agent-graph";
+import { supervises } from "../team/crew";
 import { openTaskDraft } from "../tasks/draft";
 import { useDraft } from "./drafts";
 import { canSend, MessageEditor } from "./editor";
@@ -127,7 +128,7 @@ export function MessageBox({ taskId, sessionId, agentId, agents = [], active, co
         <div className="flex min-h-6 flex-wrap items-center gap-x-3 gap-y-1 px-1">
           {!agentId && !none && agents.length > 0 && (
             <Select size="sm" className="h-6 max-w-56 text-xs" label={tx("Write to")} value={picked ?? "main"} onChange={(v) => { setPicked(v === "main" ? undefined : v); setError(undefined); }}
-              options={[{ value: "main", label: tx("Main agent") }, ...agents.filter((a) => a.status === "RUNNING" || a === chosen).map((a) => ({ value: a.id, label: agentLabel(a), hint: a.status === "RUNNING" ? (a.activity ?? undefined) : statusMeta(a.status).label }))]} />
+              options={[{ value: "main", label: supervises((sessionId ?? agents[0]?.session_id), task?.executions ?? [], agents) ? tx("Supervisor") : tx("Main agent") }, ...agents.filter((a) => a.status === "RUNNING" || a === chosen).map((a) => ({ value: a.id, label: agentLabel(a), hint: a.status === "RUNNING" ? (a.activity ?? undefined) : statusMeta(a.status).label }))]} />
           )}
           {stopping
             ? <span role="status" className="flex items-center gap-1.5 text-xs text-ink-2"><LoaderCircle className="size-3 animate-spin motion-reduce:animate-none" aria-hidden />{tx("Stopping the run. Your message goes out when it has ended.")}<Button variant="link" size="sm" onClick={() => setStopping(false)}>{tx("Do not send it")}</Button></span>

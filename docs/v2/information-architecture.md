@@ -1,12 +1,18 @@
 # Information architecture
 
-| Sidebar | Pages in it |
-| --- | --- |
-| Today | `/overview`; from there `/inbox` with *Needs you*, *Aside* and *Old notifications*, and `/approvals` |
-| Tasks | `/tasks` |
-| Projects | `/projects`, Repositories `/repositories`, Knowledge `/knowledge`, Files `/files` |
-| Technical monitoring (at the bottom) | Monitor `/agents`, Library `/library`, Workflows `/workflows`; under *More*: `/activity`, `/sessions`, `/timeline`, `/changes`, `/analytics`, `/live` (raw events) |
-| Settings (at the bottom) | `/settings`, Integrations `/integrations`, Workspaces |
+"New task" stands at the top of the sidebar.
+
+| Heading | Sidebar | Pages in it |
+| --- | --- | --- |
+| Work | Today (with the number of things that wait) | `/overview`; from there `/inbox` with *Needs you*, *Aside* and *Old notifications*, and `/approvals` |
+| | Tasks (with the number that runs) | `/tasks` |
+| | Projects | `/projects`, Repositories `/repositories`, Knowledge `/knowledge`, Files `/files` |
+| AI team | Agents and models | `/library` |
+| | Workflows | `/workflows` |
+| (at the bottom) | Monitoring | Monitor `/agents`, `/activity`, `/sessions`; under *More*: `/timeline`, `/changes`, `/analytics`, `/live` (raw events) |
+| (at the bottom) | Settings | `/settings`, Integrations `/integrations`, Workspaces |
+
+The sidebar narrows to icons on small windows or by choice. On a phone a bar at the bottom takes its place: Today, Tasks, New task, AI team (`/library`), and *Menu* with Projects, Workflows, Monitoring and Settings.
 
 A task shows *Progress* (what waits for you, the result, the main agent and its workers, the latest steps), *Brief* and *Changes*, with the conversation beside it; a workflow also *Stages*. All other tabs are in the menu *Details*, under the same `?tab=` as before.
 

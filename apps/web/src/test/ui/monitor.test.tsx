@@ -71,6 +71,16 @@ describe("agent monitor", () => {
     await user.click(await screen.findByRole("option", { name: "By status" }));
     expect(within(await screen.findByRole("region", { name: "Error" })).getByRole("button", { name: "Check the receipt template" })).toBeInTheDocument();
   });
+  it("puts the supervisor of a task above its workers, and explains the way when nobody works", async () => {
+    renderApp(`/agents?workspace=${uid(1, 1)}`);
+    const task = await screen.findByRole("region", { name: "Fix rounding of tax in the cart total" });
+    expect(within(task).getByText("Supervisor")).toBeInTheDocument();
+    expect(within(task).getByRole("heading", { name: /Workers of this task/ })).toBeInTheDocument();
+    server.use(http.get("*/api/v1/graph", () => HttpResponse.json(graph([]))));
+    renderApp(`/agents?workspace=${uid(1, 2)}`);
+    expect(await screen.findByText("No agents here")).toBeInTheDocument();
+    expect(screen.getByRole("list", { name: "How a task is done" })).toBeInTheDocument();
+  });
   it("shows the assignment and the result of the chosen agent, and follows its relations", async () => {
     const user = userEvent.setup();
     const { router } = renderApp(`/agents?view=table&session=${S1}`);
@@ -94,7 +104,7 @@ describe("agent monitor", () => {
     await userEvent.click(screen.getByRole("radio", { name: "Graph" }));
     expect(await screen.findByRole("list", { name: "Legend" })).toHaveTextContent("starter not reported");
     expect((await screen.findAllByText("Find every price calculation")).length).toBeGreaterThan(0);
-    await userEvent.click(within(screen.getByRole("navigation", { name: "Technical monitoring" })).getByRole("button", { name: "More" }));
+    await userEvent.click(within(screen.getByRole("navigation", { name: "Monitoring" })).getByRole("button", { name: "More" }));
     expect(await screen.findByRole("menuitem", { name: "Timeline" })).toHaveAttribute("href", expect.stringContaining(`session=${S1}`));
     await userEvent.keyboard("{Escape}");
   });

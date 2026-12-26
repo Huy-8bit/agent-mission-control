@@ -5101,6 +5101,18 @@ export interface components {
             error: string | null;
             instructions: string | null;
         };
+        CrewWorker: {
+            /** @description The key of the role */
+            key: string;
+            /** @description The name of the role, or of the agent that the project defines for it */
+            name: string;
+            /** @description Model ID. Empty: not fixed, or not known because the project defines the agent */
+            model: string;
+            /** @description Empty: not fixed */
+            effort: string;
+            /** @description Mission Control lets this worker only read. False for an agent of the project, whose limits it does not set */
+            read_only: boolean;
+        };
         ExecConfig: {
             /** @description Whose knowledge the run is told about. Absent: the project and the others of its workspace */
             knowledge_projects?: string[] | null;
@@ -5117,15 +5129,21 @@ export interface components {
             /** @description Complete the task when the provider reports success. Default false: a person reviews */
             accept_provider_result?: boolean;
             effort?: string;
-            /** @description Replaces the model of every sub-agent */
+            /** @description Replaces the model of every sub-agent. Without it that of the project does, except when role_models applies to a sub-agent of the run: then the other roles get the project's one by one, and this is empty in the config of the execution */
             subagent_model?: string;
             /**
-             * @description Who does a task without a workflow. lead: a main agent splits the work, gives the parts to workers (sub-agents) that run at the same time, and checks the result. solo: one agent. auto or absent: the server decides by the size of the request. In the config of an execution it is what was decided
+             * @description Who does a task without a workflow. lead: a main agent splits the work, gives the parts to workers (sub-agents) that run at the same time, and has the result checked. solo: one agent. auto or absent: the server decides, lead when the provider has sub-agents, except for one short question. In the config of an execution it is what was decided
              * @enum {string}
              */
             team?: "auto" | "lead" | "solo";
             /** @description Only in the config of an execution: the server decided team, not a person */
             team_auto?: boolean;
+            /** @description For this task, the model of single roles by role key: a model ID, or @strong, @balanced or @fast. It replaces the model of the role and, in a run of this task, the sub-agent model of the project; subagent_model of the task and the model of a stage go before it. It has no effect on a sub-agent that the project defines itself for that role; a workflow stage that such an agent runs does get it. At most 50 */
+            role_models?: {
+                [key: string]: string;
+            };
+            /** @description Only in the config of an execution of a lead run: the workers that the main agent was told about, with the model that was fixed for each. Ignored in input */
+            workers?: components["schemas"]["CrewWorker"][];
         };
         TaskCreate: {
             attachment_ids?: string[];

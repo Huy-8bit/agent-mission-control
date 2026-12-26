@@ -26,14 +26,14 @@ import { useDensity, useTheme, type Density, type ThemeChoice } from "@/stores/u
 
 const SECTIONS: { id: string; label: string; help: string; body: () => ReactNode }[] = [
   { id: "appearance", label: tx("Appearance"), help: tx("How Mission Control looks in this browser"), body: Appearance },
-  { id: "machines", label: tx("Machines"), help: tx("Collectors and their health"), body: Machines },
-  { id: "execution", label: tx("Execution"), help: tx("Limits for running tasks"), body: ExecutionSettings },
-  { id: "retention", label: tx("Retention"), help: tx("How long events and files are kept"), body: Retention },
-  { id: "notifications", label: tx("Notifications"), help: tx("What raises a notification"), body: NotificationSettings },
-  { id: "tokens", label: tx("Tokens"), help: tx("Access for collectors, MCP clients and people"), body: Tokens },
-  { id: "audit", label: tx("Audit log"), help: tx("Every change made through the API"), body: Audit },
-  { id: "dead-letters", label: tx("Dead letters"), help: tx("Events that could not be stored"), body: DeadLetters },
-  { id: "system", label: tx("System health"), help: tx("Server, database and workers"), body: SystemHealth },
+  { id: "machines", label: tx("Machines"), help: tx("The computers that run agents, and whether they are connected"), body: Machines },
+  { id: "execution", label: tx("Execution"), help: tx("How many tasks may run at once, and how long one waits for your answer"), body: ExecutionSettings },
+  { id: "retention", label: tx("Retention"), help: tx("How long history and files are kept before they are removed"), body: Retention },
+  { id: "notifications", label: tx("Notifications"), help: tx("Choose what you want to be told about"), body: NotificationSettings },
+  { id: "tokens", label: tx("Tokens"), help: tx("Secret keys that let a machine, a chat client or a person connect"), body: Tokens },
+  { id: "audit", label: tx("Audit log"), help: tx("A record of every change: who did what, and when"), body: Audit },
+  { id: "dead-letters", label: tx("Dead letters"), help: tx("Reports from agents that could not be saved. Normally this is empty"), body: DeadLetters },
+  { id: "system", label: tx("System health"), help: tx("Whether the parts of Mission Control work, and its updates"), body: SystemHealth },
 ];
 
 export default function SettingsPage() {
@@ -58,13 +58,13 @@ function Appearance() {
   const theme = useTheme();
   const { density, setDensity } = useDensity();
   return (
-    <Section title={tx("Appearance")}>
+    <div className="rounded-lg border bg-surface p-3">
       <div className="divide-y">
         <Choice label={tx("Theme")} help={tx("Follow the system, or always dark or light.")}><Segmented<ThemeChoice> label={tx("Theme")} value={theme.choice} onChange={theme.setChoice} options={THEMES.map((t) => ({ value: t.id, label: <><t.icon />{t.label}</> }))} /></Choice>
         <Choice label={tx("Density")} help={tx("Compact shows more rows at the same time.")}><Segmented<Density> label={tx("Density")} value={density} onChange={setDensity} options={DENSITIES.map((d) => ({ value: d.id, label: <><d.icon />{d.label}</> }))} /></Choice>
         <Choice label={tx("Language")} help={tx("Changing it loads the page again.")}><Segmented<Lang> label={tx("Language of the interface")} value={lang} onChange={setLang} options={[{ value: "vi", label: "Tiếng Việt" }, { value: "en", label: "English" }]} /></Choice>
       </div>
-    </Section>
+    </div>
   );
 }
 

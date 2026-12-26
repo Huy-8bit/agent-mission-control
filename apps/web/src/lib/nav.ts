@@ -1,5 +1,5 @@
 import {
-  Activity, BookOpen, Bot, Boxes, ChartGantt, ChartLine, FileDiff, FolderGit2, FolderKanban, History, Inbox, Layers, ListChecks, SlidersHorizontal, type LucideIcon, Paperclip, Plug, Settings2, ShieldQuestionMark, SquareTerminal, Sun, Waypoints, Workflow,
+  Activity, BookOpen, Bot, ChartGantt, ChartLine, FileDiff, FolderGit2, FolderKanban, History, Inbox, Layers, ListChecks, SlidersHorizontal, type LucideIcon, Paperclip, Plug, Settings2, ShieldQuestionMark, SquareTerminal, Sun, Users, Waypoints, Workflow,
 } from "lucide-react";
 import { useCallback, useMemo } from "react";
 import { useSearchParams } from "react-router";
@@ -10,22 +10,28 @@ import { tx } from "@/lib/i18n";
 
 export type NavItem = { path: string; label: string; icon: LucideIcon; key: string };
 const item = (path: string, label: string, icon: LucideIcon, key: string): NavItem => ({ path, label, icon, key });
-/** The three places of daily work. */
+/** The places of daily work. */
 export const NAV: NavItem[] = [
   item("/overview", tx("Today"), Sun, "o"),
   item("/tasks", tx("Tasks"), ListChecks, "t"),
   item("/projects", tx("Projects"), FolderKanban, "p"),
 ];
-/** Needed now and then: kept apart and quieter. */
+/** Who does the work, and in which steps. */
+export const NAV_TEAM: NavItem[] = [
+  item("/library", tx("Agents and models"), Users, "l"),
+  item("/workflows", tx("Workflows"), Workflow, "f"),
+];
+/** Needed now and then: at the bottom and quieter. */
 export const NAV_MORE: NavItem[] = [
-  item("/agents", tx("Technical monitoring"), Activity, "a"),
+  item("/agents", tx("Monitoring"), Activity, "a"),
   item("/settings", tx("Settings"), Settings2, ","),
 ];
-export const PLACES = [...NAV, ...NAV_MORE];
+/** The entries of the sidebar under their headings. The last group has none. */
+export const NAV_GROUPS: { label?: string; items: NavItem[] }[] = [{ label: tx("Work"), items: NAV }, { label: tx("AI team"), items: NAV_TEAM }, { items: NAV_MORE }];
+export const PLACES = NAV_GROUPS.flatMap((g) => g.items);
 const inside = {
   inbox: item("/inbox", tx("Inbox"), Inbox, "i"),
   repositories: item("/repositories", tx("Repositories"), FolderGit2, "r"), knowledge: item("/knowledge", tx("Documents"), BookOpen, "k"),
-  library: item("/library", tx("Library"), Boxes, "l"), workflows: item("/workflows", tx("Workflows"), Workflow, "f"),
   activity: item("/activity", tx("Activity"), History, "v"), sessions: item("/sessions", tx("Sessions"), SquareTerminal, "s"), timeline: item("/timeline", tx("Timeline"), ChartGantt, "x"),
   changes: item("/changes", tx("Changes"), FileDiff, "c"), analytics: item("/analytics", tx("Analytics"), ChartLine, "n"), live: item("/live", tx("Raw events"), Waypoints, "e"),
   integrations: item("/integrations", tx("Integrations"), Plug, "g"), workspaces: item("/workspaces", tx("Workspaces"), Layers, "w"), workspace: item("/workspace", tx("This workspace"), SlidersHorizontal, "b"),
@@ -34,7 +40,7 @@ const inside = {
 type Area = { label: string; tabs: NavItem[]; more: NavItem[]; /** Reached from a page of the area, without a tab. */ also?: string[] };
 export const AREAS: Record<string, Area> = {
   "/projects": { label: tx("Projects"), tabs: [item("/projects", tx("Projects"), FolderKanban, "p"), inside.repositories, inside.knowledge], more: [], also: ["/files"] },
-  "/agents": { label: tx("Technical monitoring"), tabs: [item("/agents", tx("Monitor"), Bot, "a"), inside.library, inside.workflows], more: [inside.activity, inside.sessions, inside.timeline, inside.changes, inside.analytics, inside.live] },
+  "/agents": { label: tx("Monitoring"), tabs: [item("/agents", tx("Monitor"), Bot, "a"), inside.activity, inside.sessions], more: [inside.timeline, inside.changes, inside.analytics, inside.live] },
 };
 const PARENT: Record<string, string> = {
   ...Object.fromEntries(Object.entries(AREAS).flatMap(([home, a]) => [...a.tabs, ...a.more].map((i) => [i.path, home]).concat((a.also ?? []).map((p) => [p, home])))),

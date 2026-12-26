@@ -12,7 +12,7 @@ export function FilterMenu({ params, children }: { params: string[]; children: R
   return (
     <Popover>
       <PopoverTrigger asChild>
-        <Button className="bg-surface font-normal"><ListFilter className="text-ink-3" />{tx("Filter")}{on > 0 && <span className="tnum rounded-full bg-accent px-1.5 text-2xs font-semibold text-accent-ink">{on}</span>}</Button>
+        <Button className="bg-surface font-normal"><ListFilter className="text-ink-3" />{tx("Filter")}{on > 0 && <span className="tnum rounded-full bg-ink px-1.5 text-2xs font-semibold text-bg">{on}</span>}</Button>
       </PopoverTrigger>
       <PopoverContent align="end" className="w-64 p-3">
         <div className="flex flex-col gap-2 [&_button]:w-full [&_button]:max-w-none [&_button]:justify-between">{children}</div>

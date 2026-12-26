@@ -2,13 +2,14 @@ import { ChevronDown, CircleStop, Play, RotateCw } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 import type { Execution, Task, TaskDetail, TaskStatus } from "@/api/types";
-import { useCancelExecution, useExecutionTargets, useIsAdmin, usePatchTask, useRepositories, useRunTask, useSetTaskStatus, useWorkspaces } from "@/api/queries";
+import { useCancelExecution, useExecutionTargets, useIsAdmin, usePatchTask, useProjects, useRepositories, useRunTask, useSetTaskStatus, useWorkspaces } from "@/api/queries";
 import { StatusIcon } from "@/components/status";
 import { Button } from "@/components/ui/button";
 import { Field, Textarea } from "@/components/ui/input";
 import { Menu, MenuContent, MenuItem, MenuLabel, MenuTrigger } from "@/components/ui/menu";
 import { ConfirmButton, Dialog, Tip } from "@/components/ui/overlay";
 import { statusMeta } from "@/lib/status";
+import { CrewPreview } from "../team/crew-view";
 import { TeamChoice, useHasWorkers } from "../team/team-choice";
 import { ExecFields } from "./exec-fields";
 import { findTarget, fromExecConfig, toExecConfig, validateExec } from "./form";
@@ -69,7 +70,7 @@ export function RunButton({ task, label: own }: { task: TaskDetail; label?: stri
   const target = c ? targets.data?.find((t) => t.machine_id === c.machine_id && t.provider === c.provider) : undefined;
   const again = task.attempt_count > 0;
   const label = <>{again ? <RotateCw /> : <Play />}{own ?? (again ? tx("Run again") : tx("Run"))}</>;
-  if (!c?.machine_id || !c.provider) return <><Button onClick={() => setConfigure(true)}><Play />{tx("Set up and run")}</Button>{configure && <ExecConfigDialog task={task} run onClose={() => setConfigure(false)} />}</>;
+  if (!c?.machine_id || !c.provider) return <><Button variant={own || task.status === "WAITING_FOR_USER" ? "default" : "primary"} size={own ? "sm" : "md"} onClick={() => setConfigure(true)}><Play />{tx("Set up and run")}</Button>{configure && <ExecConfigDialog task={task} run onClose={() => setConfigure(false)} />}</>;
   const reason = targets.data ? (!target ? tx("The machine or provider of this task is not connected.") : !target.available ? tr(target.reason) || tx("The target cannot run tasks now.") : task.blocked_by_count ? tx("Dependencies not completed yet: {0}", task.blocked_by_count) : null) : tx("Checking the target");
   const blocked = reason !== null && !(target?.available && task.blocked_by_count);
   return (
@@ -88,8 +89,13 @@ export function ExecConfigDialog({ task, run, onClose }: { task: TaskDetail; run
   const patch = usePatchTask();
   const start = useRunTask();
   const errors = tried ? validateExec(x, targets, !!run) : {};
-  const lead = useHasWorkers(findTarget(targets, x.target));
+  const target = findTarget(targets, x.target);
+  const lead = useHasWorkers(target);
   const choice = x.team === "lead" && !lead ? "" : x.team;
+  const project = useProjects().data?.find((p) => p.id === task.project_id);
+  const plain = !task.workflow && !task.stage;
+  // With a team and a place to run it, the models are chosen in the team view.
+  const crew = plain && lead && choice !== "solo" && !!target;
   const save = async () => {
     setTried(true);
     if (Object.keys(validateExec(x, targets, !!run)).length) return;
@@ -103,9 +109,13 @@ export function ExecConfigDialog({ task, run, onClose }: { task: TaskDetail; run
   };
   return (
     <Dialog open onOpenChange={(v) => !v && onClose()} title={run ? tx("Set up and run") : tx("Execution settings")} description={run ? tx("The settings are saved with the task.") : tx("Used by the next attempt. A running attempt keeps its own settings.")}
+      className="w-[min(96vw,720px)]"
       footer={<><Button onClick={onClose}>{tx("Cancel")}</Button><Button variant="primary" disabled={patch.isPending || start.isPending} onClick={() => void save()}>{run ? tx("Save and run") : tx("Save")}</Button></>}>
-      {!task.workflow && !task.stage && <div className="mb-3"><TeamChoice value={choice || "auto"} onChange={(v) => setX({ ...x, team: v === "lead" || v === "solo" ? v : "" })} lead={lead} /></div>}
-      <ExecFields value={x} onChange={setX} errors={errors} targets={targets} repositories={repositories} repositoryId={task.repository_id ?? undefined} workspaceId={task.workspace_id} projectId={task.project_id ?? undefined} defaultMode={workspace?.settings.default_permission_mode} />
+      {plain && <div className="mb-3 space-y-3">
+        <TeamChoice value={choice || "auto"} onChange={(v) => setX({ ...x, team: v === "lead" || v === "solo" ? v : "" })} lead={lead} />
+        {lead && choice !== "solo" && <CrewPreview exec={x} onChange={(p) => setX({ ...x, ...p })} target={target} project={project} />}
+      </div>}
+      <ExecFields crew={crew} value={x} onChange={setX} errors={errors} targets={targets} repositories={repositories} repositoryId={task.repository_id ?? undefined} workspaceId={task.workspace_id} projectId={task.project_id ?? undefined} defaultMode={workspace?.settings.default_permission_mode} />
     </Dialog>
   );
 }

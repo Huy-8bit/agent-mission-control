@@ -6,14 +6,14 @@ import { Button } from "./ui/button";
 import { tx } from "@/lib/i18n";
 
 export function Skeleton({ className }: { className?: string }) {
-  return <div aria-hidden className={cn("rounded-sm bg-line motion-safe:animate-pulse", className)} />;
+  return <div aria-hidden className={cn("rounded-md bg-line motion-safe:animate-pulse", className)} />;
 }
 const WIDTHS = ["w-2/5", "w-3/5", "w-1/3", "w-1/2", "w-2/3"];
 export function RowSkeleton({ rows = 8, className }: { rows?: number; className?: string }) {
   return (
     <div role="status" aria-label={tx("Loading")} className={className}>
       {Array.from({ length: rows }, (_, i) => (
-        <div key={i} className="flex h-8 items-center gap-3 border-b px-3">
+        <div key={i} className="flex h-10 items-center gap-3 border-b px-3">
           <Skeleton className="size-3 rounded-full" />
           <Skeleton className={cn("h-2.5", WIDTHS[i % WIDTHS.length])} />
           <Skeleton className="ml-auto h-2.5 w-16" />
@@ -25,11 +25,11 @@ export function RowSkeleton({ rows = 8, className }: { rows?: number; className?
 
 export function Empty({ icon: Icon, title, children, action, className }: { icon?: LucideIcon; title: string; children?: ReactNode; action?: ReactNode; className?: string }) {
   return (
-    <div className={cn("flex flex-col items-center justify-center gap-1 px-6 py-10 text-center", className)}>
-      {Icon && <Icon className="mb-1 size-5 text-ink-3" strokeWidth={1.5} aria-hidden />}
-      <p className="font-medium">{title}</p>
+    <div className={cn("flex flex-col items-center justify-center gap-1.5 px-6 py-10 text-center", className)}>
+      {Icon && <span className="mb-1.5 flex size-12 items-center justify-center rounded-full bg-hover text-ink-2"><Icon className="size-6" strokeWidth={1.75} aria-hidden /></span>}
+      <p className="text-md font-semibold">{title}</p>
       {children && <div className="max-w-105 text-sm text-ink-3">{children}</div>}
-      {action && <div className="mt-2 flex gap-2">{action}</div>}
+      {action && <div className="mt-2.5 flex flex-wrap justify-center gap-2">{action}</div>}
     </div>
   );
 }
@@ -38,9 +38,9 @@ export function ErrorState({ error, retry, className }: { error: unknown; retry?
   const e = error instanceof ApiError ? error : null;
   const title = e?.status === 404 ? tx("Not found") : e?.status === 403 ? tx("Not allowed") : e?.status === 0 ? tx("Server not reachable") : tx("Could not load this");
   return (
-    <div role="alert" className={cn("flex flex-col items-center gap-1 px-6 py-10 text-center", className)}>
-      <CircleAlert className="mb-1 size-5 text-err" strokeWidth={1.5} aria-hidden />
-      <p className="font-medium">{title}</p>
+    <div role="alert" className={cn("flex flex-col items-center gap-1.5 px-6 py-10 text-center", className)}>
+      <span className="mb-1.5 flex size-12 items-center justify-center rounded-full bg-err-soft text-err"><CircleAlert className="size-6" strokeWidth={1.75} aria-hidden /></span>
+      <p className="text-md font-semibold">{title}</p>
       <p className="max-w-105 text-sm break-words text-ink-3">
         {e?.status === 0 ? tx("Check that amc-server is running, then try again.") : error instanceof Error ? error.message : tx("Unexpected error.")}
       </p>

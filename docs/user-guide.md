@@ -7,9 +7,10 @@
 | What waits for me, what runs, what is finished? | **Today** |
 | What is there to do, and what was done? | **Tasks** |
 | What do the main agent and the workers of a task do now? | The task, tab **Progress** |
-| What happens in detail, over all tasks? | **Technical monitoring** at the bottom of the sidebar: agents, library, workflows, and activity, sessions, timeline, changes, statistics and raw events under *More* |
+| Who does the work, and on which model? | **Agents and models** in the sidebar, and the team of each task |
+| What happens in detail, over all tasks? | **Monitoring** at the bottom of the sidebar: agents, and activity, sessions, timeline, changes, statistics and raw events under *More* |
 
-**Today** has three lists: *Needs you*, *Running* and *Just done* (last 7 days). A task is in one of them only. A machine is mentioned only while something is wrong with it. Sessions whose agent has answered and that nobody has to decide about are folded into one line.
+**Today** has a box at the top, *What should be done?*, for admins: *Hand over* opens the task dialog with your words filled in. Below it are the counters and three lists: *Needs you*, *Running* and *Just done* (last 7 days). Running cards show the supervisor and the workers. A task is in one of them only. A machine is mentioned only while something is wrong with it. Sessions whose agent has answered and that nobody has to decide about are folded into one line.
 
 **The inbox** opens from *Needs you* on Today, or with `g i`. It collects requests for permission, questions, results to review, failures, blocked work, files and messages that did not arrive, and machines that are away. Answer there, open the task, or put the item aside. A request for permission can only be answered. An item goes away by itself when its reason is gone. Old notifications are a view of their own.
 
@@ -48,9 +49,11 @@ A run that ends does not complete the task. It waits for you: read the result an
 
 ## Creating a task
 
-Write a title and what the agent should do, then *Create and run*. The machine, the folder and the most careful permission mode are chosen already if there is only one machine that can run tasks. *Choose folder…* opens the folder window of the system; you allow a folder once. You can add files, choose which knowledge the agent hears about, and choose a workflow. A task with open dependencies waits and starts by itself.
+Write a title and what the agent should do, then *Create and run*. The machine, the folder and the most careful permission mode are chosen already if there is only one machine that can run tasks. Under *Who does it* you choose *Supervisor + workers* or *One agent*; a preview shows the team that will do the work. *Adjust models* changes the model of the supervisor and of each worker for this task only. The presets are *Recommended* (the default), *Economy* (one tier lower) and *Best quality* (the strongest everywhere). *Choose folder…* opens the folder window of the system; you allow a folder once. You can add files, choose which knowledge the agent hears about, and choose a workflow. A task with open dependencies waits and starts by itself.
 
-**Main agent and workers.** A large task without a workflow (several criteria or list items, or a long request) is led by a main agent: it splits the work into parts, starts workers for them at the same time and checks the result. A small one is done by one agent. You can choose either way yourself, also in Telegram (**Đổi người làm**). The task page shows what the main agent and each worker do. A provider without sub-agents always works with one agent.
+**Supervisor and workers.** A task without a workflow is done by a supervisor (the main agent). It splits the work into parts, gives each part to a worker, which work at the same time, and has the result checked by another worker. Only one short question, such as a single line that ends with `?`, goes to one agent. You can choose either way yourself, also in Telegram (**Đổi người làm**). The task page shows the supervisor and each worker in *Progress*. A provider without sub-agents always works with one agent.
+
+Each worker has the model of its role, unless the task or the project chooses one model for all workers. The supervisor uses the strongest model unless a choice says otherwise. Workers that are not offered as sub-agents (see *Agents and models*) are not in the team.
 
 From a conversation with the assistant, *Make a task from this* fills the form with the words and the files. Check it before you start.
 
@@ -95,11 +98,11 @@ A **project** has a folder, knowledge sources, rules, a usual workflow and model
 
 ## Agents and workflows
 
-**Agent library.** A role says when to use an agent, how it works, its model, tools and skills, whether it may edit files, and whether every run may use it as a sub-agent. Clone, export and import them as files.
+**Agents and models.** A role says when to use an agent, how it works, its model, tools and skills, whether it may edit files, and whether every run may use it as a sub-agent. Change the model on the card. Clone, export and import roles as files. The built-in roles include *Senior implementer* (difficult or risky changes), *Designer* (interface work) and *Quick editor* (small mechanical edits, on a fast model).
 
 **Workflows.** Stages are boxes; a line means *waits for*. Stages without a line between them run at the same time, in the same folder, so let only one of them edit files. Each stage is an agent with a conversation of its own that gets the request and the results of the stages before it. A stage can wait for your approval, or go on only if its agent ends with `VERDICT: PASS`. *Send back* gives a result to an earlier stage; what depends on it runs again.
 
-**Models.** The most specific choice wins: the message, then the stage, the role, the task, the project, and last the provider's default. *Strongest*, *Balanced* and *Fast and cheap* stand for the provider's model of that kind.
+**Models.** For the workers of a task the first choice that is set wins: one model for all workers in the task, then the model of each role in the task, then one model for all workers of the project, then the model of the role. The supervisor takes the model of the task, else of the project, else the strongest. A stage of a workflow takes the model of the stage first. *Strongest*, *Balanced* and *Fast and cheap* stand for the provider's model of that kind.
 
 ## More
 
@@ -111,4 +114,4 @@ A **project** has a folder, knowledge sources, rules, a usual workflow and model
 
 **Display.** Vietnamese or English, light or dark, comfortable or compact: at the top right and in Settings. What agents, commands and repositories say is shown as it is.
 
-**Keys.** `Cmd K` or `Ctrl K` to search and jump, `?` for all others.
+**Keys.** `Cmd K` or `Ctrl K` to search and jump, `n` for a new task, `?` for all others.

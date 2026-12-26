@@ -1,3 +1,4 @@
+import { Gauge } from "lucide-react";
 import { Link } from "react-router";
 import type { AccountUsage, PlanLimit } from "@/api/types";
 import { useAccountUsage } from "@/api/queries";
@@ -75,5 +76,5 @@ export function PlanLine() {
     return parts.length ? [{ key: `${u.machine_id} ${u.provider}`, text: [u.provider_name, ...parts].join(" · ") }] : [];
   });
   if (!rows.length) return null;
-  return <div className="mb-4 space-y-0.5 text-sm text-ink-3">{rows.map((r) => <p key={r.key}><Link to={to("/analytics")} className="hover:underline">{r.text}</Link></p>)}</div>;
+  return <div className="mb-4 space-y-0.5 border-t pt-3 text-sm text-ink-3">{rows.map((r) => <p key={r.key} className="flex items-center gap-2"><Gauge className="size-3.5 shrink-0" aria-hidden /><Link to={to("/analytics")} className="hover:underline">{r.text}</Link></p>)}</div>;
 }

@@ -15,6 +15,7 @@ import { formatDuration, ms } from "@/lib/format";
 import { useNow } from "@/lib/hooks";
 import { useNames, useTo } from "@/lib/nav";
 import { tr, tx } from "@/lib/i18n";
+import { useSupervisor } from "../team/use-supervisor";
 
 export function Countdown({ at }: { at: string }) {
   const now = useNow("second");
@@ -82,6 +83,10 @@ export function ApprovalCard({ a, hideTask }: { a: Approval; hideTask?: boolean 
   const to = useTo();
   const pending = a.status === "PENDING";
   const cmd = commandOf(a);
+  // The provider names every main agent alike.
+  const main = a.agent_name === "Main agent";
+  const leads = useSupervisor(main ? a.task_id : undefined);
+  const asker = main && leads(a.session_id) ? tx("Supervisor") : a.agent_name;
   return (
     <article aria-label={a.action} className={cn("rounded-lg border bg-surface", pending && "border-line-strong")}>
       <header className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b px-3 py-2">
@@ -95,7 +100,7 @@ export function ApprovalCard({ a, hideTask }: { a: Approval; hideTask?: boolean 
         <TextBlock mono text={cmd} max={600} />
         {a.risk && <RiskReasons risk={a.risk} />}
         <KV items={[
-          [tx("Agent"), <Val key="a" why={tx("The provider did not say which agent asked.")}>{a.agent_name}</Val>],
+          [tx("Agent"), <Val key="a" why={tx("The provider did not say which agent asked.")}>{asker}</Val>],
           ...(hideTask ? [] : [[tx("Task"), a.task_id ? <Link key="t" className="truncate text-accent hover:underline" to={to(`/tasks/${a.task_id}`)}>{a.task_title ?? tx("Open task")}</Link> : <span key="t" className="text-ink-3">{tx("Not linked to a task")}</span>] as [string, React.ReactNode]]),
           [tx("Session"), <Link key="s" className="text-accent hover:underline" to={to(`/sessions/${a.session_id}`)}>{tx("Session of {0}", names.provider(a.provider))}</Link>],
           ...(a.reason ? [[tx("Reason given"), a.reason] as [string, React.ReactNode]] : []),
@@ -103,7 +108,8 @@ export function ApprovalCard({ a, hideTask }: { a: Approval; hideTask?: boolean 
         ]} />
         {a.input && <Disclosure summary={tx("Full input")}><Json value={a.input} /></Disclosure>}
       </div>
-      {pending && <footer className="flex items-center justify-end border-t px-3 py-2"><ApprovalActions a={a} /></footer>}
+      {/* A long request scrolls under the answer, which stays in view. */}
+      {pending && <footer className="sticky bottom-0 z-1 flex items-center justify-end rounded-b-lg border-t bg-surface px-3 py-2"><ApprovalActions a={a} /></footer>}
     </article>
   );
 }

@@ -1,7 +1,10 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { MetricValue, SimulatedBadge, Status, TaskProgress, Val } from "@/components/status";
+import { Meter } from "@/components/meter";
+import { ModelBadge } from "@/components/model-badge";
+import { RoleAvatar, roleLook } from "@/components/role";
+import { MetricValue, SimulatedBadge, Status, StatusPill, TaskProgress, Val } from "@/components/status";
 import { ApprovalCard } from "@/features/panels/approvals";
 import type { Task } from "@/api/types";
 import { TaskCard } from "@/pages/tasks";
@@ -41,6 +44,43 @@ describe("honest values", () => {
   it("marks simulated data", () => {
     renderUi(<SimulatedBadge />);
     expect(screen.getByText("Simulated")).toBeInTheDocument();
+  });
+});
+
+describe("shared parts", () => {
+  it("gives every known role a look of its own, and an unknown role keeps its name", () => {
+    const keys = ["supervisor", "explorer", "analyst", "architect", "implementer", "senior-implementer", "quick-editor", "designer", "reviewer", "tester", "documenter"];
+    expect(new Set(keys.map((k) => roleLook(k).icon)).size).toBe(keys.length); // hue is kept for state
+    expect(roleLook("explore")).toBe(roleLook("explorer"));
+    expect(roleLook("plan")).toBe(roleLook("architect"));
+    expect(roleLook("reviewer", true).label).toBe("Main agent");
+    expect(roleLook("code-poet").label).toBe("code-poet");
+    expect(roleLook(null).label).toBe("Agent");
+    expect(roleLook("constructor").label).toBe("constructor");
+  });
+  it("reads out the state of an agent's tile, and says nothing else", () => {
+    const { container } = renderUi(<RoleAvatar role="tester" status="RUNNING" />);
+    expect(container).toHaveTextContent(/^Running$/);
+  });
+  it("shows the strength of a model only when somebody said it", async () => {
+    renderUi(<><ModelBadge model="@strong" /><ModelBadge model="opus" /><ModelBadge model="claude-unlisted-strong" /><ModelBadge model="my-model" tier="fast" /><ModelBadge model={null} /></>);
+    expect(screen.getByText("Strongest")).toBeInTheDocument();
+    // The name and the tier of "opus" come from the provider.
+    expect((await screen.findByText("Opus")).parentElement).toHaveTextContent("Strongest");
+    expect(screen.getByText("claude-unlisted-strong").parentElement).toHaveTextContent(/^claude-unlisted-strong$/);
+    expect(screen.getByText("my-model").parentElement).toHaveTextContent("Fast");
+    expect(screen.getByText("Model unknown")).toBeInTheDocument();
+  });
+  it("keeps a meter inside its bounds and names it", () => {
+    renderUi(<Meter value={7} max={5} label="Steps done" />);
+    const bar = screen.getByRole("progressbar", { name: "Steps done" });
+    expect(bar).toHaveAttribute("aria-valuenow", "5");
+    expect(bar).toHaveAttribute("aria-valuetext", "100%");
+  });
+  it("says a state in words, or in the words given", () => {
+    renderUi(<><StatusPill status="FAILED" /><StatusPill status="RUNNING" label="Working on it" /></>);
+    expect(screen.getByText("Error")).toBeInTheDocument();
+    expect(screen.getByText("Working on it")).toBeInTheDocument();
   });
 });
 

@@ -116,6 +116,21 @@ type execConfig struct {
 	// is only in the config of an execution: the server decided, not a person.
 	Team     string `json:"team,omitempty"`
 	TeamAuto bool   `json:"team_auto,omitempty"`
+	// RoleModels replaces the model of single roles for this task, by role key. It goes before
+	// the sub-agent model of the project, not before that of the task.
+	RoleModels map[string]string `json:"role_models,omitempty"`
+	// Workers is only in the config of an execution of a lead run: the planned crew.
+	Workers []crewWorker `json:"workers,omitempty"`
+}
+
+// crewWorker is a worker that the main agent was told about. An empty model or effort is
+// not fixed by Mission Control.
+type crewWorker struct {
+	Key      string `json:"key"`
+	Name     string `json:"name"`
+	Model    string `json:"model"`
+	Effort   string `json:"effort"`
+	ReadOnly bool   `json:"read_only"`
 }
 
 type taskInput struct {
@@ -180,7 +195,7 @@ func checkTaskFields(description string, priority *int, tags []string, criteria 
 		}
 	}
 	if cfg != nil {
-		cfg.TeamAuto = false
+		cfg.TeamAuto, cfg.Workers = false, nil
 		if !slices.Contains([]string{"", teamAuto, teamLead, teamSolo}, cfg.Team) {
 			return invalidField("exec_config.team", "Who does the work is auto, lead or solo")
 		}
@@ -192,6 +207,20 @@ func checkTaskFields(description string, priority *int, tags []string, criteria 
 		}
 		if err := errors.Join(checkModel("exec_config.model", cfg.Model, cfg.Effort), checkModel("exec_config.subagent_model", cfg.SubagentModel, "")); err != nil {
 			return err
+		}
+		if len(cfg.RoleModels) > maxRoleModels {
+			return invalidField("exec_config.role_models", "At most 50 role models")
+		}
+		for k, m := range cfg.RoleModels {
+			if !roleKey.MatchString(k) {
+				return invalidField("exec_config.role_models", "This role key is not valid")
+			}
+			if err := checkModel("exec_config.role_models", m, ""); err != nil {
+				return err
+			}
+			if m == "" { // nothing chosen
+				delete(cfg.RoleModels, k)
+			}
 		}
 	}
 	return nil

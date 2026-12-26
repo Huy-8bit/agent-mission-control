@@ -1,13 +1,20 @@
-import { CornerDownRight } from "lucide-react";
+import { Bot, Clock } from "lucide-react";
 import { useMemo, type ReactNode } from "react";
 import { Link } from "react-router";
 import { useOverview, type Where } from "@/api/queries";
 import type { Agent, Task } from "@/api/types";
-import { SimulatedBadge, Status } from "@/components/status";
+import { Meter } from "@/components/meter";
+import { ModelBadge } from "@/components/model-badge";
+import { RoleAvatar, roleLook } from "@/components/role";
+import { SimulatedBadge } from "@/components/status";
 import { Duration } from "@/components/time";
+import { cn } from "@/lib/cn";
+import { formatPercent } from "@/lib/format";
 import { tr, tx } from "@/lib/i18n";
 import { useTo, useWhere } from "@/lib/nav";
 import { plainStep } from "@/lib/plain";
+import { isLive } from "@/lib/status";
+import { TaskPill } from "../inbox/needs";
 import { agentLabel, isWorking } from "../monitor/model";
 import { taskLine } from "../tasks/words";
 
@@ -35,23 +42,31 @@ function useTeams(where: Where, rows: readonly Task[]) {
 
 const doing = (a: Agent) => (a.activity ? plainStep(a.activity) : a.status === "IDLE" ? tx("Waits, does nothing now") : tx("Not known what it does now"));
 
-function Line({ a }: { a: Agent }) {
-  const name = a.is_main ? tx("Main agent") : agentLabel(a);
+/** One member of the crew. The supervisor stands on top, the workers hang below it. */
+function Member({ a, lead }: { a: Agent; lead: boolean }) {
+  const role = a.role ?? a.agent_type;
+  const word = roleLook(role).label;
+  const name = a.is_main ? (lead ? tx("Supervisor") : tx("Main agent")) : (a.name ?? (role ? word : agentLabel(a)));
   return (
-    <li className="flex min-w-0 items-baseline gap-2">
-      {!a.is_main && <CornerDownRight className="size-3 shrink-0 self-center text-ink-3" aria-hidden />}
-      <span className="max-w-[45%] shrink-0 truncate font-medium" title={name}>{name}</span>
-      <span className="min-w-0 truncate text-ink-3" title={doing(a)}>{doing(a)}</span>
+    <li className={cn("flex min-w-0 items-center gap-2.5", !a.is_main && "ml-4 border-l-2 pl-3")}>
+      <RoleAvatar role={role} main={a.is_main} status={a.status} size={a.is_main ? "md" : "sm"} />
+      <div className="min-w-0 flex-1">
+        <p className="flex min-w-0 items-baseline gap-1.5"><span className="truncate text-sm font-medium" title={name}>{name}</span>{!a.is_main && role && name !== word && <span className="shrink-0 text-xs text-ink-3">{word}</span>}</p>
+        <p className="truncate text-xs text-ink-3" title={doing(a)}>{doing(a)}</p>
+      </div>
+      {a.model && <ModelBadge model={a.model} className="max-w-32 shrink-0" />}
     </li>
   );
 }
+
+const SOURCE = { reported: tx("Reported by the agent"), acceptance_criteria: tx("Share of acceptance criteria checked"), child_tasks: tx("Share of child tasks completed") } as const;
 
 /** One card per task that runs: how long, what it does, and who works on it. */
 export function RunningCards({ tasks, place }: { tasks: Task[]; place: (id: string) => ReactNode }) {
   const to = useTo();
   const { team, step } = useTeams(useWhere(), tasks);
   return (
-    <ul className="grid gap-3 md:grid-cols-2">
+    <ul className="grid gap-3 lg:grid-cols-2">
       {tasks.map((t) => {
         const all = team.get(t.id) ?? [];
         const main = all.filter((a) => a.is_main), workers = all.filter((a) => !a.is_main);
@@ -59,21 +74,33 @@ export function RunningCards({ tasks, place }: { tasks: Task[]; place: (id: stri
         const more = Math.max(t.active_agent_count, all.length) - shown.length;
         const stage = step.get(t.id)?.current_stage;
         const line = taskLine(t, undefined, step.get(t.id)?.activity);
+        const progress = isLive(t.status) ? t.progress : null;
         return (
-          <li key={t.id} className="relative min-w-0 rounded-lg border bg-surface p-4 hover:border-line-strong">
-            <div className="flex items-baseline gap-2">
-              <Link to={to(`/tasks/${t.id}`)} title={t.title} className="line-clamp-2 min-w-0 font-semibold [overflow-wrap:anywhere] after:absolute after:inset-0">{t.title}</Link>
-              {t.simulated && <SimulatedBadge />}
-              <span className="tnum ml-auto shrink-0 text-sm text-ink-3"><Duration from={t.started_at ?? t.created_at} running /></span>
+          <li key={t.id} className="relative flex min-w-0 flex-col gap-2.5 rounded-xl border bg-surface p-4 shadow-card hover:border-line-strong">
+            <div className="flex items-center gap-2">
+              <TaskPill t={t} className="relative z-1" />
+              {t.simulated && <SimulatedBadge className="relative z-1" />}
+              <span className="tnum ml-auto flex shrink-0 items-center gap-1 text-sm text-ink-3"><Clock className="size-3.5" aria-hidden /><Duration from={t.started_at ?? t.created_at} running /></span>
             </div>
-            <p className="mt-1 flex min-w-0 items-center gap-2 text-sm"><Status status={t.status} basis={t.status_basis} reason={t.status_reason} compact className="relative" /><span className="truncate text-ink-2" title={line}>{stage ? `${tr(stage)} · ${line}` : line}</span></p>
-            {shown.length > 0 && (
-              <ul aria-label={tx("Agents at work")} className="mt-2 space-y-1 border-t pt-2 text-sm">
-                {shown.map((a) => <Line key={a.id} a={a} />)}
-                {more > 0 && <li className="text-ink-3">{tx("+{0} more", more)}</li>}
-              </ul>
+            <div className="min-w-0">
+              <Link to={to(`/tasks/${t.id}`)} title={t.title} className="line-clamp-2 text-md font-semibold [overflow-wrap:anywhere] after:absolute after:inset-0">{t.title}</Link>
+              <p className="truncate text-sm text-ink-2" title={line}>{stage ? `${tr(stage)} · ${line}` : line}</p>
+            </div>
+            {progress && (
+              <div className="flex items-center gap-2" title={SOURCE[progress.source]}>
+                <Meter value={progress.value} label={tx("Progress")} className="flex-1" />
+                <span className="tnum shrink-0 text-xs text-ink-2">{formatPercent(progress.value)}</span>
+              </div>
             )}
-            <p className="mt-1 truncate text-xs text-ink-3 empty:hidden">{place(t.workspace_id)}</p>
+            {shown.length > 0 ? (
+              <ul aria-label={tx("Agents at work")} className="space-y-2 border-t pt-2.5">
+                {shown.map((a) => <Member key={a.id} a={a} lead={workers.length > 0} />)}
+                {more > 0 && <li className="ml-4 border-l-2 pl-3 text-sm text-ink-3">{tx("+{0} more", more)}</li>}
+              </ul>
+            ) : (
+              <p className="flex items-center gap-2.5 border-t pt-2.5 text-sm text-ink-3"><span className="flex size-8 shrink-0 items-center justify-center rounded-lg border border-dashed"><Bot className="size-4" aria-hidden /></span>{tx("No agent has reported yet")}</p>
+            )}
+            <p className="mt-auto truncate text-xs text-ink-3 empty:hidden">{place(t.workspace_id)}</p>
           </li>
         );
       })}

@@ -1,19 +1,21 @@
-import { Bot, Copy, Download, Ellipsis, FlaskConical, FolderKanban, Lock, Pencil, Plus, Upload, Workflow as Flow } from "lucide-react";
+import { Bot, Download, FolderKanban, Plus, TriangleAlert, Upload } from "lucide-react";
 import { useMemo, useState } from "react";
 import { Link } from "react-router";
-import type { AgentRole, Project, Workflow } from "@/api/types";
+import type { AgentRole, Project } from "@/api/types";
 import { useExecutionTargets, useFactory, useIsAdmin, useProjects, useSaveRole } from "@/api/queries";
 import { Body, Page, PageHeader } from "@/components/layout";
+import { ModelBadge } from "@/components/model-badge";
+import { RoleAvatar } from "@/components/role";
 import { Empty, Gate } from "@/components/states";
 import { Button } from "@/components/ui/button";
-import { Menu, MenuContent, MenuItem, MenuTrigger } from "@/components/ui/menu";
-import { Tip } from "@/components/ui/overlay";
 import { UrlSearch } from "@/features/filters";
-import { allModels, effortName, modelName } from "@/features/factory/models";
+import { allModels, modelName } from "@/features/factory/models";
+import { HowItWorks } from "@/features/library/how-it-works";
 import { ImportDialog } from "@/features/library/import-dialog";
 import { BLANK, cloneRole, inputOf, roleRows, type RoleInput } from "@/features/library/role";
+import { RoleCard } from "@/features/library/role-card";
 import { RoleDialog } from "@/features/library/role-dialog";
-import { download, fileName, fromFile, toFile } from "@/features/library/transfer";
+import { download, fromFile, toFile } from "@/features/library/transfer";
 import { TryDialog } from "@/features/library/try-dialog";
 import { useFilters } from "@/lib/hooks";
 import { tr, tx } from "@/lib/i18n";
@@ -26,6 +28,8 @@ export default function LibraryPage() {
   const admin = useIsAdmin();
   const models = allModels(useExecutionTargets(admin).data);
   const projects = useProjects().data ?? [];
+  const workspace = useWorkspaceFilter();
+  const here = projects.filter((p) => !workspace || p.workspace_id === workspace);
   const { get, set } = useFilters();
   const [edit, setEdit] = useState<Edit | null>(null);
   const [importing, setImporting] = useState(false);
@@ -40,7 +44,7 @@ export default function LibraryPage() {
   const stagesOf = (key: string) => (q.data?.workflows ?? []).filter((w) => w.stages.some((s) => s.role === key));
   return (
     <Page>
-      <PageHeader title={tx("Agent library")} intro={tx("Specialists: when to use one, how it works, and which model and tools it has. A run may call them as sub-agents, and every stage of a workflow is done by one.")}
+      <PageHeader title={tx("Agents and models")} intro={tx("Who does which part of a task, and with which model. Change a model right on its card.")}
         actions={<>
           <Button onClick={() => download("agents.json", toFile("roles", roles.map(inputOf)))} disabled={!roles.length}><Download />{tx("Export all")}</Button>
           {admin && <><Button onClick={() => setImporting(true)}><Upload />{tx("Import")}</Button><Button variant="primary" onClick={() => setEdit({ id: crypto.randomUUID(), from: BLANK })}><Plus />{tx("New agent")}</Button></>}
@@ -51,14 +55,25 @@ export default function LibraryPage() {
         <Gate q={q}>
           {(f) => {
             const shown = f.roles.filter((r) => !needle || [r.name, tr(r.name), r.key, r.description, tr(r.description)].join(" ").toLowerCase().includes(needle));
+            const card = (r: AgentRole) => <RoleCard key={r.id} r={r} models={models} admin={admin} workflows={stagesOf(r.key)} projects={projects.filter((p) => p.role_agents[r.key])}
+              onEdit={() => setEdit({ id: r.id, from: inputOf(r), old: r })} onClone={() => setEdit({ id: crypto.randomUUID(), from: cloneRole(r, f.roles) })} onTry={() => setTest(r)} />;
             return (
               <div className="space-y-8">
-                {shown.length ? (
-                  <ul aria-label={tx("Agents of the library")} className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,330px),1fr))] gap-3">
-                    {shown.map((r) => <RoleCard key={r.id} r={r} models={models} admin={admin} workflows={stagesOf(r.key)} projects={projects.filter((p) => p.role_agents[r.key])}
-                      onEdit={() => setEdit({ id: r.id, from: inputOf(r), old: r })} onClone={() => setEdit({ id: crypto.randomUUID(), from: cloneRole(r, f.roles) })} onTry={() => setTest(r)} />)}
-                  </ul>
-                ) : <Empty icon={Bot} title={tx("No agent matches")} />}
+                {!needle && <HowItWorks />}
+                <Overrides projects={here} models={models} />
+                {!needle && <Supervisor projects={here} models={models} />}
+                {shown.length ? <ul aria-label={tx("Agents of the library")} className="space-y-6">{GROUPS.map((g) => {
+                  const rows = shown.filter((r) => groupOf(r.model, models) === g.id);
+                  return rows.length ? (
+                    <li key={g.id}>
+                      <div className="mb-2">
+                        <h2 className="flex flex-wrap items-center gap-2 text-md font-semibold">{g.title}{["strong", "balanced", "fast"].includes(g.id) && <ModelBadge model={`@${g.id}`} />}</h2>
+                        <p className="text-sm text-ink-3">{g.why}</p>
+                      </div>
+                      <ul aria-label={g.title} className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,300px),1fr))] gap-3">{rows.map(card)}</ul>
+                    </li>
+                  ) : null;
+                })}</ul> : <Empty icon={Bot} title={tx("No agent matches")} />}
                 <ProjectAgents projects={projects} needle={needle} />
               </div>
             );
@@ -72,45 +87,51 @@ export default function LibraryPage() {
   );
 }
 
-const Chip = ({ children, title }: { children: React.ReactNode; title?: string }) => <span title={title} className="rounded-sm border bg-bg px-1.5 py-px text-xs text-ink-2">{children}</span>;
+const GROUPS: { id: string; title: string; why: string }[] = [
+  { id: "strong", title: tx("Strongest models"), why: tx("For planning, difficult changes and checking, where a mistake costs the most.") },
+  { id: "balanced", title: tx("Balanced models"), why: tx("For the everyday building and writing: good results at a moderate cost.") },
+  { id: "fast", title: tx("Fast models"), why: tx("For searching, reading and small clear edits: quick and cheap.") },
+  { id: "run", title: tx("Same model as the run"), why: tx("These use whatever model the task was started with.") },
+  { id: "other", title: tx("A model chosen by name"), why: tx("These always use one named model.") },
+];
+/** The strength is what the role or the provider says. It is not guessed from the name of a model. */
+function groupOf(model: string, models: ReturnType<typeof allModels>): string {
+  if (!model) return "run";
+  const tier = model.startsWith("@") ? model.slice(1) : models.find((m) => m.id === model)?.tier;
+  return tier === "strong" || tier === "balanced" || tier === "fast" ? tier : "other";
+}
 
-function RoleCard({ r, models, admin, workflows, projects, onEdit, onClone, onTry }: { r: AgentRole; models: ReturnType<typeof allModels>; admin: boolean; workflows: Workflow[]; projects: Project[]; onEdit: () => void; onClone: () => void; onTry: () => void }) {
+/** A project that names one model for all workers wins over every card below. */
+function Overrides({ projects, models }: { projects: Project[]; models: ReturnType<typeof allModels> }) {
   const to = useTo();
-  const name = tr(r.name);
+  const rows = projects.filter((p) => p.subagent_model);
+  if (!rows.length) return null;
   return (
-    <li aria-label={name} className="flex flex-col gap-2.5 rounded-lg border bg-surface p-3">
-      <div className="flex items-start gap-2">
-        <Bot className="mt-0.5 size-4 shrink-0 text-ink-3" aria-hidden />
-        <div className="min-w-0 flex-1">
-          <h2 className="flex items-center gap-1.5 font-semibold"><span className="truncate" title={name}>{name}</span>{r.builtin && <Tip content={tx("Comes with Mission Control. You may change it, but not delete it.")}><Lock className="size-3 shrink-0 text-ink-3" aria-label={tx("Built in")} /></Tip>}</h2>
-          <p className="mono truncate text-xs text-ink-3">{r.key}</p>
-        </div>
-        {admin && <Button size="sm" aria-label={tx("Edit {0}", name)} onClick={onEdit}><Pencil />{tx("Edit")}</Button>}
-        <Menu>
-          <MenuTrigger asChild><Button variant="ghost" size="iconSm" aria-label={tx("More for {0}", name)}><Ellipsis /></Button></MenuTrigger>
-          <MenuContent align="end">
-            {admin && <MenuItem onSelect={onClone}><Copy />{tx("Clone")}</MenuItem>}
-            <MenuItem onSelect={() => download(fileName(r.key), toFile("roles", [inputOf(r)]))}><Download />{tx("Export")}</MenuItem>
-            {admin && r.subagent && <MenuItem onSelect={onTry}><FlaskConical />{tx("Test with a task")}</MenuItem>}
-          </MenuContent>
-        </Menu>
-      </div>
-      <p className="line-clamp-3 text-sm text-ink-2" title={tr(r.description)}>{tr(r.description)}</p>
-      <p className="flex flex-wrap gap-1.5">
-        <Chip title={tx("Model")}>{r.model ? modelName(r.model, models) : tx("Model of the run")}</Chip>
-        {r.effort && <Chip title={tx("Effort")}>{tx("Effort")}: {effortName(r.effort)}</Chip>}
-        <Chip>{r.read_only ? tx("Does not edit files") : tx("May edit files")}</Chip>
-        <Chip title={r.tools.join(", ") || undefined}>{r.tools.length ? tx("{0} tools", r.tools.length) : tx("All tools")}</Chip>
-        {r.skills.length > 0 && <Chip title={r.skills.join(", ")}>{tx("{0} skills", r.skills.length)}</Chip>}
-      </p>
-      <ul className="mt-auto space-y-1 border-t pt-2 text-sm text-ink-3 [&_svg]:mt-0.5 [&_svg]:size-3.5 [&_svg]:shrink-0 [&>li]:flex [&>li]:gap-1.5">
-        <li><Bot aria-hidden />{r.subagent ? tx("Every run may call it as a sub-agent") : tx("Not offered as a sub-agent")}</li>
-        <li><Flow aria-hidden /><span className="min-w-0">{workflows.length ? workflows.map((w, i) => <span key={w.id}>{i > 0 && ", "}<Link className="text-ink-2 hover:underline" to={to("/workflows", { id: w.id })}>{tr(w.name)}</Link></span>) : tx("In no workflow")}</span></li>
-        {projects.length > 0 && <li><FolderKanban aria-hidden /><span className="min-w-0">{tx("Replaced by an agent of the project in {0}", projects.map((p) => p.name).join(", "))}</span></li>}
-      </ul>
-    </li>
+    <div role="note" className="flex items-start gap-2.5 rounded-lg border border-warn/40 bg-warn-soft px-3 py-2.5 text-sm">
+      <TriangleAlert className="mt-0.5 size-4 shrink-0 text-warn" aria-hidden />
+      <ul className="min-w-0 space-y-1">{rows.map((p) => (
+        <li key={p.id}>{tx("In project {0}, all workers use {1}. This overrides the models chosen here.", p.name, modelName(p.subagent_model, models))} <Link className="text-accent underline" to={to("/projects", { id: p.id })}>{tx("Change it in the project")}</Link></li>
+      ))}</ul>
+    </div>
   );
 }
+
+/** The supervisor is not a role of the library. It is shown so that the picture is complete. */
+function Supervisor({ projects, models }: { projects: Project[]; models: ReturnType<typeof allModels> }) {
+  const own = projects.filter((p) => p.model);
+  return (
+    <section aria-label={tx("Supervisor")} className="flex flex-wrap items-start gap-3 rounded-lg border bg-surface p-3">
+      <RoleAvatar main size="lg" />
+      <div className="min-w-0 flex-1 basis-56">
+        <h2 className="flex flex-wrap items-center gap-2 text-md font-semibold">{tx("Supervisor")}<ModelBadge model="@strong" /></h2>
+        <p className="text-sm text-ink-2">{tx("Reads the task, splits it, gives each part to a worker and brings the results together. It uses the strongest model, unless a task or a project chooses another.")}</p>
+        {own.length > 0 && <p className="mt-1 text-xs text-ink-3">{own.map((p) => tx("Project {0} chooses {1}.", p.name, modelName(p.model, models))).join(" ")}</p>}
+      </div>
+    </section>
+  );
+}
+
+const Chip = ({ children }: { children: React.ReactNode }) => <span className="rounded-sm border bg-bg px-1.5 py-px text-xs text-ink-2">{children}</span>;
 
 /** Agents that the folders of the projects define themselves. The files belong to the project, so they are only shown. */
 function ProjectAgents({ projects, needle }: { projects: Project[]; needle?: string }) {

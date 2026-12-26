@@ -14,7 +14,7 @@ import { addedContext, ownWords } from "./text";
 /** What happens to a message, in the words of a person. One table for composer, bubbles and inbox. */
 export const WAY: Record<Channel["mechanism"], { label: string; help: string }> = {
   direct: { label: tx("Goes to the running agent"), help: tx("The agent gets it at its next step. Its present work goes on.") },
-  parent_agent: { label: tx("Goes through the main agent"), help: tx("The provider takes messages only for the main agent. It gets this with the request to pass it on.") },
+  parent_agent: { label: tx("Goes through the supervisor"), help: tx("The provider takes messages only for the supervisor. It gets this with the request to pass it on.") },
   queued: { label: tx("Waits for the end of the run"), help: tx("This agent takes no messages while it works. Afterwards a new run begins with your message.") },
   resume: { label: tx("Starts a new run"), help: tx("No agent works on this now. Your message goes on with the same conversation, in a new run.") },
   none: { label: tx("Cannot be sent"), help: "" },

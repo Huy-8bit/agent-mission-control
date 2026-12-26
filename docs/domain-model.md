@@ -81,7 +81,16 @@ A task with a workflow does no work itself. Its stages are child tasks (`tasks.s
 
 ## Who does the work
 
-A task without a workflow is done by one run. `exec_config.team` says how: `lead` (a main agent splits the work among workers, which are sub-agents that run at the same time, and checks the result), `solo` (one agent), or `auto`, the default. For `auto` the server decides when it queues the run: `lead` with 3 or more acceptance criteria, 3 or more list items in the request, or a request of 600 or more characters; else `solo`. The config of the execution holds the result, with `team_auto` if the server decided, and a continuation keeps it. A provider without the capability `subagent_observation` is always `solo`. Stages of a workflow and the assistant have no `team`. It is an instruction to the agent, not a guarantee: the recorded agents show what really happened.
+A task without a workflow is done by one run. `exec_config.team` says how: `lead` (a main agent splits the work among workers, which are sub-agents that run at the same time, and has the result checked), `solo` (one agent), or `auto`, the default. For `auto` the server decides when it queues the run: `solo` only for one short question (one line of fewer than 200 characters that ends with a question mark, with fewer than 3 acceptance criteria), else `lead`. The main agent may still do a single change in one place alone, and is told to say so. The config of the execution holds the result, with `team_auto` if the server decided, and a continuation keeps it. A continuation of a conversation with nothing recorded, such as one begun in a terminal, is `solo` unless a person chose `lead`. A provider without the capability `subagent_observation` is always `solo`. Stages of a workflow and the assistant have no `team`. It is an instruction to the agent, not a guarantee: the recorded agents show what really happened.
+
+## Which model does the work
+
+- Main agent: the model chosen for the task, else that of the project. A `lead` run with neither uses the provider's `@strong` model; `solo` uses the provider's default.
+- Worker, first that is set: `subagent_model` of the task, `exec_config.role_models` of the task, `subagent_model` of the project, the model of the role, the provider's default. The provider puts one sub-agent model over every worker, so when `role_models` applies to a sub-agent of the run, the run sends none and the project's is written into each other role; an agent that the project defines itself then keeps its own.
+- Stage of a workflow: its agent gets the model of the stage (also from `stage_models`), else `role_models`, else the role, the task, the project. Its sub-agents follow the rule for workers.
+- A continuation keeps the model of the last attempt of the conversation that started and did not fail, unless the message names one. Without such an attempt the model is chosen as for a new run.
+
+The config of the execution of a `lead` run lists the planned `workers` with the model that was fixed for each. It is what the main agent was told, not what ran.
 
 ## Progress
 

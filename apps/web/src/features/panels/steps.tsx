@@ -16,6 +16,7 @@ import { tx } from "@/lib/i18n";
 import { eventText, ownWords } from "../chat/text";
 import { ApprovalCard } from "./approvals";
 import { ExitCode } from "./tool-calls";
+import { useSupervisor } from "../team/use-supervisor";
 
 type Scope = { session_id?: string; task_id?: string };
 /** What the page knows about the work as a whole. */
@@ -139,6 +140,8 @@ export function StepsPanel({ scope, phase, agent, onAgent, footer, asks = true }
   const says = useEvents({ ...scope, agent_id: agent, type: "message.*" });
   const pending = useApprovals({ ...scope, status: "PENDING" });
   const graph = useGraph(scope);
+  const leads = useSupervisor((scope as { task_id?: string }).task_id ?? graph.data?.tasks[0]?.id);
+  const main = graph.data?.agents.find((a) => a.id === agent && a.is_main);
   const [full, setFull] = useStored("amc.steps.full", false);
   const brief = !full;
   const [away, setAway] = useState(false);
@@ -181,7 +184,7 @@ export function StepsPanel({ scope, phase, agent, onAgent, footer, asks = true }
             : phase === "idle" ? <><Hourglass className="text-ink-3" /><span>{tx("The agent finished its turn and waits for the next message")}</span></>
             : <><CircleCheck className="text-ink-3" /><span>{tx("Not running")}</span></>}
         </div>
-        {agent && <Button size="sm" onClick={() => onAgent?.(undefined)}><X />{tx("Only {0}. Show all", agents.get(agent) ?? tx("Main agent"))}</Button>}
+        {agent && <Button size="sm" onClick={() => onAgent?.(undefined)}><X />{tx("Only {0}. Show all", agents.get(agent) ?? (main && leads(main.session_id) ? tx("Supervisor") : tx("Main agent")))}</Button>}
         {!agent && onAgent && agents.size > 0 && <Select size="sm" className="w-44" label={tx("Whose steps")} clearable placeholder={tx("All agents")} value={undefined} onChange={onAgent} options={[...agents].map(([value, label]) => ({ value, label }))} />}
         <span className="tnum text-sm text-ink-3">{!more && <>{tx("{0} steps", calls.rows.length)}{failed > 0 && <span className="text-err"> · {tx("{0} with errors", failed)}</span>}</>}</span>
         <Button size="sm" variant="ghost" onClick={() => setFull(brief)}>{brief ? <ChevronsUpDown /> : <ChevronsDownUp />}{brief ? tx("Show input and output") : tx("Only the steps")}</Button>

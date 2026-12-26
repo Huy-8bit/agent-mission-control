@@ -58,7 +58,7 @@ func TestFactorySettings(t *testing.T) {
 	e := newEnv(t)
 	m := e.machine("desk", true)
 	f := e.get("/factory")
-	if len(f["roles"].([]any)) != 7 || len(f["workflows"].([]any)) != 3 {
+	if len(f["roles"].([]any)) != 10 || len(f["workflows"].([]any)) != 3 {
 		t.Fatalf("defaults: %v", f)
 	}
 	role := map[string]any{"key": "dba", "name": "DBA", "description": "Knows databases", "instructions": "Be careful", "model": "@strong", "effort": "high", "read_only": true, "subagent": true}
@@ -126,12 +126,12 @@ func TestRunGetsTheSettingsOfItsProject(t *testing.T) {
 	}
 	s := run(map[string]any{"cwd": "/work/app/sub"})
 	text := s["instructions"].(string)
-	for _, want := range []string{"/work/app/docs: How it works", "/work/shared", "Never deploy.", "- app-reviewer:", "- implementer:"} {
+	for _, want := range []string{"/work/app/docs: How it works", "/work/shared", "Never deploy.", "- app-reviewer:", "- implementer:", "[model: small]"} {
 		if !strings.Contains(text, want) {
 			t.Errorf("the instructions lack %q:\n%s", want, text)
 		}
 	}
-	if s["model"] != "big" || s["subagent_model"] != "small" || len(s["agents"].([]any)) != 6 {
+	if s["model"] != "big" || s["subagent_model"] != "small" || len(s["agents"].([]any)) != 9 {
 		t.Errorf("settings: %v %v %d", s["model"], s["subagent_model"], len(s["agents"].([]any)))
 	}
 	if d := s["add_dirs"].([]any); len(d) != 2 { // the task runs below the project folder
@@ -145,23 +145,213 @@ func TestRunGetsTheSettingsOfItsProject(t *testing.T) {
 	}
 }
 
+func TestAFailedModelIsNotKept(t *testing.T) {
+	e := newEnv(t)
+	m := e.machine("desk", true)
+	e.tiers()
+	task := e.call(e.admin, "POST", "/tasks", map[string]any{"title": "Work", "run": true, "exec_config": map[string]any{"provider": "fake", "machine_id": m.id, "cwd": "/work/app", "model": ""}}, 201)["id"].(string)
+	first := m.next()
+	m.begin(first)
+	m.finish(first, "ok")
+	say := func(body map[string]any) map[string]any {
+		t.Helper()
+		e.call(e.admin, "POST", "/tasks/"+task+"/messages", body, 202)
+		s := m.next()
+		if s == nil || s["resume"] != true {
+			t.Fatalf("no continuation: %v", s)
+		}
+		return s
+	}
+	bad := say(map[string]any{"text": "go on", "model": "mistyped"})
+	m.begin(bad)
+	x := uuid.MustParse(bad["execution_id"].(string))
+	m.send(m.event(ev{typ: event.ExecutionUpdated, session: bad["external_session_id"].(string), exec: &x, at: time.Now(), basis: event.Measured, payload: event.Execution{Status: event.StatusFailed}}),
+		m.end(bad["external_session_id"].(string), time.Now()))
+	if again := say(map[string]any{"text": "once more"}); bad["model"] != "mistyped" || again["model"] != "big" {
+		t.Errorf("failed with %v, then %v", bad["model"], again["model"])
+	}
+}
+
 func TestTeamFor(t *testing.T) {
 	for _, c := range []struct {
-		description string
-		criteria    int
-		want        string
+		title, description string
+		criteria           int
+		want               string
 	}{
-		{"", 0, teamSolo},
-		{"Why does the login fail?", 2, teamSolo},
-		{"Repair it", 3, teamLead},
-		{"Do:\n- one\n- two", 0, teamSolo},
-		{"Do:\n1. one\n2) two\n- three", 0, teamLead},
-		{strings.Repeat("ệ", longRequest-1), 0, teamSolo},
-		{strings.Repeat("ệ", longRequest), 0, teamLead},
+		{"Redesign the whole UI", "", 0, teamLead},
+		{"Why does the login fail?", "", 0, teamSolo},
+		{"Title", "Why does the login fail?", 2, teamSolo},
+		{"Title", "  Vì sao đăng nhập lỗi？\n", 0, teamSolo},
+		{"Title", "Why does the login fail?", 3, teamLead},
+		{"Title", "Why does it fail?\nRepair it, ok?", 0, teamLead},
+		{"Why?", "Repair the login", 0, teamLead},
+		{"Title", strings.Repeat("ệ", shortQuestion-2) + "?", 0, teamSolo},
+		{"Title", strings.Repeat("ệ", shortQuestion-1) + "?", 0, teamLead},
 	} {
-		if got := teamFor("Title", c.description, c.criteria); got != c.want {
-			t.Errorf("%.40q with %d criteria: %s, want %s", c.description, c.criteria, got, c.want)
+		if got := teamFor(c.title, c.description, c.criteria); got != c.want {
+			t.Errorf("%q %.40q with %d criteria: %s, want %s", c.title, c.description, c.criteria, got, c.want)
 		}
+	}
+}
+
+// tiers gives the provider of a machine one model of each tier.
+func (e *env) tiers() {
+	e.t.Helper()
+	if _, err := e.pool.Exec(e.t.Context(), `UPDATE machine_providers SET descriptor = jsonb_set(descriptor, '{models}', '[{"id":"big","name":"Big","tier":"strong"},{"id":"mid","name":"Mid","tier":"balanced"},{"id":"small","name":"Small","tier":"fast"}]')`); err != nil {
+		e.t.Fatal(err)
+	}
+}
+
+// agentModels maps the workers of a run to their models.
+func agentModels(spec map[string]any) map[string]any {
+	out := map[string]any{}
+	for _, a := range spec["agents"].([]any) {
+		x := a.(map[string]any)
+		out[x["key"].(string)] = x["model"]
+	}
+	return out
+}
+
+func TestModelsOfATeam(t *testing.T) {
+	e := newEnv(t)
+	m := e.machine("desk", true)
+	e.tiers()
+	run := func(cwd string, cfg map[string]any) (spec, config map[string]any) {
+		t.Helper()
+		cfg["provider"], cfg["machine_id"], cfg["cwd"] = "fake", m.id, cwd
+		task := e.call(e.admin, "POST", "/tasks", map[string]any{"title": "Work", "run": true, "exec_config": cfg}, 201)
+		spec = m.next()
+		m.begin(spec)
+		m.finish(spec, "ok")
+		return spec, task["executions"].([]any)[0].(map[string]any)["config"].(map[string]any)
+	}
+	crew := func(config map[string]any) map[string]map[string]any {
+		out := map[string]map[string]any{}
+		l, _ := config["workers"].([]any)
+		for _, w := range l {
+			x := w.(map[string]any)
+			out[x["key"].(string)] = x
+		}
+		return out
+	}
+
+	// The main agent is strong, each worker has the model of its role, and input cannot name the crew.
+	spec, config := run("/work/a", map[string]any{"workers": []any{map[string]any{"key": "x", "name": "X", "model": "evil", "effort": "", "read_only": false}}})
+	w := crew(config)
+	if spec["model"] != "big" || config["model"] != "big" || len(w) != 10 || w["quick-editor"]["model"] != "small" || w["designer"]["model"] != "mid" ||
+		w["senior-implementer"]["model"] != "big" || w["reviewer"]["read_only"] != true || w["reviewer"]["name"] != "Reviewer" {
+		t.Errorf("team: %v %v", spec["model"], w)
+	}
+	if a := agentModels(spec); a["explorer"] != "small" || a["implementer"] != "mid" || a["reviewer"] != "big" {
+		t.Errorf("agents: %v", a)
+	}
+	if text := spec["instructions"].(string); !strings.Contains(text, "[model: small, fast]") {
+		t.Errorf("the roles lack their models:\n%s", text)
+	}
+	if spec, config := run("/work/a", map[string]any{"team": "solo", "workers": []any{map[string]any{"key": "x", "name": "X", "model": "", "effort": "", "read_only": false}}}); spec["model"] != nil || config["workers"] != nil {
+		t.Errorf("solo: %v %v", spec["model"], config["workers"])
+	}
+
+	// The task may choose the model of a role; one model for all goes before it.
+	spec, config = run("/work/a", map[string]any{"model": "own", "role_models": map[string]any{"implementer": "@fast", "tester": "special", "reviewer": ""}})
+	if a := agentModels(spec); spec["model"] != "own" || a["implementer"] != "small" || a["tester"] != "special" || a["reviewer"] != "big" || crew(config)["tester"]["model"] != "special" {
+		t.Errorf("role models: %v %v", spec["model"], a)
+	}
+	_, config = run("/work/a", map[string]any{"subagent_model": "@fast", "role_models": map[string]any{"implementer": "special"}})
+	if w := crew(config); w["implementer"]["model"] != "small" || w["architect"]["model"] != "small" {
+		t.Errorf("one model for all: %v", w)
+	}
+
+	// A project's model goes before the tier, and its own agent has no known model.
+	e.call(e.admin, "PUT", "/projects/"+uuid.NewString(), map[string]any{"workspace_id": store.Inbox, "machine_id": m.id, "root": "/work/app", "name": "App", "model": "wide", "role_agents": map[string]any{"reviewer": "app-reviewer"}}, 200)
+	spec, config = run("/work/app", map[string]any{})
+	if r := crew(config)["reviewer"]; spec["model"] != "wide" || r["name"] != "app-reviewer" || r["model"] != "" || r["read_only"] != false {
+		t.Errorf("project: %v %v", spec["model"], r)
+	}
+
+	// What the task chooses for a role goes before the project's model for sub-agents, which
+	// the other roles still get. The choice for the project's own agent does nothing.
+	e.call(e.admin, "PUT", "/projects/"+uuid.NewString(), map[string]any{"workspace_id": store.Inbox, "machine_id": m.id, "root": "/work/sub", "name": "Sub", "subagent_model": "@balanced",
+		"role_agents": map[string]any{"reviewer": "app-reviewer"}}, 200)
+	workerModel := func(config map[string]any, key string) any { return crew(config)[key]["model"] }
+	spec, config = run("/work/sub", map[string]any{"role_models": map[string]any{"implementer": "@fast", "reviewer": "special"}})
+	if a := agentModels(spec); spec["subagent_model"] != nil || config["subagent_model"] != nil || a["implementer"] != "small" || a["architect"] != "mid" || a["explorer"] != "mid" || a["reviewer"] != nil ||
+		workerModel(config, "implementer") != "small" || workerModel(config, "architect") != "mid" || workerModel(config, "reviewer") != "" {
+		t.Errorf("role over project: %v %v %v %v", spec["subagent_model"], config["subagent_model"], a, crew(config))
+	}
+	if text := spec["instructions"].(string); !strings.Contains(text, "[model: small, fast]") || !strings.Contains(text, "[the project's own agent]") {
+		t.Errorf("the role list does not say what applies:\n%s", text)
+	}
+	// Without a choice that reaches a worker, the project's model stays over all.
+	for _, chosen := range []map[string]any{nil, {"reviewer": "special", "nobody": "special"}} {
+		spec, config = run("/work/sub", map[string]any{"role_models": chosen})
+		if spec["subagent_model"] != "mid" || config["subagent_model"] != "mid" || workerModel(config, "implementer") != "mid" || workerModel(config, "reviewer") != "mid" {
+			t.Errorf("project for all, %v: %v %v", chosen, spec["subagent_model"], crew(config))
+		}
+	}
+	// The task's one model for all goes before both.
+	spec, config = run("/work/sub", map[string]any{"subagent_model": "own", "role_models": map[string]any{"implementer": "@fast"}})
+	if spec["subagent_model"] != "own" || workerModel(config, "implementer") != "own" || workerModel(config, "reviewer") != "own" {
+		t.Errorf("task for all: %v %v", spec["subagent_model"], crew(config))
+	}
+
+	// A stage follows the same rule, and a continuation gets what the first attempt got.
+	e.call(e.admin, "POST", "/tasks", map[string]any{"title": "Flow", "run": true, "workflow_id": bugFlow,
+		"exec_config": map[string]any{"provider": "fake", "machine_id": m.id, "cwd": "/work/sub", "role_models": map[string]any{"implementer": "@fast"}}}, 201)
+	stageRun := m.next()
+	if a := agentModels(stageRun); stageRun["subagent_model"] != nil || a["implementer"] != "small" || a["architect"] != "mid" {
+		t.Errorf("stage: %v %v", stageRun["subagent_model"], a)
+	}
+	m.begin(stageRun)
+	m.finish(stageRun, "ok")
+	var session string
+	if err := e.pool.QueryRow(t.Context(), `SELECT session_id FROM executions WHERE external_session_id = $1`, stageRun["external_session_id"]).Scan(&session); err != nil {
+		t.Fatal(err)
+	}
+	e.call(e.admin, "POST", "/sessions/"+session+"/resume", map[string]any{"prompt": "go on"}, 202)
+	again := m.next()
+	if a := agentModels(again); again["resume"] != true || again["model"] != stageRun["model"] || again["subagent_model"] != nil || a["implementer"] != "small" || a["architect"] != "mid" {
+		t.Errorf("continuation: %v %v %v", again["model"], again["subagent_model"], a)
+	}
+
+	many := map[string]any{}
+	for i := range maxRoleModels + 1 {
+		many["r"+itoa(i)] = "x"
+	}
+	for _, bad := range []map[string]any{{"Bad Key": "x"}, {"implementer": "--evil"}, many} {
+		e.call(e.admin, "POST", "/tasks", map[string]any{"title": "x", "exec_config": map[string]any{"role_models": bad}}, 400)
+	}
+}
+
+func TestAResumedRunKeepsItsModel(t *testing.T) {
+	e := newEnv(t)
+	m := e.machine("desk", true)
+	e.tiers()
+	for i, c := range []struct {
+		team, project string
+		first         any
+	}{{"lead", "", "big"}, {"solo", "", nil}, {"solo", "wide", "wide"}} {
+		cwd := "/work/" + itoa(i)
+		project := func(model string) {
+			e.call(e.admin, "PUT", "/projects/"+uuid.NewSHA1(uuid.Nil, []byte(cwd)).String(), map[string]any{"workspace_id": store.Inbox, "machine_id": m.id, "root": cwd, "name": "P" + itoa(i), "model": model}, 200)
+		}
+		project(c.project)
+		e.call(e.admin, "POST", "/tasks", map[string]any{"title": "Work", "run": true, "exec_config": map[string]any{"provider": "fake", "machine_id": m.id, "cwd": cwd, "team": c.team}}, 201)
+		s := m.next()
+		m.begin(s)
+		m.finish(s, "ok")
+		project("changed")
+		var session string
+		if err := e.pool.QueryRow(t.Context(), `SELECT session_id FROM executions WHERE external_session_id = $1`, s["external_session_id"]).Scan(&session); err != nil {
+			t.Fatal(err)
+		}
+		e.call(e.admin, "POST", "/sessions/"+session+"/resume", map[string]any{"prompt": "go on"}, 202)
+		again := m.next()
+		if s["model"] != c.first || again == nil || again["resume"] != true || again["model"] != c.first {
+			t.Errorf("%s with project model %q: first %v, again %v", c.team, c.project, s["model"], again["model"])
+		}
+		m.begin(again)
+		m.finish(again, "ok")
 	}
 }
 
@@ -176,15 +366,33 @@ func TestWhoDoesTheWork(t *testing.T) {
 		m.finish(spec, "ok")
 		return spec, task["executions"].([]any)[0].(map[string]any)["config"].(map[string]any)
 	}
-	large := "- the API\n- the web app\n- the docs"
+	large := "Redesign the whole interface"
 	for _, c := range []struct {
 		description, team, want string
 		auto                    any
-	}{{large, "", teamLead, true}, {"Fix a typo", "auto", teamSolo, true}, {large, "solo", teamSolo, nil}, {"Fix a typo", "lead", teamLead, nil}} {
+	}{{large, "", teamLead, true}, {"Is it down?", "auto", teamSolo, true}, {large, "solo", teamSolo, nil}, {"Is it down?", "lead", teamLead, nil}} {
 		spec, config := run(c.description, c.team)
 		if config["team"] != c.want || config["team_auto"] != c.auto || strings.Contains(spec["instructions"].(string), "# You lead a team") != (c.want == teamLead) {
 			t.Errorf("%q %q: %v", c.description, c.team, config)
 		}
+	}
+	// A continuation with nothing recorded stays with one agent; recorded or chosen, it is kept.
+	for _, c := range []struct{ team, want string }{{"auto", teamSolo}, {"lead", teamLead}} {
+		id := e.call(e.admin, "POST", "/tasks", map[string]any{"title": "Old", "description": large, "run": true,
+			"exec_config": map[string]any{"provider": "fake", "machine_id": m.id, "cwd": "/work/app", "team": c.team}}, 201)["id"].(string)
+		s := m.next()
+		m.begin(s)
+		m.finish(s, "ok")
+		if _, err := e.pool.Exec(t.Context(), `UPDATE executions SET config = config - 'team' WHERE task_id = $1`, id); err != nil {
+			t.Fatal(err)
+		}
+		e.call(e.admin, "POST", "/tasks/"+id+"/messages", map[string]any{"text": "go on"}, 202)
+		again := m.next()
+		if strings.Contains(again["instructions"].(string), "# You lead a team") != (c.want == teamLead) {
+			t.Errorf("%s: %v", c.team, again["instructions"])
+		}
+		m.begin(again)
+		m.finish(again, "ok")
 	}
 	e.call(e.admin, "POST", "/tasks", map[string]any{"title": "x", "exec_config": map[string]any{"team": "many"}}, 400)
 	e.call(e.admin, "POST", "/tasks", map[string]any{"title": "Only noted", "exec_config": map[string]any{"team": "lead"}}, 201)
@@ -355,7 +563,8 @@ func TestWorkspaceGivesItsProjectsWhatTheyShare(t *testing.T) {
 func TestWorkflow(t *testing.T) {
 	e := newEnv(t)
 	m := e.machine("desk", true)
-	cfg := map[string]any{"provider": "fake", "machine_id": m.id, "cwd": "/work/app", "use_worktree": true}
+	cfg := map[string]any{"provider": "fake", "machine_id": m.id, "cwd": "/work/app", "use_worktree": true,
+		"role_models": map[string]any{"analyst": "cheap", "implementer": "other"}}
 	e.call(e.admin, "POST", "/tasks", map[string]any{"title": "Bad", "run": true, "workflow_id": bugFlow, "exec_config": map[string]any{"provider": "fake", "machine_id": m.id, "cwd": "/etc"}}, 400)
 	if n := len(items(e.get("/tasks?parent_id="+uuid.NewString()))) + len(items(e.get("/tasks"))); n != 0 {
 		t.Fatalf("a refused task left %d behind", n)
@@ -403,6 +612,9 @@ func TestWorkflow(t *testing.T) {
 	cause := m.next()
 	if p := cause["prompt"].(string); !strings.Contains(p, "Repair the login") || !strings.Contains(p, "Find the cause (1 of 3)") || strings.Contains(p, "earlier stages") {
 		t.Errorf("prompt: %s", p)
+	}
+	if cause["model"] != "cheap" { // the choice of the task for the role; stage_models goes before it
+		t.Errorf("model of the role: %v", cause["model"])
 	}
 	if cause["read_only"] != true || cause["worktree"] != nil || !strings.Contains(cause["instructions"].(string), "# Your role: Analyst") {
 		t.Errorf("the role is missing: %v", cause)

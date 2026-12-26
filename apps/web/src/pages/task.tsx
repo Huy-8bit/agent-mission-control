@@ -6,7 +6,7 @@ import type { TaskDetail } from "@/api/types";
 import { useGraph, useIsAdmin, useProjects, useTask } from "@/api/queries";
 import { Banner, CopyText, KV, Page, PageHeader } from "@/components/layout";
 import { Gate, RowSkeleton } from "@/components/states";
-import { SimulatedBadge, StatusIcon, TaskProgress, Val } from "@/components/status";
+import { SimulatedBadge, StatusIcon, StatusPill, TaskProgress, Val } from "@/components/status";
 import { Duration, RelTime } from "@/components/time";
 import { Button } from "@/components/ui/button";
 import { Segmented, Tab, Tabs, TabsContent, TabsList } from "@/components/ui/controls";
@@ -14,7 +14,7 @@ import { Menu, MenuContent, MenuItem, MenuTrigger } from "@/components/ui/menu";
 import { Drawer, Popover, PopoverContent, PopoverTrigger, Tip } from "@/components/ui/overlay";
 import { Panel, PanelGroup, ResizeHandle } from "@/components/ui/resizable";
 import { Conversation, presentStage } from "@/features/chat/conversation";
-import { agentLabel } from "@/features/graph/agent-graph";
+import { nameOf, useSupervisor } from "@/features/team/use-supervisor";
 import { ApprovalsPanel } from "@/features/panels/approvals";
 import { ArtifactsPanel } from "@/features/panels/artifacts";
 import { AssignmentsPanel } from "@/features/panels/assignments";
@@ -37,7 +37,7 @@ import { RunsPanel } from "@/features/tasks/runs";
 import { ApproveButton, StagesPanel } from "@/features/tasks/stages";
 import { TaskFiles } from "@/features/tasks/task-files";
 import { taskLine } from "@/features/tasks/words";
-import { TaskStatus, useNeeds } from "@/features/inbox/needs";
+import { shownStatus, useNeeds } from "@/features/inbox/needs";
 import { useMachineWords } from "@/features/shell/machines";
 import { useWide } from "@/features/tasks/use-wide";
 import { useFilters, useStored } from "@/lib/hooks";
@@ -173,7 +173,8 @@ function Detail({ t }: { t: TaskDetail }) {
 
 function AgentSheet({ id, taskId, onClose, onSteps }: { id: string; taskId: string; onClose: () => void; onSteps: (id: string) => void }) {
   const a = useGraph({ task_id: taskId }).data?.agents.find((x) => x.id === id);
-  return <Drawer open onClose={onClose} width={520} title={a ? <><StatusIcon status={a.status} /><span className="truncate">{agentLabel(a)}</span></> : tx("Agent")}><AgentSide key={id} id={id} taskId={taskId} onSteps={onSteps} /></Drawer>;
+  const leads = useSupervisor(taskId);
+  return <Drawer open onClose={onClose} width={520} title={a ? <><StatusIcon status={a.status} /><span className="truncate">{nameOf(a, leads(a.session_id))}</span></> : tx("Agent")}><AgentSide key={id} id={id} taskId={taskId} onSteps={onSteps} /></Drawer>;
 }
 
 function Toggle({ side, on, onClick }: { side: "left" | "right"; on: boolean; onClick: () => void }) {
@@ -212,9 +213,11 @@ function Header({ t }: { t: TaskDetail }) {
           )}
         </>}
       >
+        <p className="flex w-full min-w-0 items-center gap-2">
+          <StatusPill status={shownStatus(t, needs)} className="shrink-0" />
+          <span className="line-clamp-2 min-w-0 font-medium [overflow-wrap:anywhere]">{taskLine(t, needs?.get(t.id))}</span>
+        </p>
         <div className="-mt-1 flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1 text-sm text-ink-3 [&>span]:flex [&>span]:items-center [&>span]:gap-1.5">
-          <TaskStatus t={t} />
-          <span className="max-w-120 min-w-0 truncate! text-ink-2">{taskLine(t, needs?.get(t.id))}</span>
           <TaskProgress task={t} />
           {t.started_at && <span title={tx("Time since the start")}><Duration from={t.started_at} to={t.completed_at ?? (active ? null : run?.ended_at)} running={!t.completed_at && (!!active || working > 0)} /></span>}
           {t.stage && t.parent_task_id && <Link className="text-accent hover:underline" to={to(`/tasks/${t.parent_task_id}`)}>{tx("Stage {0} of {1}", t.stage.index, t.stage.total)}</Link>}

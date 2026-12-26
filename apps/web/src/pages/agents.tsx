@@ -13,6 +13,7 @@ import { Panel, PanelGroup, ResizeHandle } from "@/components/ui/resizable";
 import { ClearFilters, MultiFilter, ProviderFilter, statusOptions, UrlSearch } from "@/features/filters";
 import { AgentGraph } from "@/features/graph/agent-graph";
 import { AgentCards } from "@/features/monitor/cards";
+import { HowItWorks } from "@/features/library/how-it-works";
 import { AgentInspector } from "@/features/monitor/inspector";
 import { agentLabel, isWorking, matchAgents, placesOf, sessionLabel, type GroupBy } from "@/features/monitor/model";
 import { useWaitingAgents } from "@/features/monitor/status";
@@ -117,8 +118,18 @@ function Agents({ g, view, by, finished, selected, onSelect }: { g: Graph; view:
       )}
       <div className="flex min-h-0 flex-1 flex-col">
         {shown.length ? <List agents={shown} place={place} by={by} waiting={waiting} selected={selected} onSelect={onSelect} />
-          : <Empty icon={GitFork} className="h-full" title={g.agents.length ? tx("No agent is working now") : tx("No agents here")}>{tx("Agents appear here as soon as a session or a task starts one.")}</Empty>}
+          : <Quiet title={g.agents.length ? tx("No agent is working now") : tx("No agents here")} />}
       </div>
+    </div>
+  );
+}
+
+/** Nothing to watch is normal. It says what will be seen here, and when. */
+function Quiet({ title }: { title: string }) {
+  return (
+    <div className="h-full overflow-y-auto p-4">
+      <Empty icon={GitFork} title={title}>{tx("Agents appear here as soon as a session or a task starts one.")}</Empty>
+      <HowItWorks className="mx-auto max-w-240" />
     </div>
   );
 }

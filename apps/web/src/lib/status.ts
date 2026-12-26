@@ -71,6 +71,11 @@ export const TONE_VAR: Record<Tone, string> = {
   run: "var(--run)", ok: "var(--ok)", err: "var(--err)", warn: "var(--warn)", idle: "var(--ink-2)", muted: "var(--ink-3)",
 };
 
+/** A tint of the tone with the text in the tone, for pills and marked rows. */
+export const TONE_SOFT: Record<Tone, string> = {
+  run: "bg-run-soft text-run", ok: "bg-ok-soft text-ok", err: "bg-err-soft text-err", warn: "bg-warn-soft text-warn", idle: "bg-hover text-ink-2", muted: "bg-hover text-ink-3",
+};
+
 export const BASIS: Record<Basis, { label: string; help: string }> = {
   reported: { label: tx("reported"), help: tx("The provider reported this status.") },
   measured: { label: tx("measured"), help: tx("Mission Control observed this directly, for example a process exit.") },

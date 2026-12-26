@@ -25,7 +25,23 @@ Updated 2026-12-26. V2 runs on the user's machine. Nothing of it is committed; c
 | E Agent needs an answer | Real: approval through the assistant. Simulated: approve, reject, reply, continue | Reject with real Claude |
 | F Several projects | Automated: files, knowledge and conversations stay in their workspace. Live: two workspaces | |
 
-## Last full run, 2026-12-26
+## Change after the last full run: supervisor, models, navigation, Today
+
+Built in the working tree, not committed. `make check` passes (Go with the race detector and PostgreSQL, end to end with the simulated provider, 218 web tests). Not used with real Claude.
+
+| Part | State |
+| --- | --- |
+| A task without a workflow is done by a supervisor (main agent) that splits it among workers. Only one short question goes to one agent by default | Done, automated tests |
+| Model order for workers: one model for all in the task, then per role in the task, then one for all in the project, then the role | Done, automated tests |
+| The supervisor uses the strongest model unless the task or the project chose one | Done, automated tests |
+| Roles *Senior implementer*, *Designer*, *Quick editor* (`migrations/0007_worker_roles.sql`, additive) | Done, automated tests |
+| Task page: supervisor and worker cards; create dialog: *Who does it*, crew preview, *Adjust models* with presets | Done, automated tests |
+| *Agents and models* (was *Agent library*) with the model changed on the card; new sidebar groups and phone bar | Done, automated tests |
+| Today: a box to hand over work, counters, cards that show the crew | Done, automated tests |
+
+Seen in Chrome with sample data only, in Vietnamese, at 1440 and 390 px, in light and dark, not every page in every combination.
+
+## Last full run, 2026-12-26, before the change above
 
 | Check | Result |
 | --- | --- |
@@ -59,5 +75,7 @@ Found there and corrected:
 2. Firefox, Safari, phones, screen readers.
 3. The graph with hundreds of agents at work at once. All 183 sessions of the live data open without an error, but most groups are folded.
 4. The MCP server in the Claude app; collectors on Linux and Windows.
+5. A supervisor really splitting a task among workers with real Claude, and the model each worker got. Not tried after the change above.
+6. The new pages with the real server and its data, and on a real phone.
 
 Limits: [../limitations.md](../limitations.md). Next: [../roadmap.md](../roadmap.md).

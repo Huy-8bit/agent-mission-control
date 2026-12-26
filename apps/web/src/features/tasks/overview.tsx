@@ -29,12 +29,12 @@ import { StageTeam, TeamPanel } from "../team/team-panel";
 import { TaskGraphView } from "./task-graph";
 
 /** One working agent: who, and what it does at this moment. */
-export function AgentLine({ a, selected, onSelect }: { a: Agent; selected?: boolean; onSelect: (id: string) => void }) {
+export function AgentLine({ a, name, selected, onSelect }: { a: Agent; name?: string; selected?: boolean; onSelect: (id: string) => void }) {
   return (
     <li>
       <button type="button" aria-pressed={selected} onClick={() => onSelect(a.id)} className={cn("flex min-h-9 w-full min-w-0 items-center gap-2 px-3 py-1 text-left hover:bg-hover", selected && "bg-selected")}>
         <StatusIcon status={a.status} />
-        <span className="min-w-0 flex-1"><span className="block truncate font-medium">{agentLabel(a)}</span>{a.activity && <span className="block truncate text-xs text-ink-3">{plainStep(a.activity)}</span>}</span>
+        <span className="min-w-0 flex-1"><span className="block truncate font-medium">{name ?? agentLabel(a)}</span>{a.activity && <span className="block truncate text-xs text-ink-3">{plainStep(a.activity)}</span>}</span>
         <span className="tnum shrink-0 text-xs text-ink-3">{a.status === "RUNNING" ? <Duration from={a.started_at} running /> : <Duration from={a.started_at} to={a.ended_at} />}</span>
       </button>
     </li>

@@ -3,7 +3,7 @@ import type { ReactNode } from "react";
 import type { Basis, Metric, Task } from "@/api/types";
 import { cn } from "@/lib/cn";
 import { formatCompact, formatDuration, formatPercent, formatUsd } from "@/lib/format";
-import { BASIS, isLive, ORIGINS, statusMeta, TONE_TEXT, TONE_VAR } from "@/lib/status";
+import { BASIS, isLive, ORIGINS, statusMeta, TONE_SOFT, TONE_TEXT, TONE_VAR } from "@/lib/status";
 import { Tip } from "./ui/overlay";
 import { tr, tx } from "@/lib/i18n";
 
@@ -38,6 +38,15 @@ export function Status({
   const cls = cn("inline-flex min-w-0 items-center gap-1.5", className);
   if (!facts.length) return compact ? <Tip content={m.label}><span className={cls}>{body}</span></Tip> : <span className={cls}>{body}</span>;
   return <Tip content={[m.label, ...facts].join("\n")}><span className={cn(cls, "rounded-sm")} {...(basis ? MORE : {})}>{body}</span></Tip>;
+}
+/** The state as a label that is seen from afar: icon and word on a tint of its tone. `label` says it in other words. */
+export function StatusPill({ status, label, className }: { status: string; label?: string; className?: string }) {
+  const m = statusMeta(status);
+  return (
+    <span className={cn("inline-flex h-5.5 max-w-full min-w-0 items-center gap-1.5 rounded-full px-2 text-xs font-medium", TONE_SOFT[m.tone], className)}>
+      <StatusIcon status={status} /><span className="truncate">{label ?? m.label}</span>
+    </span>
+  );
 }
 /** A text with more behind it. Focus opens the tooltip as the pointer does. */
 export const MORE = { tabIndex: 0, role: "note" } as const;

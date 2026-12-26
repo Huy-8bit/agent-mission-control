@@ -1,4 +1,4 @@
-import { ArrowLeft, CheckCheck, MailOpen } from "lucide-react";
+import { ArrowLeft, CheckCheck, Flag, type LucideIcon, MailOpen, MessageCircleQuestion, ServerOff, SquareCheckBig, TriangleAlert } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router";
 import { toast } from "sonner";
@@ -21,6 +21,13 @@ type View = "needs" | "aside" | "old";
 const EMPTY: Record<"needs" | "aside", [string, string]> = {
   needs: [tx("Nothing waits for you"), tx("Questions, permission requests, results and problems of all agents arrive here.")],
   aside: [tx("Nothing is put aside"), tx("What you put aside is kept here. You can bring it back at any time.")],
+};
+const PART: Record<string, { icon: LucideIcon; hint: string; tone: string }> = {
+  answer: { icon: MessageCircleQuestion, hint: tx("An agent waits until you answer."), tone: "text-warn" },
+  review: { icon: SquareCheckBig, hint: tx("Read the result, then approve it or say what to change."), tone: "text-warn" },
+  problem: { icon: TriangleAlert, hint: tx("Something stopped. Decide how it goes on."), tone: "text-err" },
+  machine: { icon: ServerOff, hint: tx("Agents cannot work there until this is repaired."), tone: "text-warn" },
+  result: { icon: Flag, hint: tx("Nothing to do. Mark them as seen."), tone: "text-ok" },
 };
 /** The parts of the list. Machines and finished work are no question to you, so they come last and are not in the number. */
 const PARTS: { id: string; label: string; has: (i: InboxItem) => boolean }[] = [
@@ -87,7 +94,7 @@ export default function InboxPage() {
   return (
     <Page>
       <PageHeader docTitle={title}
-        title={<><Button asChild variant="ghost" size="icon" className="-ml-1.5"><Link to={to(view === "needs" ? "/overview" : "/inbox")} aria-label={back} title={back}><ArrowLeft /></Link></Button>{title}{view === "needs" && count > 0 && <span className="tnum text-base font-normal text-ink-3">{count}</span>}</>}
+        title={<>{/* On a phone an open item has its own way back, to the list. */}<Button asChild variant="ghost" size="icon" className={cn("-ml-1.5", chosen && view !== "old" && "max-lg:hidden")}><Link to={to(view === "needs" ? "/overview" : "/inbox")} aria-label={back} title={back}><ArrowLeft /></Link></Button>{title}{view === "needs" && count > 0 && <span className="tnum text-base font-normal text-ink-3">{count}</span>}</>}
         actions={<div role="group" aria-label={tx("Show")} className="flex items-center gap-1">{other("aside", tx("Aside"))}{other("old", tx("Old notifications"))}</div>} />
       {view === "old" ? <OldNotices /> : !q.data ? (q.error ? <ErrorState error={q.error} retry={() => void q.refetch()} /> : <RowSkeleton rows={10} />) : !current ? (
         <Empty icon={aside ? MailOpen : CheckCheck} title={EMPTY[view][0]} className="h-full">{EMPTY[view][1]}</Empty>
@@ -95,20 +102,28 @@ export default function InboxPage() {
         <PanelGroup direction="horizontal" autoSaveId="amc.inbox" className="min-h-0 flex-1">
           <Panel id="list" order={1} defaultSize={34} minSize={22} className={cn("bg-surface", chosen && "max-lg:hidden")}>
             <div ref={list} className="h-full overflow-y-auto">
-              {groups.map((g) => (
-                <section key={g.id} aria-label={g.label}>
-                  <h2 className="sticky top-0 z-5 flex h-8 items-center gap-2 border-b bg-surface px-5 text-xs font-semibold text-ink-2">{g.label}
-                    {g.id === "result" && !aside && admin && results.length > 1 && <Button variant="ghost" size="sm" className="-mr-2 ml-auto font-normal" onClick={() => dismiss.mutate({ keys: results.map((i) => i.key) }, { onSuccess: () => pick(undefined) })}><CheckCheck />{tx("All finished ones are seen")}</Button>}
-                  </h2>
-                  <ul>
-                    {g.items.map((i) => (
-                      <li key={i.key}>
-                        <button type="button" aria-current={i === current} onClick={() => pick(i)} className={cn("relative flex w-full items-start gap-2.5 border-b px-5 py-2.5 text-left hover:bg-hover", i === current && "bg-selected hover:bg-selected max-lg:bg-transparent before:absolute before:inset-y-0 before:left-0 before:w-0.5 before:bg-ink max-lg:before:hidden")}><InboxLine i={i} /></button>
-                      </li>
-                    ))}
-                  </ul>
-                </section>
-              ))}
+              {groups.map((g) => {
+                const part = PART[g.id];
+                return (
+                  <section key={g.id} aria-label={g.label}>
+                    <div className="sticky top-0 z-5 border-b bg-bg px-4 py-2">
+                      <div className="flex min-h-6 items-center gap-2">
+                        {part && <part.icon className={cn("size-4 shrink-0", part.tone)} aria-hidden />}
+                        <h2 className="text-sm font-semibold">{g.label}</h2><span className="tnum text-xs text-ink-3">{g.items.length}</span>
+                        {g.id === "result" && !aside && admin && results.length > 1 && <Button variant="ghost" size="sm" className="-mr-2 ml-auto font-normal" onClick={() => dismiss.mutate({ keys: results.map((i) => i.key) }, { onSuccess: () => pick(undefined) })}><CheckCheck />{tx("All finished ones are seen")}</Button>}
+                      </div>
+                      {!aside && part && <p className="text-xs text-ink-3">{part.hint}</p>}
+                    </div>
+                    <ul>
+                      {g.items.map((i) => (
+                        <li key={i.key}>
+                          <button type="button" aria-current={i === current} onClick={() => pick(i)} className={cn("relative flex w-full items-start gap-3 border-b px-4 py-3 text-left hover:bg-hover", i === current && "bg-selected hover:bg-selected max-lg:bg-transparent before:absolute before:inset-y-0 before:left-0 before:w-0.5 before:bg-ink max-lg:before:hidden")}><InboxLine i={i} /></button>
+                        </li>
+                      ))}
+                    </ul>
+                  </section>
+                );
+              })}
               {!rows.length && <p className="px-5 py-6 text-center text-sm text-ink-3">{EMPTY[view][0]}</p>}
             </div>
           </Panel>

@@ -8,7 +8,8 @@ import { Button } from "@/components/ui/button";
 import { Segmented, Select } from "@/components/ui/controls";
 import { ClearFilters, MultiFilter, ProviderFilter, RangeFilter, RepositoryFilter, statusOptions, UrlSearch } from "@/features/filters";
 import { usePlaces } from "@/features/shell/place";
-import { Board } from "@/features/task-list/board";
+import { Board, columnStatus } from "@/features/task-list/board";
+import { ActiveFilters, FilterMenu } from "@/features/task-list/filter-bar";
 import { DependencyGraph, TaskTimeline } from "@/features/task-list/graphs";
 import { GroupBar } from "@/features/task-list/group-bar";
 import { GROUPS, isGuess, MAIN, type Show } from "@/features/task-list/groups";
@@ -31,9 +32,9 @@ const LAYOUTS = [
   { value: "graph", label: tx("Dependencies"), icon: Network }, { value: "workflow", label: tx("Workflow"), icon: Workflow }, { value: "timeline", label: tx("Timeline"), icon: ChartGantt },
 ] as const;
 type Layout = (typeof LAYOUTS)[number]["value"];
+const SWITCH: Layout[] = ["list", "board"];
 type By = "status" | "priority" | "project" | "workspace" | "origin" | "provider";
 const BY: Record<By, string> = { status: tx("By status"), priority: tx("By priority"), project: tx("By project"), workspace: tx("By workspace"), origin: tx("By origin"), provider: tx("By provider") };
-const MENU = ["status", "origin", "provider", "repository", "range", "group"];
 const PARAMS = ["q", "status", "tag", "origin", "provider", "repository", "range"];
 
 export default function TasksPage() {
@@ -65,21 +66,23 @@ export default function TasksPage() {
   );
   return (
     <Page>
-      <PageHeader title={tx("Tasks")} actions={layout !== "list" &&
+      {/* List and board are equals. A rarer view joins the switch while it is shown. */}
+      <PageHeader title={tx("Tasks")} actions={
         <Segmented<Layout> label={tx("View")} value={layout} onChange={(v) => open(v)}
-          options={LAYOUTS.filter((l) => l.value === "list" || l.value === layout).map((l) => ({ value: l.value, title: l.label, label: <><l.icon />{l.label}</> }))} />
+          options={LAYOUTS.filter((l) => SWITCH.includes(l.value) || l.value === layout).map((l) => ({ value: l.value, title: l.label, label: <><l.icon />{l.label}</> }))} />
       }>
         {layout === "graph" ? <p className="text-sm text-ink-3">{tx("All tasks that depend on each other. Arrows go from a task to the one that waits for it.")}</p> : <GroupBar value={show} where={where} onChange={choose} />}
-        <span className="ml-auto flex flex-wrap items-center gap-2">
-          {get("tag") && <Button onClick={() => set({ tag: undefined })} title={tx("Remove this filter")}>{tx("Tag")} {get("tag")} ×</Button>}
-          {layout !== "graph" && <UrlSearch placeholder={tx("Search tasks")} className="w-56" />}
-          <More show={show} onShow={choose} layouts={LAYOUTS.filter((l) => l.value !== "list").map((l) => ({ value: l.value, label: l.label, icon: <l.icon /> }))} layout={layout} onLayout={(v) => open(v as Layout)} params={MENU} where={where} selecting={selecting} onSelecting={admin && layout === "list" ? setSelecting : undefined}>
+        <span className="ml-auto flex flex-wrap items-center gap-2 max-sm:w-full max-sm:flex-nowrap">
+          {layout !== "graph" && <UrlSearch placeholder={tx("Search tasks")} className="w-56 max-sm:min-w-0 max-sm:flex-1" />}
+          {layout !== "graph" && <FilterMenu>
             <MultiFilter param="status" label={tx("Status")} options={statusOptions(TASK_STATUSES)} status />
             <MultiFilter param="origin" label={tx("Origin")} options={Object.entries(ORIGINS).map(([value, o]) => ({ value, label: o.label }))} />
             <RepositoryFilter /><ProviderFilter /><RangeFilter />
             {(layout === "board" || layout === "list") && <Select size="sm" label={tx("Group by")} clearable placeholder={layout === "board" || listBy ? tx("By status") : tx("No grouping")} value={by} onChange={(v) => set({ group: v })} options={Object.entries(BY).map(([value, label]) => ({ value, label }))} />}
-          </More>
+          </FilterMenu>}
+          <More show={show} onShow={choose} layouts={LAYOUTS.filter((l) => !SWITCH.includes(l.value)).map((l) => ({ value: l.value, label: l.label, icon: <l.icon /> }))} layout={layout} onLayout={(v) => open(v as Layout)} where={where} selecting={selecting} onSelecting={admin && layout === "list" ? setSelecting : undefined} />
         </span>
+        {layout !== "graph" && <ActiveFilters />}
         {!MAIN.includes(show) && layout !== "graph" && <p className="basis-full text-sm text-ink-3">{GROUPS[show].help}</p>}
       </PageHeader>
       <div className="flex min-h-0 flex-1 flex-col">
@@ -88,7 +91,7 @@ export default function TasksPage() {
           : layout === "graph" ? <DependencyGraph where={where} />
           : layout === "workflow" ? <WorkflowView paged={paged} more={show !== "all" && <Button onClick={() => set({ show: "all" })}>{tx("Look in all tasks")}</Button>} />
           : layout === "timeline" ? <TaskTimeline paged={paged} empty={empty} />
-          : <TaskList key={show} paged={paged} groupOf={listBy ? groupOf : undefined} under={MAIN.includes(show) ? GROUPS[show].label : undefined} selecting={selecting} onSelectingDone={() => setSelecting(false)} empty={empty} />}
+          : <TaskList key={show} paged={paged} groupOf={listBy ? groupOf : undefined} selecting={selecting} onSelectingDone={() => setSelecting(false)} empty={empty} />}
       </div>
     </Page>
   );
@@ -98,7 +101,7 @@ function useGroup(by: By): (t: Task) => Group {
   const places = usePlaces();
   const needs = useNeeds();
   return useCallback((t: Task) => {
-    if (by === "status") { const c = columnOf(shownStatus(t, needs)); return { id: c.id, label: c.label, order: TASK_COLUMNS.indexOf(c) }; }
+    if (by === "status") { const c = columnOf(shownStatus(t, needs)); return { id: c.id, label: c.label, order: TASK_COLUMNS.indexOf(c), status: columnStatus(c) }; }
     if (by === "priority") return { id: String(t.priority), label: priorityName(t.priority), order: -t.priority };
     if (by === "project") return { id: t.project_id ?? "none", label: places.project(t.project_id) ?? tx("No project"), order: t.project_id ? 0 : 1 };
     if (by === "workspace") return { id: t.workspace_id, label: places.workspace(t.workspace_id) ?? "", order: 0 };

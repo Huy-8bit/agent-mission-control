@@ -30,6 +30,7 @@ export type Span = S["Span"];
 export type Progress = S["Progress"];
 export type AcceptanceCriterion = S["AcceptanceCriterion"];
 export type ExecConfig = S["ExecConfig"];
+export type CrewWorker = S["CrewWorker"];
 export type TaskCreate = S["TaskCreate"];
 export type TaskPatch = S["TaskPatch"];
 export type Task = S["Task"];

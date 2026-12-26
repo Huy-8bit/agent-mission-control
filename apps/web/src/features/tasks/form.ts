@@ -9,6 +9,8 @@ export type ExecForm = {
   model: string;
   effort: string;
   subagent_model: string;
+  /** For this task, the model of single roles by role key: a model ID or "@tier". */
+  role_models: Record<string, string>;
   max_minutes: string;
   accept_provider_result: boolean;
   /** Projects whose knowledge the run is told about. Null: as usual, the project and what its workspace shares. */
@@ -34,7 +36,7 @@ export type TaskForm = {
 export type SubmitMode = "draft" | "create" | "run";
 export type Errors = Partial<Record<"title" | "tags" | "target" | "cwd" | "permission_mode" | "max_minutes", string>>;
 
-export const emptyExec: ExecForm = { target: "", cwd: "", use_worktree: false, permission_mode: "", model: "", effort: "", subagent_model: "", max_minutes: "", accept_provider_result: false, knowledge_projects: null, team: "" };
+export const emptyExec: ExecForm = { target: "", cwd: "", use_worktree: false, permission_mode: "", model: "", effort: "", subagent_model: "", role_models: {}, max_minutes: "", accept_provider_result: false, knowledge_projects: null, team: "" };
 export const emptyTask: TaskForm = { title: "", description: "", workspace_id: "", project_id: "", repository_id: "", priority: "1", tags: "", parent_task_id: "", depends_on: [], criteria: [], workflow_id: "", stage_models: {}, exec: emptyExec };
 
 export const targetKey = (t: Pick<ExecutionTarget, "machine_id" | "provider">) => `${t.machine_id}|${t.provider}`;
@@ -105,6 +107,7 @@ export function toExecConfig(x: ExecForm): ExecConfig | undefined {
     model: x.model.trim() || undefined,
     effort: x.effort || undefined,
     subagent_model: x.subagent_model || undefined,
+    role_models: Object.values(x.role_models).some(Boolean) ? x.role_models : undefined,
     max_duration_sec: x.max_minutes.trim() && Number(x.max_minutes) > 0 ? Math.round(Number(x.max_minutes) * 60) : undefined,
     accept_provider_result: x.accept_provider_result,
     knowledge_projects: x.knowledge_projects ?? undefined,
@@ -122,6 +125,7 @@ export function fromExecConfig(c: ExecConfig | null | undefined): ExecForm {
     model: c.model ?? "",
     effort: c.effort ?? "",
     subagent_model: c.subagent_model ?? "",
+    role_models: c.role_models ?? {},
     max_minutes: c.max_duration_sec ? String(Math.max(1, Math.round(c.max_duration_sec / 60))) : "",
     accept_provider_result: !!c.accept_provider_result,
     knowledge_projects: c.knowledge_projects ?? null,
