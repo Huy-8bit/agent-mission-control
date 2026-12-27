@@ -131,7 +131,7 @@ export function makeDb() {
     { machine_id: uid(3, 2), machine_name: "build-02", machine_connected: false, descriptor: claude, installed: true, version: "2.1.351", logged_in: null, detail: "", updated_at: ago(47), last_event_at: ago(49) },
   ];
   const targets: ExecutionTarget[] = [
-    { machine_id: uid(3, 1), machine_name: "workstation", provider: "claude-code", provider_name: "Claude Code", simulated: false, available: true, reason: "", allowed_roots: ["/work"], execution_modes: MODES, models: [{ id: "opus", name: "Opus", tier: "strong" }, { id: "haiku", name: "Haiku", tier: "fast" }], efforts: ["low", "high"] },
+    { machine_id: uid(3, 1), machine_name: "workstation", provider: "claude-code", provider_name: "Claude Code", simulated: false, available: true, reason: "", allowed_roots: ["/work"], execution_modes: MODES, models: [{ id: "opus", name: "Opus", tier: "strong" }, { id: "sonnet", name: "Sonnet", tier: "balanced" }, { id: "haiku", name: "Haiku", tier: "fast" }], efforts: ["low", "high"] },
     { machine_id: uid(3, 1), machine_name: "workstation", provider: "mock", provider_name: "Mock", simulated: true, available: true, reason: "", allowed_roots: ["/work"], execution_modes: MODES.slice(0, 1), models: [], efforts: [] },
     { machine_id: uid(3, 2), machine_name: "build-02", provider: "claude-code", provider_name: "Claude Code", simulated: false, available: false, reason: "The machine is offline", allowed_roots: [], execution_modes: MODES, models: [], efforts: [] },
   ];
@@ -176,10 +176,10 @@ export function makeDb() {
   const w = (n: number, p: Partial<Agent>) => makeAgent({ id: uid(6, n), session_id: S7, task_id: uid(5, 15), parent_agent_id: uid(6, 50), agent_type: "general-purpose", started_at: ago(14), last_activity_at: ago(0.3), ...p });
   agents.push(
     w(50, { is_main: true, name: "Main agent", parent_agent_id: null, agent_type: null, started_at: ago(18), activity: "Task Check the exported columns", model: "claude-opus-5-6", tool_call_count: 23 }),
-    w(51, { name: "Build the export endpoint", description: "Add the endpoint that returns the orders as CSV.", role: "implementer", activity: "Edit src/orders/export.ts", tool_call_count: 17, files_modified: 2 }),
+    w(51, { name: "Build the export endpoint", description: "Add the endpoint that returns the orders as CSV.", role: "implementer", model: "claude-sonnet-5-6", activity: "Edit src/orders/export.ts", tool_call_count: 17, files_modified: 2 }),
     w(52, { name: "Add the download button", description: "Put a download button on the order list.", role: "implementer", activity: "Bash npm test -- src/orders", started_at: ago(9), tool_call_count: 9, files_modified: 1 }),
-    w(53, { name: "Find where orders are listed", description: "List the files that show or load orders.", agent_type: "explore", status: "COMPLETED", ended_at: ago(11), result: "The list is built in src/orders/list.tsx.\n\nTwo queries load it.", tool_call_count: 12 }),
-    w(54, { name: "Check the column names with finance", description: "Compare the columns with the finance report.", role: "reviewer", status: "FAILED", ended_at: ago(6), error: "The finance report template was not found", error_count: 1, tool_call_count: 4 }),
+    w(53, { name: "Find where orders are listed", description: "List the files that show or load orders.", agent_type: "explore", model: "claude-haiku-5-5", status: "COMPLETED", ended_at: ago(11), result: "The list is built in src/orders/list.tsx.\n\nTwo queries load it.", tool_call_count: 12 }),
+    w(54, { name: "Check the column names with finance", description: "Compare the columns with the finance report.", role: "reviewer", model: "claude-opus-5-6", status: "FAILED", ended_at: ago(6), error: "The finance report template was not found", error_count: 1, tool_call_count: 4 }),
   );
   const S4 = uid(4, 4);
   agents.push(ag(1000, { session_id: S4, is_main: true, name: "Main agent", started_at: ago(95) }));
@@ -221,7 +221,7 @@ export function makeDb() {
   ];
   // Who does the runs that are going on: decided by the server for one, chosen by a person for the other.
   Object.assign(executions[1]?.config ?? {}, { team: "lead", team_auto: true });
-  executions.push(exec({ id: uid(7, 5), task_id: uid(5, 15), status: "RUNNING", requested_at: ago(19), started_at: ago(18), session_id: uid(4, 7), can_cancel: true, config: { provider: "claude-code", machine_id: uid(3, 1), cwd: "/work/storefront-web", permission_mode: "acceptEdits", team: "lead" } }));
+  executions.push(exec({ id: uid(7, 5), task_id: uid(5, 15), status: "RUNNING", requested_at: ago(19), started_at: ago(18), session_id: uid(4, 7), can_cancel: true, config: { provider: "claude-code", machine_id: uid(3, 1), cwd: "/work/storefront-web", permission_mode: "acceptEdits", team: "lead", workers: [{ key: "architect", name: "Architect", model: "opus", effort: "", read_only: true }, { key: "implementer", name: "Implementer", model: "", effort: "", read_only: false }, { key: "reviewer", name: "Reviewer", model: "opus", effort: "", read_only: true }] } }));
   const detail: Record<string, Partial<TaskDetail>> = {
     [uid(5, 15)]: { description: "Let a person download the order list as a CSV file." },
     [uid(5, 1)]: {
@@ -358,9 +358,21 @@ export function makeDb() {
   }];
   const app: AppInfo = { machine_id: uid(3, 1), machine_name: "desk", directory: "/work/mission-control", connected: true, update: null, telegram: false };
 
-  const role = (n: number, key: string, name: string, model: string, read_only: boolean): AgentRole => ({ id: uid(20, n), key, name, description: `${name} work`, instructions: "Work with care", model, effort: "", read_only, subagent: true, tools: [], skills: [], builtin: true, updated_at: ago(100) });
+  const role = (n: number, key: string, name: string, model: string, read_only: boolean, description = `${name} work`): AgentRole => ({ id: uid(20, n), key, name, description, instructions: "Work with care", model, effort: "", read_only, subagent: true, tools: [], skills: [], builtin: true, updated_at: ago(100) });
   const factory: Factory = {
-    roles: [role(1, "architect", "Architect", "@strong", true), role(2, "implementer", "Implementer", "", false), role(3, "reviewer", "Reviewer", "@strong", true)],
+    // The builtin roles with their tiers, in the order of the server.
+    roles: [
+      role(4, "explorer", "Explorer", "@fast", true, "Searches many files or documents and reports what matters, with paths. Use it for wide searches."),
+      role(5, "analyst", "Analyst", "@balanced", true, "Clarifies the request and measures the present state before anyone plans."),
+      role(1, "architect", "Architect", "@strong", true),
+      role(2, "implementer", "Implementer", "@balanced", false),
+      role(8, "senior-implementer", "Senior implementer", "@strong", false, "Carries out difficult or risky changes: concurrency, security, data, or many modules at once."),
+      role(9, "designer", "Designer", "@balanced", false, "Does interface work: layout, wording, accessibility and states."),
+      role(10, "quick-editor", "Quick editor", "@fast", false, "Makes small mechanical edits from an exact instruction, such as renames or one repeated change."),
+      role(3, "reviewer", "Reviewer", "@strong", true),
+      role(6, "tester", "Tester", "@balanced", false, "Runs the checks and compares the results with what was expected."),
+      role(7, "documenter", "Documenter", "@fast", false, "Updates the documents so that they match what was done."),
+    ],
     workflows: [{ id: uid(21, 1), name: "Software factory", description: "Plan, build and review.", builtin: true, updated_at: ago(100), stages: [
       { key: "plan", name: "Plan", role: "architect", instructions: "Write the plan", gate: true }, { key: "build", name: "Build", role: "implementer", instructions: "Build it" }, { key: "review", name: "Review", role: "reviewer", instructions: "Review it", verdict: true, gate: true }] }],
   };

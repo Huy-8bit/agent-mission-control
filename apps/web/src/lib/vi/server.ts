@@ -90,4 +90,12 @@ export const server: Record<string, string> = {
   "Write what should change": "Hãy viết điều cần thay đổi",
   "~{0} of {1} tasks that ended. {2} with an unclear state are not counted": "{0} trên {1} task đã kết thúc. {2} task chưa rõ trạng thái, không tính",
   "~{0} of {1} tasks that ended. Interrupted ones count as errors": "{0} trên {1} task đã kết thúc. Task bị ngắt giữa chừng tính là lỗi",
+  "At most 50 role models": "Tối đa 50 model cho vai trò",
+  "This role key is not valid": "Mã vai trò không hợp lệ",
+  "Carries out difficult or risky changes: concurrency, security, data, or many modules at once.": "Thực hiện các thay đổi khó hoặc rủi ro: xử lý đồng thời, bảo mật, dữ liệu hoặc nhiều module cùng lúc.",
+  "Does interface work: layout, wording, accessibility and states.": "Làm giao diện: bố cục, câu chữ, khả năng tiếp cận và các trạng thái.",
+  "Makes small mechanical edits from an exact instruction, such as renames or one repeated change.": "Sửa nhỏ, máy móc theo chỉ dẫn chính xác, như đổi tên hoặc lặp lại một thay đổi.",
+  "Senior implementer": "Lập trình viên chính",
+  "Designer": "Thiết kế giao diện",
+  "Quick editor": "Sửa nhanh",
 };

@@ -13,6 +13,7 @@ import { tr, tx } from "@/lib/i18n";
 import { isLive } from "@/lib/status";
 import { agentLabel } from "../graph/agent-graph";
 import { tokensOf } from "./agent-detail";
+import { useSupervisor } from "../team/use-supervisor";
 
 const planIn = (input: Record<string, unknown> | null | undefined) => (typeof input?.plan === "string" && input.plan.trim() ? input.plan : undefined);
 
@@ -20,6 +21,7 @@ const planIn = (input: Record<string, unknown> | null | undefined) => (typeof in
 export function AssignmentsPanel({ scope, plan, request, steps = [], onSteps }: { scope: { task_id?: string; session_id?: string }; plan?: string | null; request?: string; steps?: Task[]; onSteps: (agent: string) => void }) {
   const q = useGraph(scope);
   const calls = useToolCalls(scope);
+  const leads = useSupervisor(scope.task_id ?? q.data?.tasks[0]?.id);
   // A provider that has a tool for plans puts the plan into its input. The newest one counts.
   const shown = plan || calls.rows.map((c) => ({ at: c.started_at ?? "", plan: planIn(c.input) })).filter((x) => x.plan).sort((a, b) => b.at.localeCompare(a.at))[0]?.plan;
   return (
@@ -27,6 +29,7 @@ export function AssignmentsPanel({ scope, plan, request, steps = [], onSteps }: 
       {(g) => {
         const main = g.agents.filter((a) => a.is_main);
         const subs = g.agents.filter((a) => !a.is_main).sort((a, b) => (a.started_at ?? "").localeCompare(b.started_at ?? ""));
+        const lead = main.some((a) => leads(a.session_id));
         return (
           <div className="h-full overflow-y-auto p-4">
             <div className="max-w-240 space-y-4">
@@ -34,9 +37,9 @@ export function AssignmentsPanel({ scope, plan, request, steps = [], onSteps }: 
                 {shown ? <RichText className="border-0" text={shown} /> : <p className="text-ink-3">{tx("The agent wrote no plan of its own. The pieces of work that it gave away are below. For a plan that you approve first, use a workflow.")}</p>}
               </Section>
               {steps.length > 0 && <Section title={tx("Steps in the agent's own list")} count={steps.length} flush><ul>{steps.map((s) => <li key={s.id} className="flex min-h-8 items-center gap-2 border-b px-3 py-1 last:border-0"><StatusIcon status={s.status} /><span className="min-w-0 flex-1 [overflow-wrap:anywhere]">{s.title}</span><Status status={s.status} /></li>)}</ul></Section>}
-              {main.map((a) => <Card key={a.id} a={a} title={tx("Main agent")} assignment={request} onSteps={onSteps} />)}
+              {main.map((a) => <Card key={a.id} a={a} title={leads(a.session_id) ? tx("Supervisor") : tx("Main agent")} assignment={request} onSteps={onSteps} />)}
               <h2 className="flex items-center gap-2 pt-1 font-semibold">{tx("Sub-agents")} <span className="tnum text-sm font-normal text-ink-3">{subs.length}</span></h2>
-              {subs.length ? <Summary subs={subs} /> : <Empty icon={Bot} title={tx("No work was given to a sub-agent")}>{tx("The main agent did everything itself. That is normal for small work.")}</Empty>}
+              {subs.length ? <Summary subs={subs} /> : <Empty icon={Bot} title={tx("No work was given to a sub-agent")}>{lead ? tx("The supervisor did everything itself. That is normal for a question or one change in one place.") : tx("The main agent did everything itself. That is normal for a question or one change in one place.")}</Empty>}
               {subs.map((a, i) => <Card key={a.id} a={a} n={i + 1} title={agentLabel(a)} from={a.parent_agent_id && subs.find((x) => x.id === a.parent_agent_id)} assignment={a.description ?? undefined} open onSteps={onSteps} />)}
               {g.truncated && <p className="text-sm text-ink-3">{tx("There are more agents than are shown here.")}</p>}
             </div>

@@ -58,7 +58,7 @@ Other text goes to the assistant.
 
 1. Send `/giao` with the request, or press **Task mới** and write it.
 2. Choose the project. Only projects with a folder are offered. The last one is used again.
-3. Look at the draft, which says who does the work. **Đổi người làm** (Who works) goes from automatic (by the size of the request) to a main agent with workers to one agent. Then press **Tạo và chạy** (Create and run) or **Chỉ tạo** (Only create). Nothing exists before that.
+3. Look at the draft, which says who does the work. **Đổi người làm** (Who works) goes from automatic (a main agent with workers, unless the request is one short question) to a main agent with workers to one agent. Then press **Tạo và chạy** (Create and run) or **Chỉ tạo** (Only create). Nothing exists before that.
 
 - The permission mode is always the most careful one of the provider, whatever the default of the workspace is. Each other mode, such as the automatic one, needs a second yes. It holds for this task only and is dropped when the project changes.
 - There is one draft at a time. The buttons of an older one do nothing.

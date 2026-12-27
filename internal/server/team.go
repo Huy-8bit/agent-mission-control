@@ -3,7 +3,6 @@ package server
 import (
 	"context"
 	"errors"
-	"regexp"
 	"strings"
 	"unicode/utf8"
 
@@ -20,26 +19,26 @@ const (
 	teamLead = "lead"
 	teamSolo = "solo"
 
-	manyParts   = 3   // criteria or list items
-	longRequest = 600 // characters; a request is often Vietnamese, so runes
+	manyParts     = 3   // criteria
+	shortQuestion = 200 // characters; a request is often Vietnamese, so runes
 )
 
-var listItem = regexp.MustCompile(`(?m)^[ \t]*(?:[-*+•]|\d{1,2}[.)])[ \t]+\S`)
-
-// teamFor decides for auto, from the request alone. It is lead when several pieces of work
-// are asked: at least manyParts acceptance criteria, at least manyParts list items or
-// numbered lines, or a request of longRequest characters. Everything else, such as one
-// sentence or a short question, is solo. The title counts only without a description,
-// as in the prompt.
+// teamFor decides for auto, from the request alone. It is solo only for what is plainly one
+// short question: one line of fewer than shortQuestion characters that ends with a question
+// mark, with fewer than manyParts acceptance criteria. Everything else is lead, because the
+// length of a request says little about the size of the work, and a main agent that reads it
+// may still do one small change alone. The title counts only without a description, as in
+// the prompt.
 func teamFor(title, description string, criteria int) string {
 	text := strings.TrimSpace(description)
 	if text == "" {
 		text = strings.TrimSpace(title)
 	}
-	if criteria >= manyParts || len(listItem.FindAllStringIndex(text, manyParts)) == manyParts || utf8.RuneCountInString(text) >= longRequest {
-		return teamLead
+	question := strings.HasSuffix(text, "?") || strings.HasSuffix(text, "？")
+	if criteria < manyParts && question && !strings.ContainsAny(text, "\r\n") && utf8.RuneCountInString(text) < shortQuestion {
+		return teamSolo
 	}
-	return teamSolo
+	return teamLead
 }
 
 // hasWorkers says whether the provider runs sub-agents that can be followed.
@@ -49,7 +48,8 @@ func hasWorkers(d contracts.Descriptor) bool {
 }
 
 // setTeam puts into the config of a run who does the work. A stage of a workflow and the
-// assistant have none. A new attempt that goes on keeps what was decided before.
+// assistant have none. A new attempt that goes on keeps what was decided before, and stays
+// with one agent if nothing was recorded, unless a person chose.
 func setTeam(ctx context.Context, tx pgx.Tx, cfg *execConfig, taskID any, d contracts.Descriptor, plain, resumed bool, title, description string, criteria int) error {
 	want := cfg.Team
 	cfg.Team, cfg.TeamAuto = "", false
@@ -69,9 +69,10 @@ func setTeam(ctx context.Context, tx pgx.Tx, cfg *execConfig, taskID any, d cont
 	}
 	if resumed {
 		err := tx.QueryRow(ctx, `SELECT config ->> 'team' FROM executions WHERE task_id = $1 AND config ->> 'team' IS NOT NULL ORDER BY attempt DESC LIMIT 1`, taskID).Scan(&cfg.Team)
-		if !errors.Is(err, pgx.ErrNoRows) {
-			return err
+		if errors.Is(err, pgx.ErrNoRows) {
+			cfg.Team, err = teamSolo, nil
 		}
+		return err
 	}
 	cfg.Team = teamFor(title, description, criteria)
 	return nil
@@ -85,14 +86,21 @@ func workers(team string, resumed bool, list string) string {
 	case teamLead:
 		text = `# You lead a team
 
-You are the main agent of a team. The person set up this run so that workers (sub-agents) do the work at the same time and can be followed one by one. This is an explicit request to use sub-agents, and it goes before any general advice to use few of them.
+You are the main agent of a team. This run is set up so that workers (sub-agents) do the work and can be followed one by one. This is an explicit request to use sub-agents, and it goes before any general advice to use few of them.
 
-1. Look briefly at the work. Split it into 2 to 5 parts that do not depend on each other. Give each worker its own files, so that none overwrites another, and tell all of them what they share, such as names and formats.
-2. Start at least two workers, all in one message, before you change any file yourself.
-3. Do not carry out the parts yourself, also not when you could do them quickly. Start parts that depend on others after those.
-4. Join the results, run the checks once, yourself or by a tester, and answer for the result.
+1. Understand first. Read the request and look briefly at what it touches.
+2. Split the work into 2 to 5 parts that do not depend on each other. Give each worker its own files, so that none overwrites another, and tell all of them what they share, such as names and formats.
+3. Start the workers for these parts together, all in one message, before you change any file yourself. Do not carry out the parts yourself, also not when you could do them quickly. Start parts that depend on others after those.
+4. Have everything that changed checked by a worker that did not write it, such as a reviewer or a tester. Have what it finds repaired in one round, then checked once, briefly. What is still open after that goes into your answer.
+5. Join the results and answer for them.
 
-Work alone only if everything is one change in one place or one question, and then say so. If you may not change files in this run, the workers only read.`
+Choosing a worker:
+- Take the role whose scope fits the part, and of those that fit, the cheapest one that does it reliably. The list shows the model of each role.
+- Searching and mechanical edits go to roles with a fast model, normal building to balanced ones, and only hard design, risky changes and review to strong ones.
+- Do not use a general worker without a role when a role fits, because it would inherit your model.
+- If the tool that starts a worker accepts a model, override the model of the role only with a reason.
+
+Work alone only if everything is one change in one place, or one question or small lookup that needs no more than a few steps, and then say so. If you may not change files in this run, the workers only read.`
 		if resumed {
 			text += " A small follow-up you may do yourself."
 		}

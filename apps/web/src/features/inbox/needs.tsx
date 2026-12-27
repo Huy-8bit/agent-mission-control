@@ -1,8 +1,12 @@
 import { createContext, useContext, useMemo, type ReactNode } from "react";
 import { useInbox } from "@/api/queries";
 import type { InboxItem, Task } from "@/api/types";
-import { Status } from "@/components/status";
+import { basisHelp, MORE, Status, StatusPill } from "@/components/status";
+import { Tip } from "@/components/ui/overlay";
+import { cn } from "@/lib/cn";
+import { tr } from "@/lib/i18n";
 import { useWhere } from "@/lib/nav";
+import { statusMeta } from "@/lib/status";
 import { isMachineProblem, needsPerson, statusOf } from "./kinds";
 
 export type Needs = ReadonlyMap<string, InboxItem>;
@@ -39,4 +43,11 @@ export function shownStatus(t: Shown, needs: Needs | undefined): string {
 }
 export function TaskStatus({ t, compact, className }: { t: Shown & Pick<Task, "status_basis" | "status_reason">; compact?: boolean; className?: string }) {
   return <Status status={shownStatus(t, useNeeds())} basis={t.status_basis} origin={t.origin} reason={t.status_reason} compact={compact} className={className} />;
+}
+/** The same state as a label that is seen from afar. What is known about it is in the tooltip. */
+export function TaskPill({ t, className }: { t: Shown & Pick<Task, "status_basis" | "status_reason">; className?: string }) {
+  const status = shownStatus(t, useNeeds());
+  const m = statusMeta(status);
+  const facts = [m.exact === m.label ? null : m.exact, basisHelp(t.status_basis), tr(t.status_reason)].filter(Boolean);
+  return <Tip content={[m.label, ...facts].join("\n")}><span {...MORE} className={cn("inline-flex max-w-full min-w-0 rounded-full", className)}><StatusPill status={status} /></span></Tip>;
 }

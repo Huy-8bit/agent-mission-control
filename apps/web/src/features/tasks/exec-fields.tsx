@@ -117,8 +117,8 @@ function KnowledgeChoice({ value, onChange, workspaceId, projectId, children }: 
 }
 
 export function ExecFields({
-  value, onChange, errors, targets, repositories, repositoryId, defaultMode, staged, workspaceId, projectId,
-}: { staged?: boolean; workspaceId?: string; projectId?: string; value: ExecForm; onChange: (v: ExecForm) => void; errors: Errors; targets: ExecutionTarget[]; repositories: Repository[]; repositoryId?: string; defaultMode?: string | null }) {
+  value, onChange, errors, targets, repositories, repositoryId, defaultMode, staged, crew, workspaceId, projectId,
+}: { staged?: boolean; /** The team view above chooses the models of the supervisor and the roles. */ crew?: boolean; workspaceId?: string; projectId?: string; value: ExecForm; onChange: (v: ExecForm) => void; errors: Errors; targets: ExecutionTarget[]; repositories: Repository[]; repositoryId?: string; defaultMode?: string | null }) {
   const set = (p: Partial<ExecForm>) => onChange({ ...value, ...p });
   const { on } = useMachineWords();
   const target = findTarget(targets, value.target);
@@ -171,9 +171,9 @@ export function ExecFields({
             <KnowledgeLine machineId={target.machine_id} cwd={value.cwd} workspaceId={workspaceId} projectId={projectId} />
           </KnowledgeChoice>
           {(target.models.length > 0 || target.efforts.length > 0) && <div className="grid grid-cols-2 gap-3">
-            <Field label={tx("Model")} help={staged ? tx("For stages without their own") : undefined}>{(p) => <ModelSelect {...p} models={target.models} value={value.model} onChange={(model) => set({ model })} />}</Field>
+            {!crew && <Field label={tx("Model")} help={staged ? tx("For stages without their own") : undefined}>{(p) => <ModelSelect {...p} models={target.models} value={value.model} onChange={(model) => set({ model })} />}</Field>}
             <Field label={tx("Effort")}>{(p) => <EffortSelect {...p} efforts={target.efforts} value={value.effort} onChange={(effort) => set({ effort })} />}</Field>
-            <Field label={tx("Model of sub-agents")}>{(p) => <ModelSelect {...p} empty={tx("As their roles say")} models={target.models} value={value.subagent_model} onChange={(subagent_model) => set({ subagent_model })} />}</Field>
+            <Field label={tx("One model for all workers")}>{(p) => <ModelSelect {...p} empty={tx("As their roles say")} models={target.models} value={value.subagent_model} onChange={(subagent_model) => set({ subagent_model })} />}</Field>
           </div>}
           <Disclosure defaultOpen={!!(errors.max_minutes || value.max_minutes || value.use_worktree || value.accept_provider_result)} summary={tx("More run settings")}><div className="space-y-3"><div className="grid grid-cols-2 gap-3">
             <Field label={tx("Full model name")} help={tx("Only for a model that is not in the list above")}>{(p) => <Input {...p} className="mono" value={value.model} onChange={(e) => set({ model: e.target.value })} spellCheck={false} autoComplete="off" />}</Field>

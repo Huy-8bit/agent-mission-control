@@ -128,7 +128,7 @@ describe("how a message travels", () => {
     const input = await box();
     await user.click(await screen.findByRole("combobox", { name: "Write to" }));
     await user.click(await screen.findByRole("option", { name: new RegExp(sub.name) }));
-    expect(await screen.findByText(/^Goes through the main agent/)).toBeInTheDocument();
+    expect(await screen.findByText(/^Goes through the supervisor/)).toBeInTheDocument();
     await user.type(input, "Use the table test{Enter}");
     await waitFor(() => expect(bodies("/messages")).toHaveLength(1));
     expect(bodies("/messages")[0]).toMatchObject({ agent_id: uid(6, 3), mechanism: "parent_agent", text: "Use the table test" });
@@ -192,7 +192,7 @@ describe("a task from a conversation", () => {
     const dialog = within(await screen.findByRole("dialog", { name: "New task" }));
     const title = dialog.getByRole("textbox", { name: /Title/ });
     expect(title).toHaveValue("Round the receipt too");
-    expect((dialog.getByRole("textbox", { name: "Description" }) as HTMLTextAreaElement).value).toContain("It shows one cent more.");
+    expect((dialog.getByRole("textbox", { name: "What should be done" }) as HTMLTextAreaElement).value).toContain("It shows one cent more.");
     expect(dialog.getByRole("combobox", { name: "Project" })).toHaveTextContent("Checkout");
     expect(dialog.getByRole("button", { name: "Preview receipt-new.png" })).toBeInTheDocument();
     await user.clear(title);

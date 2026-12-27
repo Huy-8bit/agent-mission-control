@@ -1283,7 +1283,7 @@ export const vi: Record<string, string> = {
   "The agent wrote no plan of its own. The pieces of work that it gave away are below. For a plan that you approve first, use a workflow.": "Agent không tự viết kế hoạch. Những việc nó đã giao nằm ở bên dưới. Nếu muốn có kế hoạch để bạn duyệt trước, hãy dùng quy trình.",
   "Steps in the agent's own list": "Các việc trong danh sách của agent",
   "No work was given to a sub-agent": "Không có việc nào giao cho agent phụ",
-  "The main agent did everything itself. That is normal for small work.": "Agent chính tự làm hết. Với việc nhỏ thì như vậy là bình thường.",
+  "The main agent did everything itself. That is normal for a question or one change in one place.": "Agent chính tự làm hết. Với một câu hỏi hoặc một chỗ sửa thì như vậy là bình thường.",
   "There are more agents than are shown here.": "Còn nhiều agent hơn số đang hiện ở đây.",
   "model unknown": "chưa rõ model",
   "{0} tokens": "{0} token",

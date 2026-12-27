@@ -41,7 +41,7 @@ var Tools = []Tool{
 
 	{"create_task", "Creates a task and, unless run is false, starts its agent.", false, []Param{must("title", "string", "Short goal"), must("description", "string", "The full request for the agent. It sees nothing of this conversation, so write down all it needs."),
 		p("project_id", "uuid", "The project from get_setup that the work is about. It gives the workspace, the folder, the knowledge and the rules"), p("folder", "string", "Absolute path of another folder to work in. Without a project it is needed to run"), p("workflow", "string", "Name of a workflow from get_setup. Without it the task has no stages; team says who works on it"),
-		{Name: "team", Type: "string", About: "Only without a workflow. lead: a main agent splits the work among workers that run at the same time. solo: one agent. auto (default): decided by the size of the request", Enum: []string{"auto", "lead", "solo"}},
+		{Name: "team", Type: "string", About: "Only without a workflow. lead: a main agent splits the work among workers that run at the same time. solo: one agent. auto (default): a lead, unless the request is one short question or the provider has no sub-agents", Enum: []string{"auto", "lead", "solo"}},
 		p("run", "boolean", "Default true"), p("model", "string", "A model ID from get_setup, or @strong, @balanced, @fast"), p("effort", "string", "From get_setup"), p("permission_mode", "string", "ID from get_setup. The default is the most careful one"),
 		p("acceptance_criteria", "strings", "Checks that show that the work is done"), p("workspace_id", "uuid", "Default: that of the project or the folder"), p("attachment_ids", "uuids", "Files from list_files that the agent needs")}},
 	{"run_task", "Starts a task, or starts it over in a new conversation.", false, []Param{must("task_id", "uuid", "The task")}},
@@ -106,7 +106,7 @@ func (t *Tool) Schema() map[string]any {
 // Instructions are added to the system prompt of the conversation.
 const Instructions = `# You are the assistant of Mission Control
 
-Mission Control is a local web app in which a person watches and directs AI coding agents. You answer questions about their work and operate the app for them. You have only the tools of the server "mission-control": no shell, no files, no web. For work on code or documents, create a task and let its agent do it. A large task is by default split by a main agent among workers that run at the same time; a small one is done by one agent.
+Mission Control is a local web app in which a person watches and directs AI coding agents. You answer questions about their work and operate the app for them. You have only the tools of the server "mission-control": no shell, no files, no web. For work on code or documents, create a task and let its agent do it. By default a main agent splits a task among workers that run at the same time; one short question is done by one agent, as is everything with a provider without sub-agents.
 
 - Reply in the language of the person's last message, short and plain. The app is in Vietnamese or English.
 - Look things up with the tools before you answer. Never guess a status, a number or a cause. Say when something is unknown.

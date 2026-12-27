@@ -161,7 +161,42 @@ describe("overview and shell", () => {
     db.inbox = [];
     db.tasks = [];
     renderApp("/overview");
-    expect(await screen.findByRole("button", { name: "New task" })).toBeInTheDocument();
+    // The sidebar has it; the empty page may offer it too.
+    expect((await screen.findAllByRole("button", { name: "New task" })).length).toBeGreaterThan(0);
+  });
+
+  it("has the places under their headings, and a new task at the top", async () => {
+    const user = userEvent.setup();
+    const { router } = renderApp("/overview");
+    const nav = await screen.findByRole("navigation", { name: "Main" });
+    const group = (name: string) => within(within(nav).getByRole("group", { name })).getAllByRole("link").map((l) => l.getAttribute("href")?.split("?")[0]);
+    expect(group("Work")).toEqual(["/overview", "/tasks", "/projects"]);
+    expect(group("AI team")).toEqual(["/library", "/workflows"]);
+    await waitFor(() => expect(within(nav).getByRole("link", { name: /Tasks/ })).toHaveTextContent(/\d+ running/));
+    await user.click(within(nav).getByRole("link", { name: "Monitoring" }));
+    expect(router.state.location.pathname).toBe("/agents");
+    await user.click(await within(nav).findByRole("button", { name: "New task" }));
+    expect(await screen.findByRole("dialog", { name: /New task/i })).toBeInTheDocument();
+    await user.keyboard("{Escape}"); // the store would keep the dialog for the next test
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+  });
+
+  it("gives a phone a bar at the bottom in place of the sidebar", async () => {
+    const before = window.matchMedia;
+    window.matchMedia = ((query: string) => ({ ...before(query), matches: query.includes("max-width: 767px") })) as typeof window.matchMedia;
+    try {
+      const user = userEvent.setup();
+      const { router } = renderApp("/overview");
+      const bar = await screen.findByRole("navigation", { name: "Main" });
+      expect(screen.getAllByRole("navigation", { name: "Main" })).toHaveLength(1);
+      expect(within(bar).getAllByRole("link").map((l) => l.getAttribute("href")?.split("?")[0])).toEqual(["/overview", "/tasks", "/library"]);
+      expect(await within(bar).findByRole("button", { name: "New task" })).toBeInTheDocument();
+      await user.click(within(bar).getByRole("button", { name: "Menu" }));
+      await user.click(await screen.findByRole("menuitem", { name: "Workflows" }));
+      expect(router.state.location.pathname).toBe("/workflows");
+    } finally {
+      window.matchMedia = before;
+    }
   });
 
   it("shows on a running task what its main agent and its workers do", async () => {
@@ -169,7 +204,10 @@ describe("overview and shell", () => {
     const running = await screen.findByRole("region", { name: "Running" });
     const card = (await within(running).findByRole("link", { name: "Add a CSV export to the order list" })).closest("li") as HTMLElement;
     const team = await within(card).findByRole("list", { name: "Agents at work" });
-    expect(within(team).getAllByRole("listitem").map((x) => x.textContent)).toEqual(["Main agentHas given work to a sub-agent", "Build the export endpointIs changing files", "Add the download buttonIs running a command"]);
+    // The supervisor stands first, the workers below it, each with what it does now.
+    const rows = within(team).getAllByRole("listitem");
+    expect(rows).toHaveLength(3);
+    for (const [n, words] of [["Supervisor", "Has given work to a sub-agent"], ["Build the export endpoint", "Is changing files"], ["Add the download button", "Is running a command"]].entries()) for (const w of words) expect(rows[n]).toHaveTextContent(w);
   });
 
   it("counts in the sidebar only what needs the person", async () => {

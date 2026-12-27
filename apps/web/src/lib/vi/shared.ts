@@ -182,4 +182,10 @@ export const shared: Record<string, string> = {
   "Hide {0} temporary and unused ones": "Ẩn {0} kho tạm hoặc chưa dùng",
   "An estimate. It is not a bill.": "Con số ước tính, không phải hoá đơn.",
   "Waits for you, with open sessions": "Chờ bạn, gồm cả phiên đang mở",
+  "AI team": "Đội AI",
+  "Monitoring": "Theo dõi",
+  "Fast": "Nhanh",
+  "Model unknown": "Chưa rõ model",
+  "running": "đang chạy",
+  "Menu": "Menu",
 };

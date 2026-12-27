@@ -1,4 +1,4 @@
-import { Check, ChevronRight, CircleCheck, ExternalLink, Hand, Undo2 } from "lucide-react";
+import { Check, CircleCheck, ExternalLink, Hand, Undo2 } from "lucide-react";
 import { useState } from "react";
 import { Link } from "react-router";
 import type { StageTask, TaskDetail } from "@/api/types";
@@ -13,6 +13,7 @@ import { Dialog, Tip } from "@/components/ui/overlay";
 import { cn } from "@/lib/cn";
 import { tr, tx } from "@/lib/i18n";
 import { useTo } from "@/lib/nav";
+import { statusMeta, TONE_SOFT } from "@/lib/status";
 import { modelName } from "../factory/models";
 import { AssignmentsPanel } from "../panels/assignments";
 import { StepsPanel } from "../panels/steps";
@@ -38,16 +39,20 @@ export function StagesPanel({ t, chosen, asks, onChoose, onAgent }: { t: TaskDet
   if (!chosen) return <Empty title={tx("This task has no stages")} />;
   return (
     <div className="flex h-full min-h-0 flex-col">
-      <ol aria-label={tx("Stages")} className="flex shrink-0 items-stretch gap-1.5 overflow-x-auto border-b bg-surface px-4 py-2">
+      <ol aria-label={tx("Stages")} className="flex shrink-0 items-stretch overflow-x-auto border-b bg-surface px-4 py-2">
         {stageColumns(t.stages).map((column, i) => (
-          <li key={column[0]?.id} className="flex min-w-40 flex-1 items-center gap-1.5">
-            {i > 0 && <ChevronRight className="size-3.5 shrink-0 text-ink-3" aria-hidden />}
+          <li key={column[0]?.id} className="flex min-w-44 flex-1 items-center">
+            {i > 0 && <span className={cn("mx-1 h-0.5 w-5 shrink-0 rounded-full", column.every((s) => s.status === "BLOCKED" || s.status === "READY") ? "bg-line-strong" : "bg-ok")} aria-hidden />}
             <ul aria-label={column.length > 1 ? tx("At the same time") : undefined} className="min-w-0 flex-1 space-y-1">
               {column.map((s) => (
                 <li key={s.id}>
-                  <button type="button" aria-current={s.id === chosen.id ? "step" : undefined} onClick={() => onChoose(s.id)} className={cn("w-full rounded-lg border px-2.5 py-1.5 text-left hover:bg-hover", s.id === chosen.id && "border-accent bg-selected")}>
-                    <span className="flex items-center gap-1.5 font-medium"><StatusIcon status={s.status} /><span className="min-w-0 truncate"><span className="tnum text-ink-3">{s.stage?.index}. </span>{tr(s.stage?.name)}</span>{s.stage?.gate && <Tip content={tx("You approve the result of this stage")}><Hand className="ml-auto size-3.5 shrink-0 text-ink-3" aria-label={tx("You approve the result of this stage")} /></Tip>}</span>
-                    <span className="block truncate text-xs text-ink-3">{tr(roles?.find((r) => r.key === s.stage?.role)?.name ?? s.stage?.role)}{s.stage?.model && ` · ${modelName(s.stage.model)}`}</span>
+                  <button type="button" aria-current={s.id === chosen.id ? "step" : undefined} onClick={() => onChoose(s.id)} className={cn("flex w-full items-start gap-2 rounded-lg border px-2.5 py-1.5 text-left hover:bg-hover", s.id === chosen.id && "border-ink bg-selected")}>
+                    <span className={cn("tnum flex size-6 shrink-0 items-center justify-center rounded-full text-xs font-semibold", TONE_SOFT[statusMeta(s.status).tone])} aria-hidden>{s.status === "COMPLETED" ? <Check className="size-3.5" /> : s.stage?.index}</span>
+                    <span className="min-w-0 flex-1">
+                      <span className="flex items-center gap-1.5 font-medium"><span className="min-w-0 truncate">{tr(s.stage?.name)}</span>{s.stage?.gate && <Tip content={tx("You approve the result of this stage")}><Hand className="ml-auto size-3.5 shrink-0 text-ink-3" aria-label={tx("You approve the result of this stage")} /></Tip>}</span>
+                      <span className="flex items-center gap-1 text-xs text-ink-2"><StatusIcon status={s.status} className="size-3" /><span className="truncate">{statusMeta(s.status).label}</span></span>
+                      <span className="block truncate text-xs text-ink-3">{tr(roles?.find((r) => r.key === s.stage?.role)?.name ?? s.stage?.role)}{s.stage?.model && ` · ${modelName(s.stage.model)}`}</span>
+                    </span>
                   </button>
                 </li>
               ))}
@@ -79,8 +84,8 @@ function Stage({ s, asks, earlier, last, onAgent }: { s: StageTask; asks: boolea
             <div className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1.5 border-b px-4 py-1.5">
               <Status status={t.status} basis={t.status_basis} reason={t.status_reason} />
               {t.status_reason && <span className="max-w-100 truncate text-sm text-ink-2" title={tr(t.status_reason)}>{tr(t.status_reason)}</span>}
-              <span className="ml-auto flex flex-wrap items-center gap-2">
-                <Segmented<View> label={tx("Show")} value={shown} onChange={(v) => { setView(v); setAgent(undefined); }} options={[{ value: "order", label: tx("What it should do") }, { value: "steps", label: tx("Steps") }, { value: "assignments", label: tx("Assignments") }, { value: "team", label: tx("Team") }, { value: "result", label: tx("Result") }]} />
+              <span className="ml-auto flex min-w-0 flex-wrap items-center gap-2">
+                <span className="max-w-full overflow-x-auto"><Segmented<View> label={tx("Show")} value={shown} onChange={(v) => { setView(v); setAgent(undefined); }} options={[{ value: "order", label: tx("What it should do") }, { value: "steps", label: tx("Steps") }, { value: "assignments", label: tx("Assignments") }, { value: "team", label: tx("Team") }, { value: "result", label: tx("Result") }]} /></span>
                 {active && <StopButton execution={active} />}
                 {t.status !== "BLOCKED" && !active && t.status !== "WAITING_FOR_USER" && t.status !== "COMPLETED" && !stoppedRun(t) && <RunButton task={t} label={tx("Run this stage")} />}
                 {admin && t.status === "WAITING_FOR_USER" && !active && earlier.length > 0 && <Button onClick={() => setBack(true)}><Undo2 />{tx("Send back")}</Button>}

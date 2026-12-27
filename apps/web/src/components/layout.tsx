@@ -10,13 +10,13 @@ import { tx } from "@/lib/i18n";
 export function PageHeader({ title, intro, docTitle, meta, actions, children }: { title: ReactNode; intro?: string; docTitle?: string; meta?: ReactNode; actions?: ReactNode; children?: ReactNode }) {
   useDocumentTitle(docTitle ?? (typeof title === "string" ? title : undefined));
   return (
-    <header className="flex shrink-0 flex-col gap-2 px-5 pt-4 pb-2">
-      <div className="flex min-h-7 flex-wrap items-center gap-x-3 gap-y-1.5">
-        <h1 className="flex min-w-0 items-center gap-2 text-xl font-semibold tracking-[-0.01em]">{title}</h1>
+    <header className="flex shrink-0 flex-col gap-2.5 px-5 pt-5 pb-2.5">
+      <div className="flex min-h-8 flex-wrap items-center gap-x-3 gap-y-1.5">
+        <h1 className="flex min-w-0 items-center gap-2 text-xl font-bold tracking-[-0.015em]">{title}</h1>
         {meta && <div className="flex min-w-0 flex-wrap items-center gap-2 text-sm text-ink-3">{meta}</div>}
         {actions && <div className="ml-auto flex flex-wrap items-center gap-2">{actions}</div>}
       </div>
-      {intro && <p className="-mt-1.5 max-w-200 text-sm text-ink-3">{intro}</p>}
+      {intro && <p className="-mt-1.5 max-w-200 text-base text-ink-2">{intro}</p>}
       {children && <div className="flex flex-wrap items-center gap-2">{children}</div>}
     </header>
   );
@@ -31,16 +31,16 @@ export function Body({ width = "table", className, children }: { width?: "read" 
   return <div className="min-h-0 flex-1 overflow-y-auto px-5 pt-3 pb-10"><div className={cn(width === "read" ? "max-w-240" : "max-w-400", className)}>{children}</div></div>;
 }
 
-/** A titled region with a 1px border. */
+/** A titled card. */
 export function Section({ title, count, actions, children, className, flush }: { title: ReactNode; count?: number; actions?: ReactNode; children: ReactNode; className?: string; flush?: boolean }) {
   return (
-    <section className={cn("min-w-0 rounded-lg border bg-surface", className)}>
-      <div className="flex h-9 items-center gap-2 border-b px-3">
-        <h2 className="truncate text-sm font-semibold">{title}</h2>
-        {count !== undefined && <span className="tnum text-xs text-ink-3">{count}</span>}
+    <section className={cn("min-w-0 rounded-xl border bg-surface shadow-card", className)}>
+      <div className="flex min-h-11 items-center gap-2 border-b px-4 py-1">
+        <h2 className="truncate text-base font-semibold">{title}</h2>
+        {count !== undefined && <span className="tnum rounded-full bg-hover px-2 text-2xs font-medium text-ink-2">{count}</span>}
         {actions && <div className="ml-auto flex items-center gap-1.5">{actions}</div>}
       </div>
-      <div className={flush ? undefined : "p-3"}>{children}</div>
+      <div className={flush ? undefined : "p-4"}>{children}</div>
     </section>
   );
 }
@@ -124,7 +124,7 @@ export function Disclosure({ summary, children, defaultOpen }: { summary: ReactN
 
 export function Banner({ icon, children, action, tone = "neutral" }: { icon?: ReactNode; children: ReactNode; action?: ReactNode; tone?: "neutral" | "warn" }) {
   return (
-    <div role="status" className={cn("flex min-h-8 shrink-0 flex-wrap items-center gap-2 border-b px-4 py-1 text-sm [&_svg]:size-3.5", tone === "warn" ? "bg-warn/10 text-ink" : "bg-hover text-ink-2")}>
+    <div role="status" className={cn("flex min-h-8 shrink-0 flex-wrap items-center gap-2 border-b px-4 py-1 text-sm [&_svg]:size-3.5", tone === "warn" ? "bg-warn-soft text-ink" : "bg-hover text-ink-2")}>
       {icon}
       <span className="min-w-0">{children}</span>
       {action && <span className="ml-auto">{action}</span>}

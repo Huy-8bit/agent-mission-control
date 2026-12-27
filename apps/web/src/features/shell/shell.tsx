@@ -12,7 +12,7 @@ import { NeedsProvider } from "../inbox/needs";
 import { TaskCreateDialog } from "../tasks/create-dialog";
 import { AreaNav } from "./area-nav";
 import { Palette } from "./palette";
-import { Sidebar } from "./sidebar";
+import { BottomBar, Sidebar, usePhone } from "./sidebar";
 import { useStream } from "./stream-provider";
 import { InWorkspace } from "./tenant";
 import { StaleBanner, TopBar } from "./topbar";
@@ -21,16 +21,18 @@ export function Shell() {
   useStream();
   useShortcuts();
   const createOpen = useUi((s) => s.createTask.open);
+  const phone = usePhone();
   return (
     <NeedsProvider><div className="flex h-full">
       <a href="#main" className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-60 focus:rounded-md focus:bg-raised focus:px-3 focus:py-1.5">{tx("Skip to content")}</a>
-      <Sidebar />
+      {!phone && <Sidebar />}
       <div className="flex min-w-0 flex-1 flex-col">
         <TopBar />
         <StaleBanner />
         <main id="main" tabIndex={-1} className="min-h-0 flex-1 outline-none">
           <InWorkspace><div className="flex h-full flex-col"><AreaNav /><div className="min-h-0 flex-1"><Suspense fallback={<RowSkeleton rows={14} />}><Outlet /></Suspense></div></div></InWorkspace>
         </main>
+        {phone && <BottomBar />}
       </div>
       <Assistant />
       <Palette />

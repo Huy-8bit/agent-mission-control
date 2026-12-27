@@ -30,6 +30,26 @@ describe("agent library", () => {
     await user.click(within(dialog).getByRole("button", { name: "Save" }));
     await waitFor(() => expect(db.factory.roles.find((r) => r.key === "reviewer")).toMatchObject({ model: "@fast", tools: ["Read", "mcp__docs__search"] }));
   });
+  it("changes the model on the card and keeps the other fields", async () => {
+    const user = userEvent.setup();
+    renderApp("/library");
+    const before = db.factory.roles.find((r) => r.key === "architect");
+    await user.click(await screen.findByRole("combobox", { name: "Model of Architect" }));
+    await user.click(await screen.findByRole("option", { name: /Balanced/ }));
+    await waitFor(() => expect(db.factory.roles.find((r) => r.key === "architect")).toMatchObject({ model: "@balanced", instructions: before?.instructions, read_only: true }));
+    expect(await within(await screen.findByRole("list", { name: "Balanced models" })).findByRole("listitem", { name: "Architect" })).toBeInTheDocument();
+  });
+  it("explains the way of a task, and says where a project overrides the roles", async () => {
+    const project = db.projects[0];
+    if (!project) throw new Error("no project in the fixtures");
+    const was = project.subagent_model;
+    project.subagent_model = "@fast";
+    renderApp("/library");
+    expect(await screen.findByRole("list", { name: "How a task is done" })).toHaveTextContent("The supervisor splits the task");
+    expect(screen.getByRole("region", { name: "Supervisor" })).toHaveTextContent("strongest model");
+    expect(await screen.findByRole("note")).toHaveTextContent(`In project ${project.name}, all workers use Fast and cheap. This overrides the models chosen here.`);
+    project.subagent_model = was;
+  });
   it("clones an agent under a free key and shows what it is told", async () => {
     const user = userEvent.setup();
     renderApp("/library");
@@ -51,14 +71,14 @@ describe("agent library", () => {
 
     const user = userEvent.setup();
     const reviewer = db.factory.roles.find((r) => r.key === "reviewer");
-    const text = toFile("roles", [{ ...reviewer, instructions: "Something else" }, { key: "tester", name: "Tester", description: "Tests", instructions: "Test it" }]);
+    const text = toFile("roles", [{ ...reviewer, instructions: "Something else" }, { key: "release-notes", name: "Release notes", description: "Tests", instructions: "Test it" }]);
     renderApp("/library");
     await user.click(await screen.findByRole("button", { name: "Import" }));
     const dialog = await screen.findByRole("dialog");
     await user.upload(within(dialog).getByLabelText("File to import"), new File([text], "agents.json", { type: "application/json" }));
     expect(await within(dialog).findByText("Exists already. Replacing it changes: How it works")).toBeInTheDocument();
     await user.click(within(dialog).getByRole("button", { name: "Import 1" })); // only the new one
-    await waitFor(() => expect(db.factory.roles.some((r) => r.key === "tester")).toBe(true));
+    await waitFor(() => expect(db.factory.roles.some((r) => r.key === "release-notes")).toBe(true));
     expect(db.factory.roles.find((r) => r.key === "reviewer")?.instructions).toBe(reviewer?.instructions);
   });
   it("makes a draft to test a sub-agent", async () => {
@@ -169,6 +189,7 @@ describe("projects and knowledge", () => {
     expect(within(shop).getByText("Also uses the knowledge of Catalogue")).toBeInTheDocument();
     const data = screen.getByRole("region", { name: "Data platform" });
     expect(within(data).getByText("Ingest")).toBeInTheDocument();
+    expect(await within(shop).findByText("1 waiting for you")).toBeInTheDocument();
     expect(within(data).queryByText(/Checkout|Catalogue/)).not.toBeInTheDocument();
   });
   it("says what is shared, with whom, and that contents are not sent", async () => {

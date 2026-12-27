@@ -1,8 +1,8 @@
-import { CloudOff, FolderKanban, Languages, LogOut, Monitor, Moon, Plus, RefreshCw, Rows2, Rows3, Search, SlidersHorizontal, Sun, TriangleAlert, X } from "lucide-react";
+import { CloudOff, FolderKanban, Languages, LogOut, Monitor, Moon, RefreshCw, Rows2, Rows3, Search, SlidersHorizontal, Sun, TriangleAlert, X } from "lucide-react";
 import { useLocation, useNavigate } from "react-router";
 import { useQueryClient } from "@tanstack/react-query";
 import { api } from "@/api/client";
-import { useIsAdmin, useMe, useProjects } from "@/api/queries";
+import { useMe, useProjects } from "@/api/queries";
 import { Banner } from "@/components/layout";
 import { Button } from "@/components/ui/button";
 import { Menu, MenuCheck, MenuContent, MenuItem, MenuLabel, MenuSeparator, MenuTrigger } from "@/components/ui/menu";
@@ -17,19 +17,18 @@ import { WorkspaceSwitcher } from "./switcher";
 import { useSwitchWorkspace } from "./tenant";
 import { reconnectNow } from "./stream-provider";
 
+/** Where one is, search and the person. "New task" stands in the sidebar, on a phone in the bar at the bottom. */
 export function TopBar() {
-  const { setPaletteOpen, openCreateTask } = useUi();
-  const admin = useIsAdmin();
+  const setPaletteOpen = useUi((s) => s.setPaletteOpen);
   return (
-    <div className="flex h-12 shrink-0 items-center gap-2 border-b bg-surface px-3">
+    <div className="flex h-14 shrink-0 items-center gap-2 border-b bg-surface px-3">
       <WorkspaceSwitcher /><ProjectChip />
-      <button type="button" onClick={() => setPaletteOpen(true)} className="flex h-8 w-80 min-w-24 shrink items-center gap-2 rounded-md border bg-bg px-2.5 text-sm text-ink-3 hover:border-line-strong hover:text-ink-2">
-        <Search className="size-3.5 shrink-0" aria-hidden /><span className="truncate">{tx("Search or run a command")}</span>
-        <kbd className="ml-auto shrink-0 rounded-sm border px-1 font-mono text-2xs">⌘K</kbd>
+      <button type="button" onClick={() => setPaletteOpen(true)} className="flex h-9 w-96 min-w-24 shrink items-center gap-2 rounded-lg border bg-bg px-3 text-sm text-ink-3 hover:border-line-strong hover:text-ink-2 max-md:ml-auto max-md:w-9 max-md:min-w-9 max-md:justify-center max-md:px-0">
+        <Search className="size-4 shrink-0" aria-hidden /><span className="truncate max-md:sr-only">{tx("Search or run a command")}</span>
+        <kbd className="ml-auto shrink-0 rounded-sm border bg-surface px-1.5 font-mono text-2xs max-md:hidden">⌘K</kbd>
       </button>
-      <div className="ml-auto flex shrink-0 items-center gap-1">
+      <div className="flex shrink-0 items-center gap-1 md:ml-auto">
         <ConnectionIndicator />
-        {admin && <Tip side="bottom" content={<span>{tx("New task")}<kbd className="ml-2 font-mono text-2xs text-ink-3">n</kbd></span>}><Button size="lg" className="mx-1" onClick={() => openCreateTask()}><Plus /><span className="max-md:sr-only">{tx("New task")}</span></Button></Tip>}
         <AssistantButton />
         <UserMenu />
       </div>

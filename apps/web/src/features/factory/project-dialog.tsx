@@ -110,7 +110,7 @@ export function ProjectDialog({ id, from, old, factory, workspaces, targets, all
           <div className="grid gap-3 sm:grid-cols-3">
             <Field label={tx("Way of working")}>{(p) => <Select {...p} clearable placeholder={tx("Automatic (recommended)")} value={x.workflow_id ?? undefined} onChange={(v) => set({ workflow_id: v ?? null })} options={factory.workflows.map((w) => ({ value: w.id, label: tr(w.name) }))} />}</Field>
             <Field label={tx("Model")}>{(p) => <ModelSelect {...p} tiers models={models} value={x.model} onChange={(model) => set({ model })} />}</Field>
-            <Field label={tx("Model of sub-agents")}>{(p) => <ModelSelect {...p} tiers empty={tx("As their roles say")} models={models} value={x.subagent_model} onChange={(subagent_model) => set({ subagent_model })} />}</Field>
+            <Field label={tx("One model for all workers")}>{(p) => <ModelSelect {...p} tiers empty={tx("As their roles say")} models={models} value={x.subagent_model} onChange={(subagent_model) => set({ subagent_model })} />}</Field>
           </div>
         </section>
 

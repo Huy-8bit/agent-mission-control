@@ -10,6 +10,9 @@
 - There is no pause, because the provider has none.
 - Cloud sessions of Claude Code are not visible.
 - Knowledge and rules are instructions to the agent, not a guarantee that it reads or follows them. They are fixed when a conversation begins.
+- That a main agent splits the work, has it checked and picks a fitting role is an instruction too. The recorded agents show what really happened.
+- The model of an agent that a project defines itself is not known to Mission Control. The planned crew shows none for it, unless one model is set for all sub-agents. A model that a task chooses for its role does not reach it as a sub-agent, only in a workflow stage that it runs.
+- A task that chooses models for single roles sends no model for all sub-agents. The project's sub-agent model then reaches only the roles of Mission Control, not the project's own agents or a worker without a role.
 - *Does not edit files* takes the editing tools away. A shell command can still change files if the permission mode or the person allows it.
 - A message reaches a working agent at its next step, not at once, and only in runs that Mission Control started. A sub-agent gets it only if the main agent passes it on.
 - Mission Control cannot write to a session that is open in a terminal or in the desktop app.

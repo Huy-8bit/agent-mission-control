@@ -31,7 +31,7 @@ export function PopoverContent({ className, ...p }: ComponentProps<typeof P.Cont
   );
 }
 
-const Overlay = () => <D.Overlay className="fixed inset-0 z-40 animate-fade bg-black/45" />;
+const Overlay = () => <D.Overlay className="fixed inset-0 z-40 animate-fade bg-black/50" />;
 
 export function Dialog({
   open, onOpenChange, title, description, children, footer, className,
@@ -42,17 +42,17 @@ export function Dialog({
         <Overlay />
         <D.Content
           {...(description ? {} : { "aria-describedby": undefined })}
-          className={cn("fixed top-1/2 left-1/2 z-50 flex max-h-[min(88vh,860px)] w-[min(94vw,520px)] -translate-x-1/2 -translate-y-1/2 animate-fade flex-col rounded-lg bg-surface shadow-pop outline-none", className)}
+          className={cn("fixed top-1/2 left-1/2 z-50 flex max-h-[min(88vh,860px)] w-[min(94vw,520px)] -translate-x-1/2 -translate-y-1/2 animate-fade flex-col rounded-xl bg-surface shadow-pop outline-none", className)}
         >
-          <header className="flex items-start gap-3 border-b px-4 py-3">
+          <header className="flex items-start gap-3 border-b px-5 py-3.5">
             <div className="min-w-0 flex-1">
-              <D.Title className="text-md font-semibold">{title}</D.Title>
+              <D.Title className="text-lg font-semibold">{title}</D.Title>
               {description && <D.Description className="mt-0.5 text-sm text-ink-2">{description}</D.Description>}
             </div>
             <D.Close asChild><Button variant="ghost" size="iconSm" aria-label={tx("Close")}><X /></Button></D.Close>
           </header>
-          <div className="min-h-0 flex-1 overflow-y-auto px-4 py-3">{children}</div>
-          {footer && <footer className="flex flex-wrap items-center justify-end gap-2 border-t px-4 py-2.5">{footer}</footer>}
+          <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4">{children}</div>
+          {footer && <footer className="flex flex-wrap items-center justify-end gap-2 border-t px-5 py-3">{footer}</footer>}
         </D.Content>
       </D.Portal>
     </D.Root>
@@ -71,9 +71,9 @@ export function Drawer({
           data-drawer
           onInteractOutside={(e) => e.preventDefault()}
           style={{ width: `min(${width}px, 100vw)` }}
-          className="fixed top-11 right-0 bottom-0 z-30 flex animate-sheet flex-col border-l border-line-strong bg-surface shadow-pop outline-none"
+          className="fixed top-14 right-0 bottom-0 z-30 flex animate-sheet flex-col border-l border-line-strong bg-surface shadow-pop outline-none"
         >
-          <header className="flex h-11 shrink-0 items-center gap-2 border-b px-3">
+          <header className="flex h-12 shrink-0 items-center gap-2 border-b px-4">
             <D.Title className="flex min-w-0 flex-1 items-center gap-2 font-semibold">{title}</D.Title>
             {actions}
             <D.Close asChild><Button variant="ghost" size="iconSm" aria-label={tx("Close")}><X /></Button></D.Close>
@@ -92,8 +92,8 @@ export function ConfirmDialog({
     <A.Root open={open} onOpenChange={onOpenChange}>
       <A.Portal>
         <A.Overlay className="fixed inset-0 z-50 animate-fade bg-black/45" />
-        <A.Content className="fixed top-1/2 left-1/2 z-50 w-[min(92vw,420px)] -translate-x-1/2 -translate-y-1/2 animate-fade rounded-lg bg-surface p-4 shadow-pop outline-none">
-          <A.Title className="text-md font-semibold">{title}</A.Title>
+        <A.Content className="fixed top-1/2 left-1/2 z-50 w-[min(92vw,420px)] -translate-x-1/2 -translate-y-1/2 animate-fade rounded-xl bg-surface p-5 shadow-pop outline-none">
+          <A.Title className="text-lg font-semibold">{title}</A.Title>
           <A.Description asChild><div className="mt-1.5 text-base text-ink-2">{children}</div></A.Description>
           <div className="mt-4 flex justify-end gap-2">
             <A.Cancel asChild><Button>{tx("Cancel")}</Button></A.Cancel>

@@ -17,7 +17,7 @@ const TOOLS: Record<string, string> = {
 };
 const FIELDS: Record<string, string> = {
   title: tx("Title"), description: tx("Request"), text: tx("Message"), folder: tx("Folder"), root: tx("Folder"), workflow: tx("Workflow"), model: tx("Model"), effort: tx("Effort"),
-  permission_mode: tx("Permission mode"), status: tx("Status"), reason: tx("Reason"), rules: tx("Rules"), name: tx("Name"), subagent_model: tx("Model of sub-agents"),
+  permission_mode: tx("Permission mode"), status: tx("Status"), reason: tx("Reason"), rules: tx("Rules"), name: tx("Name"), subagent_model: tx("One model for all workers"),
   acceptance_criteria: tx("Acceptance criteria"), tags: tx("Tags"), page: tx("Page"), caption: tx("Caption"),
 };
 const label = (tool: string) => TOOLS[tool.split("__").at(-1) ?? ""] ?? tool;
