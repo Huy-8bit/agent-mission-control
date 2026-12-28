@@ -171,7 +171,7 @@ describe("overview and shell", () => {
     const nav = await screen.findByRole("navigation", { name: "Main" });
     const group = (name: string) => within(within(nav).getByRole("group", { name })).getAllByRole("link").map((l) => l.getAttribute("href")?.split("?")[0]);
     expect(group("Work")).toEqual(["/overview", "/tasks", "/projects"]);
-    expect(group("AI team")).toEqual(["/library", "/workflows"]);
+    expect(group("AI team")).toEqual(["/library", "/workflows", "/plugins"]);
     await waitFor(() => expect(within(nav).getByRole("link", { name: /Tasks/ })).toHaveTextContent(/\d+ running/));
     await user.click(within(nav).getByRole("link", { name: "Monitoring" }));
     expect(router.state.location.pathname).toBe("/agents");

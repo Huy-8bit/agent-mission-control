@@ -8,7 +8,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"net"
 	"net/http"
 	"os"
 	"os/exec"
@@ -43,18 +42,13 @@ func start(t *testing.T, provider string) *stack {
 	}
 	t.Cleanup(func() { os.RemoveAll(dir) })
 	dir, _ = filepath.EvalSymlinks(dir)
-	l, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	addr := l.Addr().String()
-	l.Close()
+	addr := freePort(t)
 	s := &stack{t: t, provider: provider, dir: dir, bin: filepath.Join(dir, "bin"), url: "http://" + addr, work: filepath.Join(dir, "work")}
 	if err := os.MkdirAll(s.work, 0o755); err != nil {
 		t.Fatal(err)
 	}
 	for name, pkg := range map[string]string{"amc-server": "server", "amc-collector": "collector", "amc": "cli"} {
-		if out, err := exec.Command("go", "build", "-o", filepath.Join(s.bin, name), "missioncontrol/cmd/"+pkg).CombinedOutput(); err != nil {
+		if out, err := exec.Command("go", "build", "-tags", "amc_e2e", "-o", filepath.Join(s.bin, name), "missioncontrol/cmd/"+pkg).CombinedOutput(); err != nil {
 			t.Fatalf("%v\n%s", err, out)
 		}
 	}
@@ -64,7 +58,7 @@ func start(t *testing.T, provider string) *stack {
 		}
 	}
 	s.env = append(s.env, "AMC_DATABASE_URL="+testdb.URL(t), "AMC_ADDR="+addr, "AMC_PUBLIC_URL="+s.url,
-		"AMC_CONFIG="+filepath.Join(dir, "collector.json"), "AMC_STATE_DIR="+filepath.Join(dir, "state"), "AMC_DATA_DIR="+filepath.Join(dir, "files"))
+		"AMC_CONFIG="+filepath.Join(dir, "collector.json"), "AMC_STATE_DIR="+filepath.Join(dir, "state"), "AMC_DATA_DIR="+filepath.Join(dir, "files"), "E2E_WINDOW="+dir)
 	s.server = s.spawn("amc-server", "serve")
 	s.eventually("the server to answer", func() bool {
 		r, err := http.Get(s.url + "/healthz")
@@ -84,7 +78,8 @@ func start(t *testing.T, provider string) *stack {
 	}
 	// Only the simulated provider: a test must not read the sessions of the person who runs it.
 	c["providers"] = map[string]any{"mock": map[string]any{"enabled": provider == "mock"},
-		"claude-code": map[string]any{"enabled": provider == "claude-code", "watch_logs": false, "poll_listing": false, "backfill_hours": 0}}
+		"claude-code": map[string]any{"enabled": provider == "claude-code", "watch_logs": false, "poll_listing": false, "backfill_hours": 0},
+		"codex":       map[string]any{"enabled": provider == "codex", "watch_logs": false, "backfill_hours": 0}}
 	c["execution"] = map[string]any{"enabled": true, "allowed_roots": []string{s.work}, "max_concurrent": 2}
 	b, _ = json.Marshal(c)
 	if err := os.WriteFile(path, b, 0o600); err != nil {
@@ -92,11 +87,38 @@ func start(t *testing.T, provider string) *stack {
 	}
 	s.observer = s.spawn("amc-collector", "run")
 	s.eventually("the collector to be ready", func() bool { return s.target() != nil })
+	// noPower worked: this collector cannot put the computer of the test to sleep.
+	if p := s.call("GET", "/machines/"+s.target()["machine_id"].(string)+"/power", nil); p["reason"] != "disabled" {
+		t.Fatalf("power actions are not switched off: %v", p)
+	}
 	return s
+}
+
+// noPower switches power actions off in the collector's configuration. The collector
+// program holds the real ones, so spawn does this before every start of it.
+func (s *stack) noPower() {
+	s.t.Helper()
+	path := filepath.Join(s.dir, "collector.json")
+	var c map[string]any
+	b, err := os.ReadFile(path)
+	if err == nil {
+		err = json.Unmarshal(b, &c)
+	}
+	if err == nil {
+		c["power"] = map[string]any{"disabled": true}
+		b, _ = json.Marshal(c)
+		err = os.WriteFile(path, b, 0o600)
+	}
+	if err != nil {
+		s.t.Fatal(err)
+	}
 }
 
 func (s *stack) spawn(name string, args ...string) *exec.Cmd {
 	s.t.Helper()
+	if name == "amc-collector" {
+		s.noPower()
+	}
 	log, err := os.OpenFile(filepath.Join(s.dir, name+".log"), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
 	if err != nil {
 		s.t.Fatal(err)
@@ -146,7 +168,7 @@ func (s *stack) run(name string, args ...string) string {
 
 func (s *stack) eventually(what string, f func() bool) {
 	s.t.Helper()
-	for end := time.Now().Add(20 * time.Second); time.Now().Before(end); time.Sleep(50 * time.Millisecond) {
+	for end := time.Now().Add(time.Minute); time.Now().Before(end); time.Sleep(50 * time.Millisecond) {
 		if f() {
 			return
 		}

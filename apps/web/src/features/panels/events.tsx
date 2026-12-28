@@ -1,6 +1,6 @@
 import { BASIS, eventLabel } from "@/lib/status";
 import { useVirtualizer } from "@tanstack/react-virtual";
-import { ChevronRight, Info, Link2, OctagonAlert, TriangleAlert } from "lucide-react";
+import { ChevronRight, Info, Link2, OctagonAlert, ShieldCheck, TriangleAlert } from "lucide-react";
 import { memo, useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { Link } from "react-router";
 import type { AmcEvent } from "@/api/types";
@@ -41,7 +41,7 @@ export function EventList({
   useEffect(() => { if (events.length && last >= events.length - 10) onEndReached?.(); }, [last, events.length, onEndReached]);
   useEffect(() => { scroll.current?.scrollTo({ top: 0 }); }, [scrollKey]);
   return (
-    <div ref={scroll} className="min-h-0 flex-1 overflow-auto" onScroll={(e) => onScrolledFromTop?.(e.currentTarget.scrollTop > 40)}>
+    <div ref={scroll} className="@container min-h-0 flex-1 overflow-auto" onScroll={(e) => onScrolledFromTop?.(e.currentTarget.scrollTop > 40)}>
       <div role="list" aria-label={tx("Events")} className="relative" style={{ height: v.getTotalSize() }}>
         {items.map((it) => {
           const e = events[it.index];
@@ -66,8 +66,8 @@ const EventRow = memo(function EventRow({ e, open, active, onToggle, onFocusRow 
         <ChevronRight className={cn("size-3 shrink-0 text-ink-3 transition-transform", open && "rotate-90")} aria-hidden />
         <span className="mono tnum w-21 shrink-0 text-ink-3" title={formatDateTime(e.timestamp) ?? ""}>{formatClock(e.timestamp, true)}</span>
         <s.icon className={cn("size-3.5 shrink-0", s.cls)} aria-label={s.label} />
-        <span className="w-38 shrink-0 truncate" title={e.event_type}>{eventLabel(e.event_type)}</span>
-        <span className="w-44 shrink-0 truncate text-ink-2 max-lg:hidden" title={e.session_title ?? ""}>{e.agent_name ?? e.session_title ?? (e.session_id ? shortId(e.session_id) : "")}</span>
+        <span className="flex w-38 shrink-0 items-center gap-1 @max-md:w-24 @6xl:w-56" title={e.event_type}>{e.event_type === "permission.changed" && <ShieldCheck className="size-3.5 shrink-0 text-ink-2" aria-hidden />}<span className="truncate">{eventLabel(e.event_type)}</span></span>
+        <span className="w-44 shrink-0 truncate text-ink-2 @max-2xl:hidden @6xl:w-72" title={e.session_title ?? ""}>{e.agent_name ?? e.session_title ?? (e.session_id ? shortId(e.session_id) : "")}</span>
         <span className="min-w-0 flex-1 truncate">{e.summary}</span>
         {e.simulated && <SimulatedBadge />}
       </button>
@@ -81,7 +81,10 @@ function EventDetail({ e }: { e: AmcEvent }) {
   const to = useTo();
   const link = "inline-flex items-center gap-1 text-accent hover:underline";
   return (
-    <div className="space-y-2 border-t bg-bg px-8 py-2.5">
+    <div className="space-y-2 border-t bg-bg px-8 py-2.5 @max-md:px-3">
+      {/* The row shows one line of this; here it is whole. */}
+      {e.summary && <p className="[overflow-wrap:anywhere] whitespace-pre-wrap">{e.summary}</p>}
+      {(e.agent_name ?? e.session_title) && <p className="text-sm [overflow-wrap:anywhere] text-ink-2">{[e.agent_name, e.session_title].filter(Boolean).join(" · ")}</p>}
       <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm">
         <span className="text-ink-3">seq <span className="mono tnum text-ink-2">{e.seq}</span></span>
         <span className="text-ink-3">{tx("source")} <span className="mono text-ink-2">{e.source}</span></span>

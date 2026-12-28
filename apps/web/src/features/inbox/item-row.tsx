@@ -18,11 +18,11 @@ export function InboxLine({ i, compact }: { i: InboxItem; compact?: boolean }) {
         : <span className={cn("flex size-9 shrink-0 items-center justify-center rounded-lg", TONE_SOFT[m.tone])}><k.icon className="size-4.5" strokeWidth={1.75} aria-hidden /></span>}
       <span className="min-w-0 flex-1">
         <span className="flex items-baseline gap-2">
-          <span className="min-w-0 flex-1 truncate font-medium text-ink" title={headline(i)}>{headline(i)}</span>
+          <span className="line-clamp-2 min-w-0 flex-1 font-medium text-ink [overflow-wrap:anywhere]" title={headline(i)}>{headline(i)}</span>
           <RelTime at={i.at} className="tnum shrink-0 text-xs font-normal text-ink-3" />
         </span>
-        <span className="flex min-w-0 gap-1.5 text-sm text-ink-2">{m.label && (compact || m.label !== statusMeta("NEEDS_ANSWER").label) && <span className={cn("shrink-0", TONE_TEXT[m.tone])}>{m.label}</span>}<span className="truncate" title={gist(i)}>{gist(i)}</span></span>
-        {!compact && <span className="flex items-baseline gap-2 text-xs"><span className="min-w-0 flex-1 truncate text-ink-3">{where}</span><span className="shrink-0 font-medium text-accent">{nextStep(i)} →</span></span>}
+        <span className="flex min-w-0 gap-1.5 text-sm text-ink-2">{m.label && (compact || m.label !== statusMeta("NEEDS_ANSWER").label) && <span className={cn("shrink-0", TONE_TEXT[m.tone])}>{m.label}</span>}<span className="line-clamp-2 min-w-0 [overflow-wrap:anywhere]" title={gist(i)}>{gist(i)}</span></span>
+        {!compact && <span className="flex items-baseline gap-2 text-xs"><span className="min-w-0 flex-1 text-ink-3 [overflow-wrap:anywhere]">{where}</span><span className="shrink-0 font-medium text-accent">{nextStep(i)} →</span></span>}
       </span>
     </>
   );

@@ -56,7 +56,7 @@ export function TaskFiles({ t }: { t: TaskDetail }) {
   const toggle = (a: Attachment) => (t.attachments.some((x) => x.id === a.id) ? unlink : link).mutate({ id: a.id, task_id: t.id });
   return (
     <DropZone className="h-full overflow-y-auto px-5 py-4" disabled={!admin} onFiles={uploads.add}>
-      <Section className="max-w-240" title={tx("Files of this task")} count={t.attachments.length} flush actions={admin && <><FilePicker workspaceId={t.workspace_id} chosen={t.attachments.map((a) => a.id)} onToggle={toggle} label={tx("Link a file")} /><UploadButton uploads={uploads} size="sm" /></>}>
+      <Section className="max-w-400" title={tx("Files of this task")} count={t.attachments.length} flush actions={admin && <><FilePicker workspaceId={t.workspace_id} chosen={t.attachments.map((a) => a.id)} onToggle={toggle} label={tx("Link a file")} /><UploadButton uploads={uploads} size="sm" /></>}>
         <UploadList uploads={uploads} className="border-b p-3" />
         {t.attachments.length ? (
           <ul className="divide-y">
@@ -76,7 +76,7 @@ export function TaskFiles({ t }: { t: TaskDetail }) {
           </ul>
         ) : !list.length && <Empty icon={Paperclip} title={tx("No files")}>{admin ? tx("Drop files here, or upload them. The next run gets them with the request.") : tx("This task has no files.")}</Empty>}
       </Section>
-      <p className="mt-2 max-w-240 text-xs text-ink-3">{tx("“Given” means that the file was handed to the agent, not that the agent has read it.")} {t.attachments.length > 0 && tx("Together {0}.", formatBytes(t.attachments.reduce((n, a) => n + a.size, 0)))}</p>
+      <p className="mt-2 max-w-200 text-xs text-ink-3">{tx("“Given” means that the file was handed to the agent, not that the agent has read it.")} {t.attachments.length > 0 && tx("Together {0}.", formatBytes(t.attachments.reduce((n, a) => n + a.size, 0)))}</p>
     </DropZone>
   );
 }

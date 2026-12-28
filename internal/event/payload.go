@@ -75,7 +75,7 @@ type Agent struct {
 	AgentType   string `json:"agent_type,omitempty"`
 	Role        string `json:"role,omitempty"`
 	Description string `json:"description,omitempty"` // the assignment
-	Model       string `json:"model,omitempty"`
+	Model       string `json:"model,omitempty"`       // the one that runs, never the one that was asked for
 	Status      string `json:"status,omitempty"`
 	Activity    string `json:"activity,omitempty"`
 	Result      string `json:"result,omitempty"`
@@ -139,6 +139,9 @@ const (
 	ApprovalRejected = "REJECTED"
 	ApprovalExpired  = "EXPIRED"
 	ApprovalExternal = "RESOLVED_EXTERNALLY"
+	// ApprovalWithdrawn: the permission mode changed while the request waited. Nobody
+	// decided it; the agent asks again if the new mode wants that.
+	ApprovalWithdrawn = "WITHDRAWN"
 )
 
 type ApprovalResolution struct {
@@ -146,6 +149,26 @@ type ApprovalResolution struct {
 	Status     string    `json:"status"`
 	By         string    `json:"by,omitempty"`
 	Reason     string    `json:"reason,omitempty"`
+}
+
+// States of a change of the permission mode.
+const (
+	PermissionPending = "PENDING"
+	PermissionApplied = "APPLIED"  // the provider confirmed it
+	PermissionNextRun = "NEXT_RUN" // it counts from the next run
+	PermissionFailed  = "FAILED"
+)
+
+// Permission is the payload of permission.changed.
+type Permission struct {
+	ChangeID  uuid.UUID `json:"change_id"`
+	From      string    `json:"from,omitempty"`
+	To        string    `json:"to"`
+	By        string    `json:"by,omitempty"`
+	Via       string    `json:"via,omitempty"`
+	Status    string    `json:"status"` // APPLIED, NEXT_RUN or FAILED
+	Error     string    `json:"error,omitempty"`
+	Withdrawn int       `json:"withdrawn,omitempty"` // requests that were taken back
 }
 
 type Artifact struct {

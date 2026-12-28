@@ -1,7 +1,7 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import type { ActivityItem, Agent, Graph } from "@/api/types";
 import { matchAgents } from "@/features/monitor/model";
 import { resumeCommand } from "@/features/monitor/open-original";
@@ -109,16 +109,27 @@ describe("agent monitor", () => {
     await userEvent.keyboard("{Escape}");
   });
   it("offers the original session only where its command is known", () => {
-    const s = { provider: "claude-code", simulated: false, external_id: "abc-1", cwd: "/work/it's here" };
+    const s = { provider: "claude-code", simulated: false, managed: true, external_id: "abc-1", cwd: "/work/it's here" };
     expect(resumeCommand(s)).toBe("cd '/work/it'\\''s here' && claude --resume abc-1");
     expect(resumeCommand({ ...s, provider: "other" })).toBeNull();
     expect(resumeCommand({ ...s, external_id: "x; rm -rf /" })).toBeNull();
+    expect(resumeCommand({ ...s, provider: "codex", managed: false })).toBe("cd '/work/it'\\''s here' && codex resume abc-1");
+    // Codex gives a run of Mission Control another ID than the one the session carries.
+    expect(resumeCommand({ ...s, provider: "codex" })).toBeNull();
   });
 });
 
 describe("activity", () => {
   const item = (n: number, p: Partial<ActivityItem>): ActivityItem => ({ id: `i${n}`, kind: "ran", status: "COMPLETED", at: "2026-01-02T10:00:00Z", until: null, session_id: S1, agent_id: uid(6, 1), agent_name: "Main agent", agent_is_main: true, task_id: uid(5, 1), task_title: "Fix rounding", workspace_id: uid(1, 1), count: 1, failed: 0, names: [], text: null, error: null, tool_call_ids: [], ...p });
-  it("filters by kind and by problems, and opens the steps behind an entry", async () => {
+  it.each([["beside the feed", 1200], ["in a drawer", 600]])("filters by kind and by problems, and opens the steps behind an entry %s", async (_, width) => {
+    // jsdom lays nothing out, so the page is told how much room it has.
+    vi.stubGlobal("ResizeObserver", class {
+      constructor(private report: ResizeObserverCallback) {}
+      observe(target: Element) { this.report([{ target, contentRect: { width, height: 800 }, borderBoxSize: [{ inlineSize: width, blockSize: 800 }] } as unknown as ResizeObserverEntry], this as unknown as ResizeObserver); }
+      unobserve() {}
+      disconnect() {}
+    });
+    onTestFinished(() => void vi.unstubAllGlobals());
     const user = userEvent.setup();
     const call = db.toolCalls.find((c) => c.agent_id === uid(6, 1) && c.command);
     if (!call) throw new Error("no command in the fixtures");
@@ -132,9 +143,11 @@ describe("activity", () => {
     expect(screen.queryByRole("button", { name: "Read 3 files" })).not.toBeInTheDocument();
     expect(screen.getByText(/1 of the 2 newest entries match/)).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Ran a command" }));
-    const drawer = await screen.findByRole("dialog");
-    expect(await within(drawer).findByRole("region", { name: "Steps behind it" })).toHaveTextContent(call.command ?? "-");
-    expect(within(drawer).getByRole("link", { name: "Fix rounding" })).toHaveAttribute("href", expect.stringContaining(`/tasks/${uid(5, 1)}`));
+    const details = width >= 1100 ? await screen.findByRole("complementary", { name: "Details of the step" }) : await screen.findByRole("dialog");
+    expect(await within(details).findByRole("region", { name: "Steps behind it" })).toHaveTextContent(call.command ?? "-");
+    expect(within(details).getByRole("link", { name: "Fix rounding" })).toHaveAttribute("href", expect.stringContaining(`/tasks/${uid(5, 1)}`));
+    await user.click(screen.getByRole("button", { name: "Close" }));
+    await waitFor(() => expect(screen.queryByRole("region", { name: "Steps behind it" })).not.toBeInTheDocument());
   });
 });
 

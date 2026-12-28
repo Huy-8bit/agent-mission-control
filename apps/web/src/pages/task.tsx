@@ -1,15 +1,15 @@
 import { useEnterWorkspace } from "@/features/shell/tenant";
-import { ChevronDown, EllipsisVertical, Info, PanelLeft, PanelRight, Pencil, Settings2 } from "lucide-react";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { EllipsisVertical, Info, PanelLeft, PanelRight, Pencil, Settings2 } from "lucide-react";
+import { useState, type ReactNode } from "react";
 import { Link, useParams } from "react-router";
 import type { TaskDetail } from "@/api/types";
-import { useGraph, useIsAdmin, useProjects, useTask } from "@/api/queries";
-import { Banner, CopyText, KV, Page, PageHeader } from "@/components/layout";
+import { useApprovals, useGraph, useIsAdmin, useProjects, useTask } from "@/api/queries";
+import { Banner, CopyButton, KV, Page, PageHeader } from "@/components/layout";
 import { Gate, RowSkeleton } from "@/components/states";
 import { SimulatedBadge, StatusIcon, StatusPill, TaskProgress, Val } from "@/components/status";
 import { Duration, RelTime } from "@/components/time";
 import { Button } from "@/components/ui/button";
-import { Segmented, Tab, Tabs, TabsContent, TabsList } from "@/components/ui/controls";
+import { Segmented, Tabs, TabsContent } from "@/components/ui/controls";
 import { Menu, MenuContent, MenuItem, MenuTrigger } from "@/components/ui/menu";
 import { Drawer, Popover, PopoverContent, PopoverTrigger, Tip } from "@/components/ui/overlay";
 import { Panel, PanelGroup, ResizeHandle } from "@/components/ui/resizable";
@@ -30,16 +30,19 @@ import { conversationOf } from "@/features/tasks/composer";
 import { EditTaskDialog } from "@/features/tasks/edit-dialog";
 import { Dependencies, Merge, Overview, Sessions } from "@/features/tasks/overview";
 import { phaseOf } from "@/features/tasks/phase";
+import { PermissionControl } from "@/features/tasks/permission";
+import { permissionLog } from "@/features/tasks/permission-log";
 import { lastRun, placeOf, resumeCommand, type LogView, type TabId } from "@/features/tasks/place";
 import { UpdateBanner } from "@/features/app/update";
 import { RetryBanner, stoppedRun } from "@/features/tasks/retry";
 import { RunsPanel } from "@/features/tasks/runs";
 import { ApproveButton, StagesPanel } from "@/features/tasks/stages";
+import { TabStrip } from "@/features/tasks/tab-strip";
 import { TaskFiles } from "@/features/tasks/task-files";
 import { taskLine } from "@/features/tasks/words";
 import { shownStatus, useNeeds } from "@/features/inbox/needs";
 import { useMachineWords } from "@/features/shell/machines";
-import { useWide } from "@/features/tasks/use-wide";
+import { useWidth } from "@/features/tasks/use-wide";
 import { useFilters, useStored } from "@/lib/hooks";
 import { tr, tx } from "@/lib/i18n";
 import { useNames, useTo } from "@/lib/nav";
@@ -55,13 +58,22 @@ export default function TaskPage() {
 
 const TERMINAL = ["COMPLETED", "FAILED", "CANCELLED"];
 const SIDE_BY_SIDE = 960; // px of the page itself, without the navigation
+const BRIEF_BY_ITSELF = 1350; // from this width the brief stands open until somebody closes it
+/** Limits of a side column in px, as the percentages that the panels want. */
+const column = (width: number, min: number, start: number, max: number) => {
+  const pct = (px: number) => Math.round((px / Math.max(width, SIDE_BY_SIDE)) * 1000) / 10;
+  const low = pct(min), high = Math.max(low, Math.min(45, pct(max)));
+  return { minSize: low, maxSize: high, defaultSize: Math.max(low, Math.min(high, pct(start))) };
+};
 
 function Detail({ t }: { t: TaskDetail }) {
   const { get, set } = useFilters();
   const admin = useIsAdmin();
-  const [box, wide] = useWide<HTMLDivElement>(SIDE_BY_SIDE);
-  // The brief has its own tab, so its column is closed until somebody wants it beside the work.
-  const [left, setLeft] = useStored("amc.task.left", false);
+  const [box, width] = useWidth<HTMLDivElement>();
+  const wide = width === 0 || width >= SIDE_BY_SIDE;
+  // Beside the work where there is room for it, else in its own tab. What a person chooses stays.
+  const [chosenLeft, setLeft] = useStored<boolean | null>("amc.task.left", null);
+  const left = chosenLeft ?? width >= BRIEF_BY_ITSELF;
   const [right, setRight] = useStored("amc.task.right", true);
   const [stepsOf, setStepsOf] = useState<string>();
 
@@ -71,9 +83,6 @@ function Detail({ t }: { t: TaskDetail }) {
   const { tab, view } = placeOf(get("tab"), get("view"), offered);
   // Files and artifacts are shown with the changes.
   const shown: TabId = !staged && (tab === "files" || tab === "artifacts") ? "changes" : tab;
-  // With many tabs the chosen one may lie outside the strip.
-  const strip = useRef<HTMLDivElement>(null);
-  useEffect(() => { strip.current?.querySelector("[data-state=active]")?.scrollIntoView?.({ block: "nearest", inline: "nearest" }); }, [shown, wide, t.id]);
   const go = (next: TabId, v?: LogView) => set({ tab: next === offered[0] ? undefined : next, view: v && v !== "steps" ? v : undefined });
   const agent = get("agent");
   const pick = (id: string | undefined) => { set({ agent: id }); if (id && wide) setRight(true); };
@@ -90,22 +99,23 @@ function Detail({ t }: { t: TaskDetail }) {
   const names: Record<TabId, ReactNode> = {
     stages: tx("Stages"), overview: tx("Progress"), brief: tx("Brief"), conversation: tx("Conversation"), plan: tx("Plan and assignments"), agents: tx("Agents"), timeline: tx("Timeline"), changes: tx("Changes"), files: tx("Files"), artifacts: tx("Artifacts"), approvals: tx("Approvals"), logs: tx("Logs"), runs: tx("Runs"), dependencies: tx("Dependencies"), sessions: tx("Sessions"), merge: tx("Merge into another task"),
   };
-  const counts: Partial<Record<TabId, number>> = { agents: t.agent_count, files: t.attachments.length, runs: t.executions.length, dependencies: t.depends_on.length, sessions: t.sessions.length };
-  // The few tabs that stay in view; the rest is in the menu, and joins the strip while it is open.
+  const waiting = useApprovals({ task_id: t.id, status: "PENDING" }).rows.length;
+  const counts: Partial<Record<TabId, number>> = { agents: t.agent_count, files: t.attachments.length, approvals: waiting, runs: t.executions.length, dependencies: t.depends_on.length, sessions: t.sessions.length };
+  // The tabs that stay in view however narrow the page is; the others join them where there is room.
   const main: TabId[] = ["stages", "overview", ...(beside ? [] : ["conversation" as const]), "brief", ...(staged ? [] : ["changes" as const])];
-  const visible = offered.filter((x) => main.includes(x) || x === shown);
-  const rest = offered.filter((x) => !["stages", "overview", "conversation", "brief", "changes"].includes(x));
+  // Files and artifacts of a task without stages are parts of "Changes" too, and keep a way of their own.
+  const items = offered.filter((x) => !(beside && x === "conversation")).map((x) => ({ value: x, label: names[x], count: counts[x], keep: main.includes(x) }));
   const changes = () => (
     <div className="flex h-full min-h-0 flex-col">
       <div className="shrink-0 px-4 py-2"><Segmented<"changes" | "files" | "artifacts"> label={tx("Show")} value={tab === "files" || tab === "artifacts" ? tab : "changes"} onChange={(v) => go(v)} options={[{ value: "changes", label: tx("Code changes") }, { value: "files", label: tx("Files") }, { value: "artifacts", label: tx("Artifacts") }]} /></div>
       <div className="min-h-0 flex-1 border-t">{tab === "files" ? <TaskFiles t={t} /> : tab === "artifacts" ? <ArtifactsPanel scope={scope} /> : <ChangesPanel scope={scope} stacked={!wide} />}</div>
     </div>
   );
-  const padded = (children: ReactNode) => <div className="h-full overflow-y-auto px-4 py-4 sm:px-5"><div className="max-w-240">{children}</div></div>;
+  const padded = (children: ReactNode) => <div className="h-full overflow-y-auto px-4 py-4 sm:px-5"><div className="max-w-400">{children}</div></div>;
   const views: Record<TabId, () => ReactNode> = {
     stages: () => <StagesPanel t={t} chosen={stage} asks={!beside} onChoose={choose} onAgent={pick} />,
     overview: () => <Overview t={t} agent={agent} onAgent={pick} onTab={go} onAnswer={beside && !agent ? undefined : () => (wide ? (set({ agent: undefined }), setRight(true)) : go("conversation"))} />,
-    brief: () => <div className="h-full bg-surface"><div className="h-full max-w-240"><Brief t={t} onTab={go} onStage={choose} /></div></div>,
+    brief: () => <Brief t={t} onTab={go} onStage={choose} />,
     conversation: () => <Conversation taskId={staged ? talkTo : t.id} />,
     plan: () => <AssignmentsPanel scope={scope} plan={t.plan} request={t.description || undefined} steps={t.children.filter((c) => c.origin === "discovered")} onSteps={steps} />,
     agents: () => <AgentsTab taskId={t.id} agent={agent} onAgent={pick} />,
@@ -117,7 +127,7 @@ function Detail({ t }: { t: TaskDetail }) {
     logs: () => (
       <div className="flex h-full min-h-0 flex-col">
         <div className="shrink-0 px-4 py-2"><Segmented<LogView> label={tx("Show")} value={view} onChange={(v) => go("logs", v)} options={[{ value: "steps", label: tx("Steps") }, { value: "tools", label: tx("Tool calls") }, { value: "events", label: tx("Raw events") }]} /></div>
-        <div className="min-h-0 flex-1 border-t">{view === "tools" ? <ToolCallsPanel scope={scope} /> : view === "events" ? <EventsPanel filters={scope} /> : <StepsPanel scope={scope} phase={phaseOf(t)} agent={stepsOf} onAgent={setStepsOf} asks={!beside} />}</div>
+        <div className="min-h-0 flex-1 border-t">{view === "tools" ? <ToolCallsPanel scope={scope} /> : view === "events" ? <EventsPanel filters={scope} /> : <StepsPanel scope={scope} phase={phaseOf(t)} agent={stepsOf} onAgent={setStepsOf} asks={!beside} permissions={permissionLog(t)} />}</div>
       </div>
     ),
     runs: () => <div className="h-full overflow-y-auto px-5 py-4"><RunsPanel t={t} /></div>,
@@ -130,17 +140,15 @@ function Detail({ t }: { t: TaskDetail }) {
     <Tabs value={shown} onValueChange={(v) => go(v as TabId)} className="flex h-full min-h-0 flex-col">
       <div className="flex shrink-0 items-stretch border-b bg-surface">
         {wide && <Toggle side="left" on={left} onClick={() => setLeft(!left)} />}
-        <TabsList ref={strip} className="min-w-0 flex-1 border-b-0 max-sm:gap-3 max-sm:px-3">{visible.map((x) => <Tab key={x} value={x}>{names[x]}</Tab>)}</TabsList>
-        <Menu>
-          <MenuTrigger asChild><Button variant="ghost" className="m-1 shrink-0"><span className="max-sm:sr-only">{tx("Details")}</span><ChevronDown /></Button></MenuTrigger>
-          <MenuContent align="end">{rest.map((x) => <MenuItem key={x} onSelect={() => go(x)}><span className={x === tab ? "flex-1 font-semibold" : "flex-1"}>{names[x]}</span>{counts[x] ? <span className="tnum text-xs text-ink-3">{counts[x]}</span> : null}</MenuItem>)}</MenuContent>
-        </Menu>
+        <TabStrip items={items} value={shown} onChange={go} />
         {wide && <Toggle side="right" on={right} onClick={() => setRight(!right)} />}
       </div>
-      {visible.map((x) => <TabsContent key={x} value={x} className="min-h-0 flex-1">{x === shown && views[x]()}</TabsContent>)}
+      <TabsContent value={shown} className="min-h-0 flex-1">{views[shown]()}</TabsContent>
     </Tabs>
   );
 
+  const briefSize = column(width, 240, 380, 640);
+  const talkSize = column(width, 300, 520, 860);
   return (
     <Page>
       <Header t={t} />
@@ -150,14 +158,14 @@ function Detail({ t }: { t: TaskDetail }) {
       <div ref={box} className="min-h-0 flex-1">
         {wide ? (
           <PanelGroup direction="horizontal" autoSaveId="amc.task">
-            {left && <><Panel id="brief" order={1} defaultSize={22} minSize={15} maxSize={35}><aside aria-label={tx("Brief")} className="h-full"><Brief t={t} onTab={go} onStage={choose} /></aside></Panel><ResizeHandle /></>}
-            <Panel id="centre" order={2} defaultSize={100 - (left ? 22 : 0) - (beside ? 32 : 0)} minSize={30}>{centre}</Panel>
+            {left && <><Panel id="brief" order={1} {...briefSize}><aside aria-label={tx("Brief")} className="h-full"><Brief t={t} onTab={go} onStage={choose} /></aside></Panel><ResizeHandle /></>}
+            <Panel id="centre" order={2} defaultSize={100 - (left ? briefSize.defaultSize : 0) - (beside ? talkSize.defaultSize : 0)} minSize={30}>{centre}</Panel>
             {beside && (
-              <><ResizeHandle /><Panel id="talk" order={3} defaultSize={32} minSize={22} maxSize={55}>
+              <><ResizeHandle /><Panel id="talk" order={3} {...talkSize}>
                 <aside aria-label={agent ? tx("Agent") : tx("Conversation")} className="h-full bg-surface">
                   {agent ? <AgentSide key={agent} id={agent} taskId={t.id} onClose={() => pick(undefined)} onSteps={steps} />
                     : <div className="flex h-full min-h-0 flex-col">
-                        <h2 className="flex min-h-10 shrink-0 items-center gap-2 border-b px-3 font-semibold">{tx("Conversation")}{stage && <span className="min-w-0 truncate text-sm font-normal text-ink-3">{stage.stage?.index}. {tr(stage.stage?.name)}</span>}</h2>
+                        <h2 className="flex min-h-10 shrink-0 flex-wrap items-center gap-x-2 border-b px-3 py-1 font-semibold">{tx("Conversation")}{stage && <span className="min-w-0 text-sm font-normal [overflow-wrap:anywhere] text-ink-3">{stage.stage?.index}. {tr(stage.stage?.name)}</span>}</h2>
                         <div className="min-h-0 flex-1"><Conversation key={talkTo} taskId={talkTo} compact asksElsewhere={!staged && tab === "overview"} /></div>
                       </div>}
                 </aside>
@@ -174,7 +182,7 @@ function Detail({ t }: { t: TaskDetail }) {
 function AgentSheet({ id, taskId, onClose, onSteps }: { id: string; taskId: string; onClose: () => void; onSteps: (id: string) => void }) {
   const a = useGraph({ task_id: taskId }).data?.agents.find((x) => x.id === id);
   const leads = useSupervisor(taskId);
-  return <Drawer open onClose={onClose} width={520} title={a ? <><StatusIcon status={a.status} /><span className="truncate">{nameOf(a, leads(a.session_id))}</span></> : tx("Agent")}><AgentSide key={id} id={id} taskId={taskId} onSteps={onSteps} /></Drawer>;
+  return <Drawer open onClose={onClose} width={520} title={a ? <><StatusIcon status={a.status} /><span className="min-w-0">{nameOf(a, leads(a.session_id))}</span></> : tx("Agent")}><AgentSide key={id} id={id} taskId={taskId} onSteps={onSteps} /></Drawer>;
 }
 
 function Toggle({ side, on, onClick }: { side: "left" | "right"; on: boolean; onClick: () => void }) {
@@ -196,7 +204,7 @@ function Header({ t }: { t: TaskDetail }) {
     <>
       <PageHeader
         docTitle={t.title}
-        title={<><span className="line-clamp-2 min-w-0 sm:line-clamp-1" title={t.title}>{t.title}</span>{t.simulated && <SimulatedBadge />}</>}
+        title={<><span className="min-w-0 [overflow-wrap:anywhere]">{t.title}</span>{t.simulated && <SimulatedBadge />}</>}
         actions={<>
           {active && <StopButton execution={active} />}
           <ApproveButton task={t} />
@@ -213,16 +221,18 @@ function Header({ t }: { t: TaskDetail }) {
           )}
         </>}
       >
-        <p className="flex w-full min-w-0 items-center gap-2">
+        {/* One row where the window is wide; each part takes a row of its own where it is not. */}
+        <p className="flex max-w-full min-w-0 items-center gap-2">
           <StatusPill status={shownStatus(t, needs)} className="shrink-0" />
-          <span className="line-clamp-2 min-w-0 font-medium [overflow-wrap:anywhere]">{taskLine(t, needs?.get(t.id))}</span>
+          <span className="min-w-0 font-medium [overflow-wrap:anywhere]">{taskLine(t, needs?.get(t.id))}</span>
         </p>
-        <div className="-mt-1 flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1 text-sm text-ink-3 [&>span]:flex [&>span]:items-center [&>span]:gap-1.5">
+        <div className="flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1 text-sm text-ink-3 [&>span]:flex [&>span]:items-center [&>span]:gap-1.5">
           <TaskProgress task={t} />
           {t.started_at && <span title={tx("Time since the start")}><Duration from={t.started_at} to={t.completed_at ?? (active ? null : run?.ended_at)} running={!t.completed_at && (!!active || working > 0)} /></span>}
           {t.stage && t.parent_task_id && <Link className="text-accent hover:underline" to={to(`/tasks/${t.parent_task_id}`)}>{tx("Stage {0} of {1}", t.stage.index, t.stage.total)}</Link>}
           <Place t={t} />
         </div>
+        <PermissionControl task={t} />
       </PageHeader>
       {dialog === "edit" && <EditTaskDialog task={t} onClose={() => setDialog(null)} />}
       {dialog === "exec" && <ExecConfigDialog task={t} onClose={() => setDialog(null)} />}
@@ -253,9 +263,9 @@ function Place({ t }: { t: TaskDetail }) {
         ]} />
         {s && (
           <div className="space-y-2 border-t pt-2">
-            <Link to={to(`/sessions/${s.id}`)} className={`flex items-center gap-2 font-medium ${link}`}><StatusIcon status={s.status} /><span className="shrink-0">{tx("Original session")}</span><span className="min-w-0 truncate font-normal">{sessionTitle(s)}</span></Link>
+            <Link to={to(`/sessions/${s.id}`)} className={`flex items-center gap-2 font-medium ${link}`}><StatusIcon status={s.status} /><span className="shrink-0">{tx("Original session")}</span><span className="min-w-0 font-normal [overflow-wrap:anywhere]">{sessionTitle(s)}</span></Link>
             <p className="text-ink-3">{on(names.provider(s.provider), s.machine.name)} · <RelTime at={s.last_activity_at} /></p>
-            {command && <div className="space-y-1"><p className="text-ink-2">{s.status === "ACTIVE" ? tx("The agent works in it now. When it has ended, this command opens it in a terminal on {0}:", place(s.machine.name)) : tx("This command opens it in a terminal on {0}:", place(s.machine.name))}</p><CopyText text={command} className="max-w-full rounded-md border bg-bg px-2 py-1" /></div>}
+            {command && <div className="space-y-1"><p className="text-ink-2">{s.status === "ACTIVE" ? tx("The agent works in it now. When it has ended, this command opens it in a terminal on {0}:", place(s.machine.name)) : tx("This command opens it in a terminal on {0}:", place(s.machine.name))}</p><div className="flex items-start gap-2 rounded-md border bg-bg px-2 py-1"><code className="mono min-w-0 flex-1 break-all">{command}</code><CopyButton text={command} className="shrink-0" /></div></div>}
           </div>
         )}
       </PopoverContent>

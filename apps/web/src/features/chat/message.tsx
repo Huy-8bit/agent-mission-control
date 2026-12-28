@@ -62,7 +62,7 @@ export function WayNote({ c, className }: { c: Channel; className?: string }) {
   const w = WAY[c.mechanism];
   return (
     <Tip content={[w.help, tr(c.reason)].filter(Boolean).join("\n")}>
-      <span role="note" className={cn("inline-flex min-w-0 items-center gap-1 text-xs", c.mechanism === "none" ? "text-warn" : "text-ink-2", className)}><StatusIcon status={c.mechanism === "none" ? "BLOCKED" : c.mechanism === "queued" ? "QUEUED" : c.mechanism === "resume" ? "READY" : "SENDING"} className="size-3" /><span className="truncate">{c.mechanism === "none" ? tr(c.reason) : c.agent_name && c.mechanism === "parent_agent" ? `${w.label} → ${c.agent_name}` : w.label}</span></span>
+      <span role="note" className={cn("inline-flex min-w-0 items-center gap-1 text-xs", c.mechanism === "none" ? "text-warn" : "text-ink-2", className)}><StatusIcon status={c.mechanism === "none" ? "BLOCKED" : c.mechanism === "queued" ? "QUEUED" : c.mechanism === "resume" ? "READY" : "SENDING"} className="size-3" /><span className="min-w-0 [overflow-wrap:anywhere]">{c.mechanism === "none" ? tr(c.reason) : c.agent_name && c.mechanism === "parent_agent" ? `${w.label} → ${c.agent_name}` : w.label}</span></span>
     </Tip>
   );
 }

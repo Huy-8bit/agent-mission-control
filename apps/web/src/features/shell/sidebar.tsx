@@ -104,7 +104,7 @@ export function BottomBar() {
   const nav = useNav();
   const [today, tasks] = NAV as [NavItem, NavItem, NavItem];
   const team = { ...(NAV_TEAM[0] as NavItem), label: tx("AI team") };
-  const rest = [[NAV[2] as NavItem, NAV_TEAM[1] as NavItem], NAV_MORE];
+  const rest = [[NAV[2] as NavItem, ...NAV_TEAM.slice(1)], NAV_MORE];
   const inMenu = rest.flat().some((i) => nav.state(i));
   const tab = (i: NavItem, content?: ReactNode) => {
     const state = nav.state(i);

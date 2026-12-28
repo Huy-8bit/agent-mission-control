@@ -40,6 +40,8 @@ The menu button of Telegram lists them. `/menu` shows the same as buttons.
 | `/giao [request]` | New task |
 | `/anh [page]` | Picture of a page. The button **Ảnh trang** lets you choose one. |
 | `/moi` | New conversation with the assistant |
+| `/may` (also `/computers`, `/machines`) | The computers: what runs on them, and sleep, restart or shut down, each after a confirmation. Who may do it: the people in `TELEGRAM_USER_IDS`; if that list is empty, the owner of the private chat, or in a group its creator |
+| `/plugins` (also `/plugin`) | The [plugins](plugins.md): see them, and switch approved ones on or off |
 | `/nangcap <request>`, `/capnhat` | Change Mission Control, install the new version |
 | `/help` | How it works |
 
@@ -53,15 +55,37 @@ Other text goes to the assistant.
 - **Results** and answers of the assistant that are long show their beginning. **Xem thêm** (Show more) opens all of it in pages.
 - **Nhắn agent** (Write to it) takes the next message of the person who pressed it, within ten minutes, or a reply at any time. A reply to a message about a task also goes to its agent. For a task in stages it goes to the stage that ran last.
 - **Permission**: the exact action is shown before the buttons for yes and no. If it is too long, the message says how much is missing.
+- **Đổi quyền** (Permissions) on a task shows the mode now, the modes of its provider, and whether a change counts now or from the next run. A running agent that can take the change is told at once. Any mode but the most careful one needs a second yes (**Đồng ý dùng**, Yes, use it). A change that is sent but not confirmed yet is shown as such, and **Xem kết quả đổi quyền** (Check the change) asks for the outcome. Requests for permission that wait are not answered by a change; the agent asks again if it needs to.
 
 ## New task
 
 1. Send `/giao` with the request, or press **Task mới** and write it.
 2. Choose the project. Only projects with a folder are offered. The last one is used again.
-3. Look at the draft, which says who does the work. **Đổi người làm** (Who works) goes from automatic (a main agent with workers, unless the request is one short question) to a main agent with workers to one agent. Then press **Tạo và chạy** (Create and run) or **Chỉ tạo** (Only create). Nothing exists before that.
+3. Choose the AI tool, if more than one can work in the folder of the project. A tool that cannot work now is named with its reason and has no button.
+4. Look at the draft, which says the tool, the model that the run will get and why (chosen by the project, or for the main agent), the permissions and who does the work. **Đổi công cụ AI** (AI tool) and **Đổi model** (Model) change them. **Đổi người làm** (Who works) goes from automatic (a main agent with workers, unless the request is one short question) to a main agent with workers to one agent. Then press **Tạo và chạy** (Create and run) or **Chỉ tạo** (Only create). Nothing exists before that.
 
 - The permission mode is always the most careful one of the provider, whatever the default of the workspace is. Each other mode, such as the automatic one, needs a second yes. It holds for this task only and is dropped when the project changes.
+- Models and permission modes are those of the chosen tool. **Tự động** (Automatic) as a model leaves it to the rules of every run: the model of the project, else a strong one for a main agent, else the default of the tool.
+- Another tool or project drops both choices, and the buttons shown before that, also a second yes, stop working. What is gone or cannot work at the time of **Tạo và chạy** is not replaced silently: nothing is created and the bot says why.
+- A tool without approvals never asks during a run, so nothing comes to Telegram to approve. The bot says so, and also when the tool has no automatic mode.
+- A request of the assistant to create a task shows the tool, model and permissions that it names.
 - There is one draft at a time. The buttons of an older one do nothing.
+
+## Plugins
+
+`/plugins` lists the plugins with their state, where they are on, and their machine. A plugin shows its description, tools, hosts and declared permissions, and the names of its secrets (never values). Switch it on or off everywhere, or under **Theo workspace** (By workspace) for one workspace; projects only in the web app. Every switch needs a second press. That yes works once, for 60 seconds, and only if the plugin and the setting are still as shown. Only an approved plugin can be switched on. Switching off everywhere leaves it on in a workspace or project with an *on* of its own: the question and the result name these places, and **Tắt ở tất cả các nơi** (Switch off in all places) switches them all off after a question and a second press of its own. Adding, updating, settings, approval and removal are not possible here. A request of the assistant to switch a plugin shows the same information. Tested with a simulated bot only.
+
+## Power actions
+
+`/may` lists the machines with their state and the number of running tasks; with only one machine it opens that at once. A machine shows what runs there and the actions that work now: 😴 Ngủ (Sleep), 🔁 Khởi động lại (Restart), 📴 Tắt máy (Shut down). Choosing one shows the machine, the tasks and sessions that it interrupts or pauses, and what nobody can do from the chat afterwards. Then the yes button, 😴 Có, cho máy ngủ / 🔁 Có, khởi động lại / 📴 Có, tắt máy (Yes, put it to sleep / Yes, restart it / Yes, shut it down), or Không (No).
+
+- The yes works once, and only for 60 seconds after the question was shown. A press that comes later, or a second press, does nothing; the message says so, and you start again from `/may`. If other tasks run by then, the question is shown again with the new list.
+- The yes starts the countdown of 30 seconds. ✖️ Huỷ (Cancel) stops it until then. Once the machine is carrying it out, Cancel is too late.
+- Same rules as in the web app (see [user guide](user-guide.md#sleep-restart-or-shut-down-a-machine)): nobody can wake the machine from the chat, and a shutdown can be stopped by an app with unsaved work.
+
+A request made in the web app or by the assistant is announced in this chat, with the machine, the action and who asked. Its message has a Cancel button while it can still be cancelled, and it is updated with the outcome: waiting, counting down, the system accepted it, failed (with the reason), cancelled, expired or unknown. If the request was not made by a person of this chat, it says *Was it not you? Press Cancel now.*
+
+A request of the assistant is shown with its Allow (Cho phép) button. That yes counts only for 60 seconds after the message was sent; an older Allow press is not counted and the question is shown again.
 
 ## Pictures
 

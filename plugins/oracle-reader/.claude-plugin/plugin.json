@@ -1,0 +1,93 @@
+{
+  "name": "oracle-reader",
+  "version": "1.0.0",
+  "description": "Runs single SELECT statements on an Oracle database inside a read-only transaction. Use a database account that only has SELECT rights.",
+  "author": { "name": "Agent Mission Control" },
+  "license": "MIT",
+  "userConfig": {
+    "python_path": {
+      "type": "file",
+      "title": "Python with the oracledb driver",
+      "description": "Full path of a Python 3.10+ program that has the package oracledb, such as the one of a virtual environment.",
+      "required": true
+    },
+    "user": {
+      "type": "string",
+      "title": "Database user",
+      "description": "Use an account that only has SELECT rights.",
+      "required": true
+    },
+    "host": {
+      "type": "string",
+      "title": "Host",
+      "description": "Needed unless a DSN is given."
+    },
+    "port": {
+      "type": "number",
+      "title": "Port",
+      "description": "The port of the listener.",
+      "default": 1521,
+      "min": 1,
+      "max": 65535
+    },
+    "service_name": {
+      "type": "string",
+      "title": "Service name",
+      "description": "Needed with a host, unless a SID is given."
+    },
+    "sid": {
+      "type": "string",
+      "title": "SID",
+      "description": "Only for an old database without a service name."
+    },
+    "dsn": {
+      "type": "string",
+      "title": "DSN",
+      "description": "A full connect string. It replaces host, port, service name and SID."
+    },
+    "schema": {
+      "type": "string",
+      "title": "Schema",
+      "description": "Names without a schema are looked up here. Empty means the schema of the user."
+    },
+    "max_rows": {
+      "type": "number",
+      "title": "Most rows",
+      "description": "The most rows that one query returns. 1 to 10000.",
+      "default": 200,
+      "min": 1,
+      "max": 10000
+    },
+    "timeout_seconds": {
+      "type": "number",
+      "title": "Time limit (seconds)",
+      "description": "The longest time for one query. 1 to 300.",
+      "default": 30,
+      "min": 1,
+      "max": 300
+    },
+    "password": {
+      "type": "string",
+      "title": "Database password",
+      "description": "The password of the database user.",
+      "required": true,
+      "sensitive": true
+    }
+  },
+  "metadata": {
+    "missionControl": {
+      "schema": 1,
+      "tools": [
+        { "name": "query", "description": "Runs one SELECT statement in a read-only transaction and returns its rows.", "read_only": true },
+        { "name": "list_tables", "description": "Lists the tables and views that the account can see.", "read_only": true },
+        { "name": "describe_table", "description": "Shows the columns and the primary key of one table or view.", "read_only": true },
+        { "name": "check_sql", "description": "Tells whether a statement would be accepted, without contacting the database.", "read_only": true }
+      ],
+      "permissions": {
+        "files": "none",
+        "commands": false,
+        "reason": "Connects to the database host that you enter in the settings, and only there. Runs with the Python program you choose, because the database driver is not part of the plugin."
+      }
+    }
+  }
+}

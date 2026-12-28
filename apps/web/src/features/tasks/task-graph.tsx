@@ -18,7 +18,7 @@ function Card({ data: { task, focus } }: NodeProps<TaskNode>) {
   return (
     <div style={{ ...SIZE, borderLeftColor: TONE_VAR[m.tone] }} className={cn("flex flex-col justify-center gap-0.5 rounded-md border border-l-3 border-line-strong bg-surface px-2", focus && "outline-2 outline-accent")}>
       <Handle type="target" position={Position.Left} isConnectable={false} />
-      <span className="truncate font-medium">{task.title}</span>
+      <span className="truncate font-medium" title={task.title}>{task.title}</span>
       <span className="flex items-center gap-1.5 text-xs text-ink-3"><StatusIcon status={task.status} className="size-3" /><span className="truncate">{m.label}</span>{task.simulated && <SimulatedBadge />}</span>
       <Handle type="source" position={Position.Right} isConnectable={false} />
     </div>

@@ -9,6 +9,7 @@ import { NAV_ITEMS, PLACES, useTo } from "@/lib/nav";
 import { useUi } from "@/stores/ui";
 import { Assistant } from "../assistant/panel";
 import { NeedsProvider } from "../inbox/needs";
+import { PowerBanner } from "../power/banner";
 import { TaskCreateDialog } from "../tasks/create-dialog";
 import { AreaNav } from "./area-nav";
 import { Palette } from "./palette";
@@ -29,6 +30,7 @@ export function Shell() {
       <div className="flex min-w-0 flex-1 flex-col">
         <TopBar />
         <StaleBanner />
+        <PowerBanner />
         <main id="main" tabIndex={-1} className="min-h-0 flex-1 outline-none">
           <InWorkspace><div className="flex h-full flex-col"><AreaNav /><div className="min-h-0 flex-1"><Suspense fallback={<RowSkeleton rows={14} />}><Outlet /></Suspense></div></div></InWorkspace>
         </main>

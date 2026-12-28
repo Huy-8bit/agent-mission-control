@@ -28,7 +28,7 @@ export function Empty({ icon: Icon, title, children, action, className }: { icon
     <div className={cn("flex flex-col items-center justify-center gap-1.5 px-6 py-10 text-center", className)}>
       {Icon && <span className="mb-1.5 flex size-12 items-center justify-center rounded-full bg-hover text-ink-2"><Icon className="size-6" strokeWidth={1.75} aria-hidden /></span>}
       <p className="text-md font-semibold">{title}</p>
-      {children && <div className="max-w-105 text-sm text-ink-3">{children}</div>}
+      {children && <div className="max-w-[64ch] text-sm text-ink-3">{children}</div>}
       {action && <div className="mt-2.5 flex flex-wrap justify-center gap-2">{action}</div>}
     </div>
   );
@@ -41,7 +41,7 @@ export function ErrorState({ error, retry, className }: { error: unknown; retry?
     <div role="alert" className={cn("flex flex-col items-center gap-1.5 px-6 py-10 text-center", className)}>
       <span className="mb-1.5 flex size-12 items-center justify-center rounded-full bg-err-soft text-err"><CircleAlert className="size-6" strokeWidth={1.75} aria-hidden /></span>
       <p className="text-md font-semibold">{title}</p>
-      <p className="max-w-105 text-sm break-words text-ink-3">
+      <p className="max-w-[64ch] text-sm break-words text-ink-3">
         {e?.status === 0 ? tx("Check that amc-server is running, then try again.") : error instanceof Error ? error.message : tx("Unexpected error.")}
       </p>
       {retry && <Button size="sm" className="mt-2" onClick={retry}><RefreshCw />{tx("Try again")}</Button>}

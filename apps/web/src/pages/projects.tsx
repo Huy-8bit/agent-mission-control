@@ -4,7 +4,7 @@ import { Link } from "react-router";
 import type { Factory, Project, Workspace } from "@/api/types";
 import { useExecutionTargets, useFactory, useIsAdmin, useProjects, useTasks, useWorkspaces } from "@/api/queries";
 import { PathText } from "@/components/path";
-import { Body, Page, PageHeader } from "@/components/layout";
+import { Body, CARD, Clamp, Page, PageHeader } from "@/components/layout";
 import { Empty, Gate } from "@/components/states";
 import { StatusPill } from "@/components/status";
 import { RelTime } from "@/components/time";
@@ -12,6 +12,7 @@ import { Button } from "@/components/ui/button";
 import { modelName } from "@/features/factory/models";
 import { newProject, ProjectDialog, type ProjectEdit } from "@/features/factory/project-dialog";
 import { workspaceName } from "@/features/shell/place";
+import { cn } from "@/lib/cn";
 import { useFilters } from "@/lib/hooks";
 import { useMachineWords } from "@/features/shell/machines";
 import { tr, tx } from "@/lib/i18n";
@@ -35,7 +36,7 @@ export default function ProjectsPage() {
     <Page>
       <PageHeader title={tx("Projects")} intro={tx("A project tells the agents where to work, what to read and which rules to follow.")}
         actions={admin && !!q.data?.length && <Button variant="primary" onClick={() => setEdit(newProject(chosen ?? ""))}><Plus />{tx("New project")}</Button>} />
-      <Body width="table">
+      <Body>
         <Gate q={q}>
           {(all) => {
             const old = all.find((x) => x.id === get("id"));
@@ -97,7 +98,7 @@ function WorkspaceProjects({ w, titled, projects, factory, running, waiting, adm
         {admin && <Button size="sm" aria-label={tx("Add a project to {0}", name)} onClick={onNew}><Plus />{tx("Add project")}</Button>}
       </header>}
       {projects.length ? (
-        <ul className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,340px),1fr))] gap-3">
+        <ul className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,400px),1fr))] gap-3">
           {projects.map((x) => <Card key={x.id} x={x} shared={w.is_inbox ? [] : projects.filter((y) => y.id !== x.id && y.knowledge.length > 0)} factory={factory} running={running?.(x.id)} waiting={waiting?.(x.id)} onEdit={admin ? () => onEdit(x) : undefined} />)}
         </ul>
       ) : <Empty icon={FolderKanban} className="rounded-lg border border-dashed py-6" title={tx("No project in this workspace")}>{admin && tx("Add one, choose its folder, and tick the documents that hold its knowledge.")}</Empty>}
@@ -122,12 +123,12 @@ function Card({ x, shared, factory, running, waiting, onEdit }: { x: Project; sh
   const replaced = Object.keys(x.role_agents).length;
   const tasks = `/tasks?workspace=${x.workspace_id}&project=${x.id}`;
   return (
-    <li aria-label={x.name} className="flex flex-col gap-3 rounded-lg border bg-surface p-3.5">
+    <li aria-label={x.name} className={cn(CARD, "flex min-w-0 flex-col gap-3 p-3.5")}>
       <div className="flex items-start gap-2.5">
         <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-hover text-ink-2"><FolderKanban className="size-4" aria-hidden /></span>
         <div className="min-w-0 flex-1">
-          <h3 className="truncate text-md font-semibold" title={x.name}><Link to={`/overview?workspace=${x.workspace_id}&project=${x.id}`} className="hover:underline">{x.name}</Link></h3>
-          {x.description && <p className="line-clamp-2 text-sm text-ink-2" title={x.description}>{x.description}</p>}
+          <h3 className="text-md font-semibold [overflow-wrap:anywhere]"><Link to={`/overview?workspace=${x.workspace_id}&project=${x.id}`} className="hover:underline">{x.name}</Link></h3>
+          {x.description && <Clamp lines={3} className="text-sm text-ink-2">{x.description}</Clamp>}
         </div>
         {onEdit && <Button size="sm" variant="ghost" aria-label={tx("Edit {0}", x.name)} onClick={onEdit}><Pencil />{tx("Edit")}</Button>}
       </div>
@@ -151,8 +152,10 @@ function Card({ x, shared, factory, running, waiting, onEdit }: { x: Project; sh
             : tx("Each role uses its own")}
         </Fact>
         <Fact icon={Workflow} label={tx("Way of work")}>{flow ? <Link className="hover:underline" to={to("/workflows", { id: flow.id })}>{tr(flow.name)}</Link> : tx("Automatic")}</Fact>
-        {x.rules && <Fact icon={ScrollText} label={tx("Rules")}><span className="line-clamp-1" title={x.rules}>{x.rules}</span></Fact>}
-        {replaced > 0 && <Fact icon={Bot} label={tx("Agents")}>{tx("Uses {0} agents of the project", replaced)}</Fact>}
+        {x.rules && <Fact icon={ScrollText} label={tx("Rules")}><Clamp className="whitespace-pre-line">{x.rules}</Clamp></Fact>}
+        {replaced > 0 && <Fact icon={Bot} label={tx("Agents")}>{tx("Uses {0} agents of the project", replaced)}
+          <ul className="text-xs text-ink-3">{Object.entries(x.role_agents).map(([key, name]) => <li key={key}>{tr(factory?.roles.find((r) => r.key === key)?.name) ?? key} → <span className="mono">{name}</span></li>)}</ul>
+        </Fact>}
       </dl>
       {x.scanned_at && <p className="mt-auto text-xs text-ink-3">{tx("Looked through")} <RelTime at={x.scanned_at} /></p>}
     </li>

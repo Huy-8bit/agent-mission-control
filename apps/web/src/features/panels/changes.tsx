@@ -3,7 +3,7 @@ import { useMemo, useState } from "react";
 import { Link } from "react-router";
 import type { FileChange } from "@/api/types";
 import { useChanges, type ScopeIds, type Where } from "@/api/queries";
-import { CopyText } from "@/components/layout";
+import { CopyButton } from "@/components/layout";
 import { Empty, ErrorState, RowSkeleton } from "@/components/states";
 import { RelTime } from "@/components/time";
 import { Button } from "@/components/ui/button";
@@ -102,7 +102,7 @@ function FileDetail({ g, showOrigin }: { g: FileGroup; showOrigin?: boolean }) {
   const to = useTo();
   return (
     <div className="p-3">
-      <div className="mb-3 flex flex-wrap items-center gap-x-3 gap-y-1"><CopyText text={g.path} label={tx("Copy path")} className="max-w-full text-ink" /><span className="text-sm text-ink-3">{plural(g.changes.length, "change")}{tx(", last")} <RelTime at={g.last} className="tnum" /></span></div>
+      <div className="mb-3 flex flex-wrap items-center gap-x-3 gap-y-1"><span className="mono min-w-0 break-all text-ink">{g.path}</span><CopyButton text={g.path} /><span className="text-sm text-ink-3">{plural(g.changes.length, "change")}{tx(", last")} <RelTime at={g.last} className="tnum" /></span></div>
       <div className="space-y-4">
         {g.changes.map((c) => {
           const k = CHANGE[c.change];

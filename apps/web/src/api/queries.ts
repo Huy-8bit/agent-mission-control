@@ -2,7 +2,7 @@ import { keepPreviousData, QueryClient, useInfiniteQuery, useMutation, useQuery,
 import { useMemo } from "react";
 import { toast } from "sonner";
 import { api, ApiError } from "./client";
-import type { AgentRoleInput, Channel, ExecConfig, MessageScope, Page, ProjectInput, Settings, TaskCreate, TaskPatch, TaskStatus, TaskViewId, WorkflowInput, WorkspaceInput } from "./types";
+import type { AgentRoleInput, Channel, ExecConfig, MessageScope, Page, PowerAction, ProjectInput, Settings, TaskCreate, TaskPatch, TaskStatus, TaskViewId, WorkflowInput, WorkspaceInput } from "./types";
 import { useConnection } from "@/stores/ui";
 import { lang, tr, tx } from "@/lib/i18n";
 
@@ -84,6 +84,9 @@ export const useRepositories = (workspace_id?: string, project_id?: string) =>
   useQuery({ queryKey: ["repositories", clean({ workspace_id, project_id })], queryFn: ({ signal }) => api.get("/repositories", { query: clean({ workspace_id, project_id }), signal }).then(items) });
 export const useMachines = () =>
   useQuery({ queryKey: ["machines"], queryFn: ({ signal }) => api.get("/machines", { signal }).then(items), refetchInterval: useFallbackInterval() });
+/** What can be switched off or put to sleep on a machine. The stream says "machines" after each change. */
+export const useMachinePower = (id: string | undefined, opts: { fresh?: boolean } = {}) =>
+  useQuery({ queryKey: ["power", { id }], queryFn: ({ signal }) => api.get("/machines/{id}/power", { path: { id: id ?? "" }, signal }), enabled: !!id, refetchInterval: useFallbackInterval(), ...(opts.fresh ? { refetchOnMount: "always" as const } : {}) });
 export const useProviders = () =>
   useQuery({ queryKey: ["providers"], queryFn: ({ signal }) => api.get("/providers", { signal }).then(items), refetchInterval: useFallbackInterval() });
 /** The collector reads the limits every few minutes and no event tells about it. */
@@ -257,6 +260,33 @@ export const useRunTask = () =>
 export const useCancelExecution = () =>
   useWrite((id: string) => api.post("/executions/{id}/cancel", { path: { id } }), [...TASK_ROOTS, "session", "sessions"], (r) =>
     r.status === "CANCELLED" ? tx("Attempt cancelled") : tx("Stop requested. The provider process is ending"));
+/** 409 when a change waits already, or the task has this mode. The dialog shows the error. Offline it fails at once: it is never sent later by itself. */
+export function useChangePermission() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (v: { id: string; permission_mode: string }) => api.post("/tasks/{id}/permission-mode", { path: { id: v.id }, body: { permission_mode: v.permission_mode } }),
+    onSettled: () => Promise.all(["task", "tasks", "approvals", "activity", "inbox"].map((root) => qc.invalidateQueries({ queryKey: [root] }))).then(() => undefined),
+    networkMode: "always",
+  });
+}
+/** Offline it fails at once: a shutdown is never sent later by itself. The dialog shows the error. */
+export function useRequestPower() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (v: { id: string; action: PowerAction; execution_ids: string[] }) => api.post("/machines/{id}/power", { path: { id: v.id }, body: { action: v.action, execution_ids: v.execution_ids } }),
+    onSettled: () => Promise.all(["machines", "power"].map((root) => qc.invalidateQueries({ queryKey: [root] }))).then(() => undefined),
+    networkMode: "always",
+  });
+}
+export function useCancelPower() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (v: { id: string; request_id: string }) => api.post("/machines/{id}/power/{request_id}/cancel", { path: v }),
+    onError: (e) => toast.error(errorText(e)),
+    onSettled: () => Promise.all(["machines", "power"].map((root) => qc.invalidateQueries({ queryKey: [root] }))).then(() => undefined),
+    networkMode: "always",
+  });
+}
 /** Writes to an agent of a task, the way that `useChannel` describes. The caller shows errors: 409 `channel_changed` means that nothing was sent. */
 export const useSendMessage = () =>
   useWrite((v: MessageInput) => {
@@ -269,7 +299,7 @@ export type MessageInput = {
   attachment_ids?: string[]; mechanism?: Exclude<Channel["mechanism"], "none">; scope?: MessageScope;
 };
 /** Conversations with the assistant. They are tasks, but no list of tasks shows them. */
-export const useConversations = () => useQuery({ queryKey: ["tasks", { assistant: true }], queryFn: ({ signal }) => api.get("/assistant/conversations", { signal }).then(items) });
+export const useConversations = (enabled = true) => useQuery({ queryKey: ["tasks", { assistant: true }], queryFn: ({ signal }) => api.get("/assistant/conversations", { signal }).then(items), enabled });
 export const useStartConversation = () => useWrite((body: { text: string; attachment_ids?: string[]; scope?: MessageScope; model?: string; effort?: string }) => api.post("/assistant/conversations", { body }), ["tasks", "attachments"], undefined, true);
 export const useDeleteMessage = () => useWrite((v: { id: string; message_id: string }) => api.delete("/tasks/{id}/messages/{message_id}", { path: v }), ["task"]);
 export const useDismiss = () =>
@@ -296,9 +326,18 @@ export const useScanDirectory = () => useWrite((v: { machine_id: string; directo
 /** Opens the folder window on that machine and waits for the person there. */
 export const useChooseDirectory = () =>
   useWrite((machine_id: string) => api.post("/machines/{id}/choose-directory", { path: { id: machine_id }, body: { language: lang } }), ["execution-targets", "machines"], (r) => (r.directory ? tx("Folder allowed: {0}", r.directory) : undefined));
-export const useDecideApproval = () =>
-  useWrite((v: { id: string; decision: "approve" | "reject"; reason?: string }) => api.post("/approvals/{id}/decision", { path: { id: v.id }, body: { decision: v.decision, reason: v.reason || undefined } }),
-    ["approvals", "inbox", "overview", "tasks", "task", "sessions", "session"], (r) => (r.status === "APPROVED" ? tx("Approved") : r.status === "REJECTED" ? tx("Rejected") : undefined));
+/** Offline it fails at once: an answer is never held back and sent later, when a yes may start something late. */
+export function useDecideApproval() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (v: { id: string; decision: "approve" | "reject"; reason?: string }) => api.post("/approvals/{id}/decision", { path: { id: v.id }, body: { decision: v.decision, reason: v.reason || undefined } }),
+    onSuccess: (r) => { const text = r.status === "APPROVED" ? tx("Approved") : r.status === "REJECTED" ? tx("Rejected") : undefined; if (text) toast.success(text); },
+    onError: (e) => { toast.error(errorText(e)); },
+    onSettled: () => Promise.all(["approvals", "inbox", "overview", "tasks", "task", "sessions", "session"].map((root) => qc.invalidateQueries({ queryKey: [root] }))).then(() => undefined),
+    networkMode: "always",
+    retry: false,
+  });
+}
 
 export const useSaveWorkspace = () =>
   useWrite((v: { id?: string; body: WorkspaceInput }) => (v.id ? api.patch("/workspaces/{id}", { path: { id: v.id }, body: v.body }) : api.post("/workspaces", { body: v.body })), ["workspaces", "overview"], (r, v) => (v.id ? tx("Workspace saved") : tx("Workspace “{0}” created", r.name)));

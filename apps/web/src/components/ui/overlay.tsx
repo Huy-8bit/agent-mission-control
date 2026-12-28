@@ -1,6 +1,6 @@
 import { X } from "lucide-react";
 import { AlertDialog as A, Dialog as D, Popover as P, Tooltip as T } from "radix-ui";
-import { useState, type ComponentProps, type ReactNode } from "react";
+import { useRef, useState, type ComponentProps, type ReactNode } from "react";
 import { cn } from "@/lib/cn";
 import { Button } from "./button";
 import { tx } from "@/lib/i18n";
@@ -36,13 +36,17 @@ const Overlay = () => <D.Overlay className="fixed inset-0 z-40 animate-fade bg-b
 export function Dialog({
   open, onOpenChange, title, description, children, footer, className,
 }: { open: boolean; onOpenChange: (v: boolean) => void; title: ReactNode; description?: ReactNode; children: ReactNode; footer?: ReactNode; className?: string }) {
+  // As in ConfirmDialog: without a Radix trigger the focus would be lost on close.
+  const from = useRef<HTMLElement | null>(null);
   return (
     <D.Root open={open} onOpenChange={onOpenChange}>
       <D.Portal>
         <Overlay />
         <D.Content
+          onOpenAutoFocus={() => { from.current = document.activeElement as HTMLElement | null; }}
+          onCloseAutoFocus={(e) => { e.preventDefault(); from.current?.focus(); }}
           {...(description ? {} : { "aria-describedby": undefined })}
-          className={cn("fixed top-1/2 left-1/2 z-50 flex max-h-[min(88vh,860px)] w-[min(94vw,520px)] -translate-x-1/2 -translate-y-1/2 animate-fade flex-col rounded-xl bg-surface shadow-pop outline-none", className)}
+          className={cn("fixed top-1/2 left-1/2 z-50 flex max-h-[90vh] w-[min(94vw,520px)] -translate-x-1/2 -translate-y-1/2 animate-fade flex-col rounded-xl bg-surface shadow-pop outline-none", className)}
         >
           <header className="flex items-start gap-3 border-b px-5 py-3.5">
             <div className="min-w-0 flex-1">
@@ -70,11 +74,11 @@ export function Drawer({
           aria-describedby={undefined}
           data-drawer
           onInteractOutside={(e) => e.preventDefault()}
-          style={{ width: `min(${width}px, 100vw)` }}
+          style={{ width: `min(clamp(${width}px, 32vw, ${Math.round(width * 1.7)}px), 100vw)` }}
           className="fixed top-14 right-0 bottom-0 z-30 flex animate-sheet flex-col border-l border-line-strong bg-surface shadow-pop outline-none"
         >
-          <header className="flex h-12 shrink-0 items-center gap-2 border-b px-4">
-            <D.Title className="flex min-w-0 flex-1 items-center gap-2 font-semibold">{title}</D.Title>
+          <header className="flex min-h-12 shrink-0 items-center gap-2 border-b px-4 py-1">
+            <D.Title className="flex min-w-0 flex-1 items-center gap-2 font-semibold [overflow-wrap:anywhere]">{title}</D.Title>
             {actions}
             <D.Close asChild><Button variant="ghost" size="iconSm" aria-label={tx("Close")}><X /></Button></D.Close>
           </header>
@@ -88,16 +92,19 @@ export function Drawer({
 export function ConfirmDialog({
   open, onOpenChange, title, children, confirmLabel, danger, onConfirm, busy,
 }: { open: boolean; onOpenChange: (v: boolean) => void; title: string; children: ReactNode; confirmLabel: string; danger?: boolean; onConfirm: () => void; busy?: boolean }) {
+  // The text scrolls, so that a long list never pushes the buttons off a small screen.
+  // Without a Radix trigger the focus would be lost on close; it goes back to where it was.
+  const from = useRef<HTMLElement | null>(null);
   return (
     <A.Root open={open} onOpenChange={onOpenChange}>
       <A.Portal>
         <A.Overlay className="fixed inset-0 z-50 animate-fade bg-black/45" />
-        <A.Content className="fixed top-1/2 left-1/2 z-50 w-[min(92vw,420px)] -translate-x-1/2 -translate-y-1/2 animate-fade rounded-xl bg-surface p-5 shadow-pop outline-none">
-          <A.Title className="text-lg font-semibold">{title}</A.Title>
-          <A.Description asChild><div className="mt-1.5 text-base text-ink-2">{children}</div></A.Description>
-          <div className="mt-4 flex justify-end gap-2">
+        <A.Content onOpenAutoFocus={() => { from.current = document.activeElement as HTMLElement | null; }} onCloseAutoFocus={(e) => { e.preventDefault(); from.current?.focus(); }} className="fixed top-1/2 left-1/2 z-50 flex max-h-[88vh] w-[min(92vw,420px)] -translate-x-1/2 -translate-y-1/2 animate-fade flex-col rounded-xl bg-surface p-5 shadow-pop outline-none">
+          <A.Title className="text-lg font-semibold [overflow-wrap:anywhere]">{title}</A.Title>
+          <A.Description asChild><div className="mt-1.5 min-h-0 overflow-y-auto text-base text-ink-2">{children}</div></A.Description>
+          <div className="mt-4 flex flex-wrap justify-end gap-2">
             <A.Cancel asChild><Button>{tx("Cancel")}</Button></A.Cancel>
-            <Button variant={danger ? "dangerSolid" : "primary"} disabled={busy} onClick={onConfirm}>{confirmLabel}</Button>
+            <Button variant={danger ? "dangerSolid" : "primary"} className="h-auto min-h-8 max-w-full py-1 whitespace-normal [overflow-wrap:anywhere]" disabled={busy} onClick={onConfirm}>{confirmLabel}</Button>
           </div>
         </A.Content>
       </A.Portal>

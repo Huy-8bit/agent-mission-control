@@ -148,12 +148,13 @@ type convo struct {
 	callers map[string]string   // agent that made an Agent call, by call ID
 	prompts map[string]string   // prompt ID by agent; logs only
 	used    map[string]int64    // output tokens reported by message ID
+	models  map[string]string   // model of the last message by sub-agent
 	recent  func(time.Time) bool
 }
 
 func (a *Adapter) convo(env contracts.Env, source string) *convo {
 	return &convo{a: a, env: env, source: source, calls: map[string]toolCall{}, callers: map[string]string{},
-		prompts: map[string]string{}, used: map[string]int64{}, recent: func(time.Time) bool { return false }}
+		prompts: map[string]string{}, used: map[string]int64{}, models: map[string]string{}, recent: func(time.Time) bool { return false }}
 }
 
 func (c *convo) remember(t toolCall) {
@@ -180,6 +181,16 @@ func (c *convo) assistant(l *line) (out []event.Event) {
 		return nil
 	}
 	s, m := c.scope(l), l.Message
+	// The first message of a sub-agent shows its model, long before the agent ends. The model
+	// of the main agent is a fact of the session. The ID names the message, so that a log that
+	// is read again, or the output stream, gives the same event.
+	if s.agent != "" && m.ID != "" && real(m.Model) && c.models[s.agent] != m.Model {
+		if len(c.models) >= maxOpenCalls {
+			clear(c.models)
+		}
+		c.models[s.agent] = m.Model
+		out = append(out, s.agentModel(s.agent, m.ID+":"+m.Model, m.Model))
+	}
 	for _, b := range blocks(m.Content) {
 		switch b.Type {
 		case "text":
@@ -317,7 +328,7 @@ func (c *convo) logLine(ctx context.Context, raw []byte) []event.Event {
 	}
 	s := c.scope(&l)
 	m := meta{cwd: l.Cwd, branch: l.GitBranch, version: l.Version, entrypoint: l.Entrypoint, mode: l.Mode}
-	if l.Type == "assistant" && l.Message != nil && l.Message.Model != "<synthetic>" {
+	if l.Type == "assistant" && l.Message != nil && real(l.Message.Model) {
 		m.model = l.Message.Model
 	}
 	out := s.facts(ctx, m)

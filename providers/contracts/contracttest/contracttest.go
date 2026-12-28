@@ -159,6 +159,12 @@ func (s Suite) hooks(t *testing.T) {
 		if len(yes) == 0 || len(no) == 0 || string(yes) == string(no) {
 			t.Error("approve and reject must give different output")
 		}
+		if s.New(t).Descriptor().Capabilities[contracts.LivePermissionMode].Level != contracts.Unsupported {
+			back := ap.EncodeDecision(event.ApprovalWithdrawn, "")
+			if len(back) == 0 || string(back) == string(yes) || string(back) == string(ap.EncodeDecision(event.ApprovalRejected, "")) {
+				t.Error("a request that was taken back needs an answer of its own")
+			}
+		}
 	}
 }
 
@@ -194,6 +200,7 @@ func (s Suite) execution(t *testing.T) {
 		if _, err := parser.ParseLine(context.Background(), []byte("not JSON")); err == nil {
 			t.Error("a broken line must give an error")
 		}
+		s.modes(t, parser)
 		return out, parser.Outcome()
 	}
 	ev, outcome := play()
@@ -206,4 +213,31 @@ func (s Suite) execution(t *testing.T) {
 		t.Error("the same output gives other event IDs the second time")
 	}
 	_ = x
+}
+
+// modes checks that a running agent takes exactly the modes of the descriptor.
+func (s Suite) modes(t *testing.T, p contracts.RunParser) {
+	t.Helper()
+	d := s.New(t).Descriptor()
+	sw, ok := p.(contracts.ModeSwitcher)
+	if ok != (d.Capabilities[contracts.LivePermissionMode].Level != contracts.Unsupported) {
+		t.Error("live_permission_mode does not match the implementation")
+	}
+	if !ok {
+		return
+	}
+	for _, m := range d.ExecutionModes {
+		b, err := sw.EncodeMode(contracts.ModeChange{ID: uuid.New(), Mode: m.ID})
+		if err != nil || bytes.Count(b, []byte("\n")) != 1 || !bytes.HasSuffix(b, []byte("\n")) {
+			t.Errorf("mode %s must be one line: %q %v", m.ID, b, err)
+		}
+	}
+	for _, m := range []string{"", "bypassPermissions", "nonsense"} {
+		if b, err := sw.EncodeMode(contracts.ModeChange{ID: uuid.New(), Mode: m}); err == nil {
+			t.Errorf("mode %q is not offered, but gave %q", m, b)
+		}
+	}
+	if r := sw.ModeResults(); len(r) != 0 {
+		t.Errorf("the provider confirmed nothing, but there are results: %v", r)
+	}
 }

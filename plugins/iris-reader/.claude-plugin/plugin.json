@@ -1,0 +1,52 @@
+{
+  "name": "iris-reader",
+  "version": "1.0.0",
+  "description": "Reads the definition of enquiries and calls GET routes of a Temenos IRIS API. It cannot send data and cannot clear a cache.",
+  "author": { "name": "Agent Mission Control" },
+  "license": "MIT",
+  "userConfig": {
+    "base_url": {
+      "type": "string",
+      "title": "API base URL",
+      "description": "The address up to and including the version, such as https://host.example/irf-provider-container/api/v1.0.0.",
+      "required": true
+    },
+    "company_id": {
+      "type": "string",
+      "title": "Company id",
+      "description": "Sent as the header companyId when it is set."
+    },
+    "allowed_routes": {
+      "type": "string",
+      "title": "Allowed routes",
+      "description": "Optional. Route prefixes separated by commas, such as party/customers,holdings. When set, call_route refuses every other route."
+    },
+    "ca_file": {
+      "type": "file",
+      "title": "CA certificate (PEM)",
+      "description": "Optional. Needed when the server uses a certificate of a private authority."
+    },
+    "timeout_seconds": {
+      "type": "number",
+      "title": "Time limit (seconds)",
+      "description": "The longest time for one request. 5 to 300.",
+      "default": 60,
+      "min": 5,
+      "max": 300
+    }
+  },
+  "metadata": {
+    "missionControl": {
+      "schema": 1,
+      "tools": [
+        { "name": "get_enquiry_meta", "description": "Shows the definition of an enquiry that IRIS uses: version and columns.", "read_only": true },
+        { "name": "call_route", "description": "Calls one route with GET and shows the first rows of the answer.", "read_only": true }
+      ],
+      "permissions": {
+        "files": "read",
+        "commands": false,
+        "reason": "Sends only GET requests to the API address that you enter in the settings, and only there. Reads one file: the CA certificate, when you choose one."
+      }
+    }
+  }
+}

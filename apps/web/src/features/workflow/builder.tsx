@@ -90,26 +90,29 @@ export function WorkflowBuilder({ id, from, old, roles, workflows, admin, onClon
   return (
     <Page>
       <PageHeader docTitle={title}
-        title={<><Button variant="ghost" size="iconSm" aria-label={tx("Back to the workflows")} onClick={close}><ArrowLeft /></Button><span className="truncate" title={title}>{title}</span></>}
+        title={<><Button variant="ghost" size="iconSm" aria-label={tx("Back to the workflows")} onClick={close}><ArrowLeft /></Button><span className="min-w-0 [overflow-wrap:anywhere]">{title}</span></>}
         meta={locked ? <span className="flex items-center gap-1"><Lock className="size-3" />{tx("read only")}</span> : dirty && <span>{tx("not saved")}</span>}
         actions={<>
-          <Segmented label={tx("Show as")} value={list ? "list" : "graph"} onChange={(v) => set({ as: v === "list" ? "list" : undefined })} options={[{ value: "graph", label: <><Waypoints />{tx("Graph")}</> }, { value: "list", label: <><List />{tx("List")}</> }]} />
           {!locked && <Button disabled={x.stages.length >= MAX_STAGES} onClick={add}><Plus />{tx("Add stage")}</Button>}
           {!locked && old && <ConfirmButton danger variant="ghost" title={tx("Delete this workflow?")} body={tx("Tasks that use it keep their stages.")} confirmLabel={tx("Delete")} onConfirm={() => drop.mutate(id, { onSuccess: () => { left.current = true; onClose(); } })}>{tx("Delete")}</ConfirmButton>}
           {admin && old && <Button variant={locked ? "primary" : "default"} onClick={onClone}><Copy />{locked ? tx("Clone to change") : tx("Clone")}</Button>}
           {!locked && <Button variant="primary" disabled={save.isPending} onClick={submit}>{tx("Save")}</Button>}
-        </>} />
+        </>}>
+        <Segmented label={tx("Show as")} value={list ? "list" : "graph"} onChange={(v) => set({ as: v === "list" ? "list" : undefined })} options={[{ value: "graph", label: <><Waypoints />{tx("Graph")}</> }, { value: "list", label: <><List />{tx("List")}</> }]} />
+      </PageHeader>
       {old?.builtin && <Banner icon={<Lock />}>{tx("This workflow comes with Mission Control and stays as it is. Clone it to make your own.")}</Banner>}
       {shown.general.length > 0 && <div role="alert" className="flex items-start gap-2 border-b bg-err/8 px-4 py-1.5 text-sm text-err"><TriangleAlert className="mt-0.5 size-3.5 shrink-0" /><span>{shown.general.join(" ")}</span></div>}
       <div ref={box} className="min-h-0 flex-1">
         {list ? (
-          <div className="h-full overflow-y-auto p-4">
-            <div className="max-w-240 space-y-5">
-              {about}
-              <ol aria-label={tx("Stages")} className="space-y-2">
+          <div className="@container h-full overflow-y-auto p-4">
+            <div className="grid items-start gap-5 @min-[1200px]:grid-cols-[minmax(0,28rem)_minmax(0,1fr)]">
+              <div>{about}</div>
+              <div className="min-w-0 space-y-3">
+              <ol aria-label={tx("Stages")} className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,560px),1fr))] items-start gap-2">
                 {stages.map((s, i) => <StageItem key={s.uid} n={i + 1} s={s} stages={x.stages} roles={roles} bad={!!shown.stages[s.uid]} open={selected === s.uid} onToggle={() => setSelected(selected === s.uid ? undefined : s.uid)}>{form(s)}</StageItem>)}
               </ol>
               {!locked && <Button disabled={x.stages.length >= MAX_STAGES} onClick={add}><Plus />{tx("Add stage")}</Button>}
+              </div>
             </div>
           </div>
         ) : (
@@ -119,7 +122,7 @@ export function WorkflowBuilder({ id, from, old, roles, workflows, admin, onClon
             {wide && (
               <Panel id="stage" order={2} defaultSize={32} minSize={24} maxSize={55} className="min-w-0">
                 <aside aria-label={stage ? tx("Stage") : tx("Workflow")} className="@container h-full overflow-y-auto bg-surface p-3">
-                  <h2 className="mb-3 flex items-center gap-2 font-semibold"><span className="min-w-0 flex-1 truncate">{stage ? tr(stage.name) || tx("New stage") : tx("About this workflow")}</span>{stage && <Button variant="ghost" size="iconSm" aria-label={tx("Close the stage")} onClick={() => setSelected(undefined)}><X /></Button>}</h2>
+                  <h2 className="mb-3 flex items-center gap-2 font-semibold"><span className="min-w-0 flex-1 [overflow-wrap:anywhere]">{stage ? tr(stage.name) || tx("New stage") : tx("About this workflow")}</span>{stage && <Button variant="ghost" size="iconSm" aria-label={tx("Close the stage")} onClick={() => setSelected(undefined)}><X /></Button>}</h2>
                   {stage ? form(stage) : about}
                 </aside>
               </Panel>

@@ -18,6 +18,11 @@ const (
 
 var agentKey = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$`)
 
+// InstructionFiles are the names that Claude Code reads by itself in any folder.
+func InstructionFiles() []string { return []string{"CLAUDE.md", "CLAUDE.local.md", "AGENTS.md"} }
+
+func (a *Adapter) InstructionFiles() []string { return InstructionFiles() }
+
 // InspectProject lists the agents of a project and the files that Claude Code reads by
 // itself. Of an agent file only the header is used.
 func (a *Adapter) InspectProject(dir string) contracts.ProjectInfo {

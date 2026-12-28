@@ -244,6 +244,11 @@ func (p *projection) syncExecutions(ids []uuid.UUID, depth int) error {
 	if len(ids) == 0 {
 		return p.flush()
 	}
+	if !p.replay {
+		if err := p.settlePermissions(ids); err != nil {
+			return err
+		}
+	}
 	rows, err := p.tx.Query(p.ctx, `SELECT t.id, t.title, t.status, t.status_basis, nullif(t.status_at, '-infinity'),
  e.status, coalesce(e.status_reason, ''), e.attempt, e.result, e.error, e.started_at,
  CASE WHEN e.status = 'QUEUED' THEN e.requested_at ELSE coalesce(e.ended_at, greatest(e.started_at, s.status_at), e.requested_at) END,

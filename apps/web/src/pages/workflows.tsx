@@ -1,18 +1,20 @@
-import { ArrowRight, Copy, Download, Ellipsis, Hand, Lock, Pencil, Plus, Scale, Upload, Workflow as Icon } from "lucide-react";
+import { ArrowRight, Copy, Download, Hand, Lock, Pencil, Plus, Scale, Upload, Workflow as Icon } from "lucide-react";
 import { Fragment, useMemo, useState } from "react";
+import { Link } from "react-router";
 import type { AgentRole, Workflow, WorkflowInput } from "@/api/types";
 import { useFactory, useIsAdmin, useProjects, useSaveWorkflow } from "@/api/queries";
-import { Body, Page, PageHeader } from "@/components/layout";
+import { Body, CARD, Page, PageHeader } from "@/components/layout";
 import { ModelBadge } from "@/components/model-badge";
 import { RoleAvatar } from "@/components/role";
 import { Empty, Gate } from "@/components/states";
 import { Button } from "@/components/ui/button";
-import { Menu, MenuContent, MenuItem, MenuTrigger } from "@/components/ui/menu";
 import { ImportDialog } from "@/features/library/import-dialog";
 import { download, fileName, freeName, fromFile, toFile } from "@/features/library/transfer";
 import { WorkflowBuilder } from "@/features/workflow/builder";
 import { ordered, toDrafts, workflowRows } from "@/features/workflow/model";
+import { cn } from "@/lib/cn";
 import { useFilters } from "@/lib/hooks";
+import { useTo } from "@/lib/nav";
 import { tr, tx } from "@/lib/i18n";
 
 const inputOf = (w: WorkflowInput): WorkflowInput => ({ name: w.name, description: w.description, stages: w.stages });
@@ -20,6 +22,7 @@ const inputOf = (w: WorkflowInput): WorkflowInput => ({ name: w.name, descriptio
 export default function WorkflowsPage() {
   const q = useFactory();
   const admin = useIsAdmin();
+  const to = useTo();
   const { get, set } = useFilters();
   const [draft, setDraft] = useState<{ id: string; from: WorkflowInput } | null>(null);
   const [importing, setImporting] = useState(false);
@@ -37,13 +40,14 @@ export default function WorkflowsPage() {
     <Page>
       <PageHeader title={tx("Workflows")} intro={tx("Fixed steps for a task, done one after the other or side by side. Each step gets the results of the steps before it. Choose one when you create a task.")}
         actions={<>
+          {admin && <Button variant="link" asChild><Link to={to("/transfer")}>{tx("Move the whole setup")}</Link></Button>}
           <Button disabled={!all.length} onClick={() => download("workflows.json", toFile("workflows", all.map(inputOf)))}><Download />{tx("Export all")}</Button>
           {admin && <><Button onClick={() => setImporting(true)}><Upload />{tx("Import")}</Button><Button variant="primary" onClick={fresh}><Plus />{tx("New workflow")}</Button></>}
         </>} />
-      <Body width="table">
+      <Body>
         <Gate q={q}>
           {(f) => f.workflows.length ? (
-            <ul aria-label={tx("Workflows")} className="space-y-3">
+            <ul aria-label={tx("Workflows")} className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,720px),1fr))] gap-3">
               {f.workflows.map((w) => <Card key={w.id} w={w} roles={f.roles} admin={admin} projects={projects.filter((p) => p.workflow_id === w.id).map((p) => p.name)} onOpen={() => set({ id: w.id }, { push: true })} onClone={() => clone(w)} />)}
             </ul>
           ) : <Empty icon={Icon} title={tx("No workflow yet")} />}
@@ -58,21 +62,16 @@ function Card({ w, roles, admin, projects, onOpen, onClone }: { w: Workflow; rol
   const name = tr(w.name);
   const edit = admin && !w.builtin;
   return (
-    <li aria-label={name} className="flex flex-col gap-3 rounded-lg border bg-surface p-3">
-      <div className="flex items-start gap-2">
+    <li aria-label={name} className={cn(CARD, "flex min-w-0 flex-col gap-3 p-3")}>
+      <div className="flex flex-wrap items-start gap-2">
         <Icon className="mt-0.5 size-4 shrink-0 text-ink-3" aria-hidden />
-        <div className="min-w-0 flex-1">
-          <h2 className="flex items-center gap-2 font-semibold"><span className="truncate" title={name}>{name}</span>{w.builtin && <span className="flex shrink-0 items-center gap-1 text-xs font-normal text-ink-3"><Lock className="size-3" />{tx("Built in")}</span>}</h2>
+        <div className="min-w-0 flex-1 basis-60">
+          <h2 className="flex flex-wrap items-center gap-2 font-semibold"><span className="min-w-0 [overflow-wrap:anywhere]">{name}</span>{w.builtin && <span className="flex shrink-0 items-center gap-1 text-xs font-normal text-ink-3"><Lock className="size-3" />{tx("Built in")}</span>}</h2>
           {w.description && <p className="text-sm text-ink-2">{tr(w.description)}</p>}
         </div>
         <Button size="sm" aria-label={edit ? tx("Edit {0}", name) : tx("Open {0}", name)} onClick={onOpen}>{edit ? <Pencil /> : null}{edit ? tx("Edit") : tx("Open")}</Button>
-        <Menu>
-          <MenuTrigger asChild><Button variant="ghost" size="iconSm" aria-label={tx("More for {0}", name)}><Ellipsis /></Button></MenuTrigger>
-          <MenuContent align="end">
-            {admin && <MenuItem onSelect={onClone}><Copy />{w.builtin ? tx("Clone to change") : tx("Clone")}</MenuItem>}
-            <MenuItem onSelect={() => download(fileName(w.name), toFile("workflows", [inputOf(w)]))}><Download />{tx("Export")}</MenuItem>
-          </MenuContent>
-        </Menu>
+        {admin && <Button size="sm" variant="ghost" aria-label={tx("Clone {0}", name)} onClick={onClone}><Copy />{w.builtin ? tx("Clone to change") : tx("Clone")}</Button>}
+        <Button size="sm" variant="ghost" aria-label={tx("Export {0}", name)} onClick={() => download(fileName(w.name), toFile("workflows", [inputOf(w)]))}><Download />{tx("Export")}</Button>
       </div>
       <Steps w={w} roles={roles} />
       <p className="mt-auto border-t pt-2 text-sm text-ink-3">{projects.length ? tx("The usual way in {0}", projects.join(", ")) : tx("No project uses it by default")}</p>
@@ -105,8 +104,8 @@ function Steps({ w, roles }: { w: Workflow; roles: AgentRole[] }) {
                     <div className="flex items-start gap-2">
                       <RoleAvatar role={s.role} size="sm" />
                       <div className="min-w-0 flex-1">
-                        <p className="truncate font-medium" title={tr(s.name)}>{tr(s.name)}</p>
-                        <p className="truncate text-xs text-ink-3">{tr(role?.name) ?? s.role}</p>
+                        <p className="font-medium [overflow-wrap:anywhere]">{tr(s.name)}</p>
+                        <p className="text-xs text-ink-3 [overflow-wrap:anywhere]">{tr(role?.name) ?? s.role}</p>
                       </div>
                     </div>
                     <p>{model ? <ModelBadge model={model} /> : <span className="text-xs text-ink-3">{tx("Model of the run")}</span>}</p>

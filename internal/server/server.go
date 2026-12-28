@@ -15,6 +15,7 @@ import (
 	"net/url"
 	"path"
 	"runtime/debug"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -38,6 +39,7 @@ type Server struct {
 	hub        *live.Hub
 	log        *slog.Logger
 	started    time.Time
+	process    uuid.UUID // of this start; see power.go
 	schema     int
 	hosts      map[string]bool
 	workers    workerStates
@@ -45,6 +47,13 @@ type Server struct {
 	settings   settingsCache
 	pickers    pickers
 	scans      scans
+	asks       asks
+	plugins    pluginJobs
+	packing    chan struct{}                   // see large
+	changing   sync.Map                        // changes of knowledge that somebody works on, by ID
+	fileJobs   sync.Map                        // *fileJob by the ID of an upload or export
+	diskFree   func(dir string) (int64, error) // instead of asking the system; for tests
+	lookFailed sync.Map                        // when a machine did not answer a look at its knowledge
 	updating   updateRequests
 	captures   captures
 	bot        atomic.Pointer[telegram] // set while it works
@@ -54,8 +63,8 @@ type Server struct {
 }
 
 func New(closing context.Context, cfg config.Server, pool *pgxpool.Pool, in *ingest.Ingestor, hub *live.Hub, log *slog.Logger, schema int) *Server {
-	s := &Server{cfg: cfg, pool: pool, in: in, hub: hub, log: log, started: time.Now().UTC(), schema: schema,
-		hosts: map[string]bool{}, loginRate: newLimiter(10, time.Minute), closing: closing}
+	s := &Server{cfg: cfg, pool: pool, in: in, hub: hub, log: log, started: time.Now().UTC(), process: uuid.New(), schema: schema,
+		hosts: map[string]bool{}, loginRate: newLimiter(10, time.Minute), closing: closing, packing: make(chan struct{}, 1)}
 	s.blobs.root = cfg.DataDir
 	s.workers.m = map[string]*workerState{}
 	add := func(h string) { s.hosts[strings.ToLower(h)] = true }
@@ -92,7 +101,7 @@ type Route struct {
 
 // Routes returns all API routes. A test compares them with api/openapi.yaml.
 func (s *Server) Routes() []Route {
-	return []Route{
+	return slices.Concat([]Route{
 		{"POST", "/auth/login", public, s.login},
 		{"POST", "/auth/logout", public, s.logout},
 		{"GET", "/auth/me", readers, s.me},
@@ -126,6 +135,9 @@ func (s *Server) Routes() []Route {
 		{"PATCH", "/machines/{id}", admins, s.patchMachine},
 		{"POST", "/machines/{id}/choose-directory", admins, s.chooseDirectory},
 		{"POST", "/machines/{id}/scan-directory", admins, s.scanDirectory},
+		{"GET", "/machines/{id}/power", readers, s.getPower},
+		{"POST", "/machines/{id}/power", admins, s.postPower},
+		{"POST", "/machines/{id}/power/{request_id}/cancel", admins, s.postPowerCancel},
 		{"GET", "/factory", readers, s.getFactory},
 		{"PUT", "/factory/roles/{id}", admins, s.putRole},
 		{"DELETE", "/factory/roles/{id}", admins, s.deleteRole},
@@ -133,6 +145,7 @@ func (s *Server) Routes() []Route {
 		{"DELETE", "/factory/workflows/{id}", admins, s.deleteWorkflow},
 		{"POST", "/tasks/{id}/messages", admins, s.sendMessage},
 		{"DELETE", "/tasks/{id}/messages/{message_id}", admins, s.deleteMessage},
+		{"POST", "/tasks/{id}/permission-mode", admins, s.setPermission},
 		{"POST", "/tasks/{id}/send-back", admins, s.sendBack},
 		{"GET", "/sessions", readers, s.listSessions},
 		{"GET", "/sessions/{id}", readers, s.getSession},
@@ -186,6 +199,8 @@ func (s *Server) Routes() []Route {
 		{"POST", "/collector/heartbeat", collectors, s.collectorHeartbeat},
 		{"GET", "/collector/commands", collectors, s.collectorCommands},
 		{"POST", "/collector/commands/{id}/ack", collectors, s.collectorAck},
+		{"POST", "/collector/power/{id}/begin", collectors, s.collectorPowerBegin},
+		{"POST", "/collector/power/{id}/result", collectors, s.collectorPowerResult},
 		{"GET", "/collector/approvals/{id}", collectors, s.collectorApproval},
 		{"GET", "/collector/attachments/{id}", collectors, s.collectorAttachment},
 		{"POST", "/collector/pictures", collectors, s.collectorPicture},
@@ -193,7 +208,7 @@ func (s *Server) Routes() []Route {
 		{"GET", "/assistant/conversations", readers, s.listConversations},
 		{"POST", "/assistant/conversations", admins, s.startConversation},
 		{"POST", "/assistant/call", collectors, s.assistantCall},
-	}
+	}, s.knowledgeRoutes(), s.knowledgeSearchRoutes(), s.pluginRoutes(), s.profileRoutes())
 }
 
 func (s *Server) Handler() http.Handler {
@@ -307,6 +322,8 @@ type apiError struct {
 	Code    string            `json:"code"`
 	Message string            `json:"message"`
 	Fields  map[string]string `json:"fields,omitempty"`
+	Needed  int64             `json:"needed,omitempty"` // bytes, with no_space
+	Free    int64             `json:"free,omitempty"`
 }
 
 func (e *apiError) Error() string { return e.Code + ": " + e.Message }
@@ -332,13 +349,18 @@ func status(err error) int {
 	if errors.Is(err, pgx.ErrNoRows) {
 		return 404
 	}
+	if noSpace(err) != nil {
+		return 507
+	}
 	return 500
 }
 
 func writeError(w http.ResponseWriter, err error) {
 	var e *apiError
 	var pg *pgconn.PgError
-	switch {
+	switch full := noSpace(err); {
+	case full != nil:
+		e = full
 	case errors.As(err, &e):
 	case errors.Is(err, pgx.ErrNoRows):
 		e = &apiError{Status: 404, Code: "not_found", Message: "This item does not exist."}

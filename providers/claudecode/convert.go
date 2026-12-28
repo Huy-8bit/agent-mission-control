@@ -382,7 +382,10 @@ func (s scope) toolEnd(c toolCall, r toolResult, cwd string) []event.Event {
 		out = append(out, fe)
 	}
 	if t.Kind == "agent" && resp.AgentID != "" {
-		out = append(out, s.child(resp.AgentID, in, resp.ResolvedModel))
+		out = append(out, s.child(resp.AgentID, in))
+		if real(resp.ResolvedModel) {
+			out = append(out, s.agentModel(resp.AgentID, "resolved:"+resp.ResolvedModel, resp.ResolvedModel))
+		}
 		if resp.Status == "completed" {
 			sub := s
 			sub.agent = resp.AgentID
@@ -521,15 +524,27 @@ func agentName(in toolInput) string {
 	return in.Description
 }
 
-// child links an agent to the agent of this scope, which started it.
-func (s scope) child(id string, in toolInput, model string) event.Event {
+// child links an agent to the agent of this scope, which started it. It says nothing about
+// the model: several channels report the link under one ID and the first copy wins, so a
+// model that only one of them knows would be lost.
+func (s scope) child(id string, in toolInput) event.Event {
 	parent := event.AgentID(s.session, s.agent)
 	c := s
 	c.agent = id
 	e := c.event(event.AgentUpdated, "agent:"+id+":parent", "Started by "+who(s.agent), event.Agent{
-		Name: agentName(in), AgentType: in.SubagentType, Description: clip(in.Prompt, maxText), Model: model})
+		Name: agentName(in), AgentType: in.SubagentType, Description: clip(in.Prompt, maxText)})
 	e.ParentAgentID = &parent
 	return e
+}
+
+// real reports whether a name is that of a model that answered. Messages that the client
+// wrote itself carry a placeholder.
+func real(model string) bool { return model != "" && model != "<synthetic>" }
+
+// agentModel reports the model that a sub-agent runs on. fact names what showed it.
+func (s scope) agentModel(id, fact, model string) event.Event {
+	s.agent = id
+	return s.event(event.AgentUpdated, "agent:"+id+":model:"+fact, "", event.Agent{Model: clip(model, 200)})
 }
 
 func who(agent string) string {

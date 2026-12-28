@@ -27,7 +27,7 @@ export function DiffView({ patch, hideFileNames }: { patch: string; hideFileName
         <div key={i} className="overflow-hidden rounded-md border bg-bg">
           {!hideFileNames && (
             <div className="flex items-center gap-2 border-b bg-surface px-2.5 py-1">
-              <span className="mono min-w-0 flex-1 truncate">{f.from && f.to && f.from !== f.to ? `${f.from} → ${f.to}` : (f.to ?? f.from ?? tx("Unnamed file"))}</span>
+              <span className="mono min-w-0 flex-1 break-all">{f.from && f.to && f.from !== f.to ? `${f.from} → ${f.to}` : (f.to ?? f.from ?? tx("Unnamed file"))}</span>
               {f.from === null && f.to && <span className="text-xs text-ok">{tx("new file")}</span>}
               {f.to === null && f.from && <span className="text-xs text-err">{tx("deleted")}</span>}
               <Counts added={f.added} removed={f.removed} />

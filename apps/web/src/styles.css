@@ -86,6 +86,8 @@
   --color-*: initial;
   --color-transparent: transparent;
   --color-current: currentColor;
+  --color-white: #fff;
+  --color-black: #000;
   --color-bg: var(--bg);
   --color-surface: var(--surface);
   --color-raised: var(--raised);
@@ -160,6 +162,9 @@
   button:not(:disabled), [role="button"], [role="tab"], select { cursor: pointer; }
   ::selection { background: color-mix(in oklab, var(--accent) 35%, transparent); }
   ::placeholder { color: var(--ink-3); opacity: 1; }
+  /* A box that scrolls also holds what is placed absolutely in it, as the texts for screen readers
+     are. Else those lie at their place below the edge and make the whole page longer. */
+  .overflow-auto, .overflow-y-auto, .overflow-x-auto { position: relative; }
   * { scrollbar-width: thin; scrollbar-color: var(--line-strong) transparent; }
 }
 
@@ -170,7 +175,7 @@
 }
 
 /* Formatted text of an agent */
-.md { font-size: var(--fs-base); line-height: 1.6; overflow-wrap: anywhere; max-width: 88ch; }
+.md { font-size: var(--fs-base); line-height: 1.6; overflow-wrap: anywhere; max-width: var(--md-width, 88ch); }
 .md > :first-child { margin-top: 0; }
 .md > :last-child { margin-bottom: 0; }
 .md p, .md ul, .md ol, .md pre, .md blockquote, .md .md-table { margin: 0 0 10px; }

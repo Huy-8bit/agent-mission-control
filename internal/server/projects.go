@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -25,6 +26,9 @@ const projectDoc = `to_jsonb(p) || jsonb_build_object('machine_name', (SELECT di
 type knowledge struct {
 	Path  string `json:"path"`
 	About string `json:"about"`
+	Title string `json:"title"`
+	Group string `json:"group"` // sources of one group stand together
+	First bool   `json:"first"` // agents look here first
 }
 
 type project struct {
@@ -67,7 +71,7 @@ func checkSources(l []knowledge, root bool) ([]knowledge, error) {
 	}
 	seen, out := map[string]bool{}, make([]knowledge, 0, len(l))
 	for i, k := range l {
-		if strings.TrimSpace(k.Path) == "" || strings.ContainsAny(k.Path, "\x00\r\n") || len(k.Path) > 4000 || len(k.About) > 1000 {
+		if strings.TrimSpace(k.Path) == "" || strings.ContainsAny(k.Path, "\x00\r\n") || len(k.Path) > 4000 || len(k.About) > 1000 || len(k.Title) > 200 || len(k.Group) > 100 {
 			return nil, invalidField("knowledge", fmt.Sprintf("Source %d is not valid", i+1))
 		}
 		k.Path = path.Clean(strings.TrimSpace(k.Path))
@@ -78,7 +82,9 @@ func checkSources(l []knowledge, root bool) ([]knowledge, error) {
 			return nil, invalidField("knowledge", "The same source is there twice: "+k.Path)
 		}
 		seen[k.Path] = true
-		k.About = strings.Join(strings.Fields(k.About), " ")
+		for _, v := range []*string{&k.About, &k.Title, &k.Group} {
+			*v = strings.Join(strings.Fields(*v), " ")
+		}
 		out = append(out, k)
 	}
 	return out, nil
@@ -126,42 +132,63 @@ func (x *project) check() error {
 	return nil
 }
 
+// saveProject creates or replaces a checked project, with what belongs to its folder.
+func saveProject(ctx context.Context, tx pgx.Tx, x *project) error {
+	if err := checkRefs(ctx, tx, x.WorkspaceID, nil, nil, nil); err != nil {
+		return err
+	}
+	var from *uuid.UUID
+	if err := tx.QueryRow(ctx, `SELECT workspace_id FROM projects WHERE id = $1 FOR UPDATE`, x.ID).Scan(&from); err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return err
+	}
+	if _, err := tx.Exec(ctx, `INSERT INTO projects (id, workspace_id, name, description, machine_id, root, rules, knowledge, role_agents, workflow_id, model, subagent_model) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
+ON CONFLICT (id) DO UPDATE SET workspace_id = excluded.workspace_id, name = excluded.name, description = excluded.description, machine_id = excluded.machine_id, root = excluded.root, rules = excluded.rules, knowledge = excluded.knowledge,
+ role_agents = excluded.role_agents, workflow_id = excluded.workflow_id, model = excluded.model, subagent_model = excluded.subagent_model, updated_at = now()`,
+		x.ID, x.WorkspaceID, x.Name, x.Description, x.MachineID, x.Root, x.Rules, x.Knowledge, x.RoleAgents, x.WorkflowID, x.Model, x.SubagentModel); err != nil {
+		return err
+	}
+	if from != nil && *from != x.WorkspaceID {
+		if err := moveProject(ctx, tx, x.ID, x.WorkspaceID); err != nil {
+			return err
+		}
+	}
+	if x.Root == nil || x.WorkspaceID == store.Inbox {
+		return nil
+	}
+	return claim(ctx, tx, *x.MachineID, x.WorkspaceID)
+}
+
 func (s *Server) putProject(w http.ResponseWriter, r *http.Request) error {
 	id, err := pathID(r, "id")
 	if err != nil {
 		return err
 	}
-	var x project
-	if err := readJSON(r, smallBody, &x); err != nil {
+	var raw json.RawMessage
+	if err := readJSON(r, smallBody, &raw); err != nil {
 		return err
+	}
+	var x project
+	var sent struct {
+		Knowledge sentSources `json:"knowledge"`
+	}
+	if err := errors.Join(json.Unmarshal(raw, &x), json.Unmarshal(raw, &sent)); err != nil {
+		return badRequest("The body is not valid JSON for this request: %s", err)
 	}
 	if err := x.check(); err != nil {
 		return err
 	}
+	x.ID = id
 	err = pgx.BeginFunc(r.Context(), s.pool, func(tx pgx.Tx) error {
-		ctx := r.Context()
-		if err := checkRefs(ctx, tx, x.WorkspaceID, nil, nil, nil); err != nil {
+		// The import of a profile locks the table. Whoever comes second must wait before it holds a row.
+		if _, err := tx.Exec(r.Context(), `LOCK TABLE projects IN ROW EXCLUSIVE MODE`); err != nil {
 			return err
 		}
-		var from *uuid.UUID
-		if err := tx.QueryRow(ctx, `SELECT workspace_id FROM projects WHERE id = $1 FOR UPDATE`, id).Scan(&from); err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		var old []knowledge
+		if err := tx.QueryRow(r.Context(), `SELECT knowledge FROM projects WHERE id = $1 FOR UPDATE`, id).Scan(&old); err != nil && !errors.Is(err, pgx.ErrNoRows) {
 			return err
 		}
-		if _, err := tx.Exec(ctx, `INSERT INTO projects (id, workspace_id, name, description, machine_id, root, rules, knowledge, role_agents, workflow_id, model, subagent_model) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
-ON CONFLICT (id) DO UPDATE SET workspace_id = excluded.workspace_id, name = excluded.name, description = excluded.description, machine_id = excluded.machine_id, root = excluded.root, rules = excluded.rules, knowledge = excluded.knowledge,
- role_agents = excluded.role_agents, workflow_id = excluded.workflow_id, model = excluded.model, subagent_model = excluded.subagent_model, updated_at = now()`,
-			id, x.WorkspaceID, x.Name, x.Description, x.MachineID, x.Root, x.Rules, x.Knowledge, x.RoleAgents, x.WorkflowID, x.Model, x.SubagentModel); err != nil {
-			return err
-		}
-		if from != nil && *from != x.WorkspaceID {
-			if err := moveProject(ctx, tx, id, x.WorkspaceID); err != nil {
-				return err
-			}
-		}
-		if x.Root == nil || x.WorkspaceID == store.Inbox {
-			return nil
-		}
-		return claim(ctx, tx, *x.MachineID, x.WorkspaceID)
+		sent.Knowledge.keep(x.Knowledge, old)
+		return saveProject(r.Context(), tx, &x)
 	})
 	if err != nil {
 		if e := new(apiError); !errors.As(err, &e) && isUnique(err) {

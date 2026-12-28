@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"syscall"
 	"time"
 
@@ -17,6 +18,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"missioncontrol/internal/config"
+	"missioncontrol/internal/disk"
 	"missioncontrol/internal/ingest"
 	"missioncontrol/internal/live"
 	"missioncontrol/internal/server"
@@ -163,6 +165,11 @@ func serve(ctx context.Context, cfg config.Server, pool *pgxpool.Pool, log *slog
 	schema, err := store.Migrate(ctx, pool)
 	if err != nil {
 		return err
+	}
+	if cfg.DataDir != "" { // the container has no folder for temporary files
+		if err := disk.UseTemp(filepath.Join(cfg.DataDir, "tmp")); err != nil {
+			log.Error("large files cannot be looked at", "error", err)
+		}
 	}
 	hub := live.NewHub()
 	in := ingest.New(pool, hub, log)

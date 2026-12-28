@@ -21,7 +21,7 @@ import { StopButton } from "./actions";
 /** Every run of the task, the newest first: where it ran, what it was given and how it ended. */
 export function RunsPanel({ t }: { t: TaskDetail }) {
   if (!t.executions.length) return <Empty icon={History} title={tx("No runs yet")}>{t.sessions.length ? tx("This task was worked on in a session outside Mission Control.") : tx("Run the task to create the first one.")}</Empty>;
-  return <div className="max-w-240 space-y-4">{[...t.executions].sort((a, b) => b.attempt - a.attempt).map((x) => <Run key={x.id} x={x} />)}</div>;
+  return <div className="max-w-400 space-y-4">{[...t.executions].sort((a, b) => b.attempt - a.attempt).map((x) => <Run key={x.id} x={x} />)}</div>;
 }
 
 function Run({ x }: { x: Execution }) {

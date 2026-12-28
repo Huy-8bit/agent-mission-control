@@ -5,6 +5,7 @@ package contracts
 
 import (
 	"context"
+	"slices"
 	"time"
 
 	"github.com/google/uuid"
@@ -49,6 +50,14 @@ const (
 	ArtifactAccess      Capability = "artifact_access"
 	ToolServers         Capability = "tool_servers"
 	PlanUsageReporting  Capability = "plan_usage" // limits of the account
+	Worktrees           Capability = "worktrees"  // a run in a new Git worktree
+	// AgentDefinitions: a run takes Agents, Agent and SubagentModel from ExecSpec.
+	AgentDefinitions Capability = "agent_definitions"
+	RunCallbacks     Capability = "run_callbacks" // the agent can call the amc command during a run
+	// LivePermissionMode: a running agent takes another permission mode.
+	LivePermissionMode Capability = "live_permission_mode"
+	// RunTools: a managed run takes the tool servers in RunHooks.Servers.
+	RunTools Capability = "run_tools"
 )
 
 var AllCapabilities = []Capability{
@@ -56,6 +65,7 @@ var AllCapabilities = []Capability{
 	CommandObservation, FileObservation, UsageReporting, CostReporting, TaskExecution,
 	SessionCancel, SessionResume, SessionPause, ApprovalObservation, ApprovalHandling, HistoryImport,
 	LiveMessages, SubagentMessages, ImageInput, DocumentInput, FileInput, TranscriptAccess, ArtifactAccess, ToolServers, PlanUsageReporting,
+	Worktrees, AgentDefinitions, RunCallbacks, LivePermissionMode, RunTools,
 }
 
 type CapabilityInfo struct {
@@ -221,8 +231,28 @@ type ExecSpec struct {
 	// Assistant is a conversation without tools of its own: no shell, no files. The agent
 	// gets only the tool server in RunHooks.
 	Assistant bool `json:"assistant,omitempty"`
+	// Isolated is an Assistant without any tool, also without the tool server: it can only
+	// answer. The collector refuses it for a provider that is no IsolatedExecutor.
+	Isolated bool `json:"isolated,omitempty"`
 	// Attachments go to the agent together with the prompt.
 	Attachments []Attachment `json:"attachments,omitempty"`
+	// Plugins are switched on for this run and Knowledge is what it may search. The
+	// collector checks both and makes RunHooks.Servers of them; adapters read only those.
+	Plugins   []PluginRef       `json:"plugins,omitempty"`
+	Knowledge []KnowledgeSource `json:"knowledge,omitempty"`
+}
+
+// PluginRef names a plugin on the machine of the run, with the content that was approved.
+type PluginRef struct {
+	ID     uuid.UUID `json:"id"`
+	Key    string    `json:"key"`
+	Digest string    `json:"digest"`
+}
+
+// KnowledgeSource is a folder or file with knowledge on the machine of the run.
+type KnowledgeSource struct {
+	Path  string `json:"path"`
+	Title string `json:"title,omitempty"`
 }
 
 // Message is what a person writes to an agent that works.
@@ -286,6 +316,12 @@ type ProjectInspector interface {
 	InspectProject(dir string) ProjectInfo
 }
 
+// InstructionNamer names the files that a provider reads as instructions without being
+// asked, in any folder. Nothing that is imported as knowledge may write such a file.
+type InstructionNamer interface {
+	InstructionFiles() []string // names without a folder; case does not matter
+}
+
 // Process is a command to start: an argument array, never a shell string.
 type Process struct {
 	Path  string
@@ -325,6 +361,31 @@ type Conversation interface {
 	Signals() (confirmed []uuid.UUID, turn bool)
 }
 
+// ModeChange is a new permission mode for a run that works. From, By and Via come back
+// in the event.
+type ModeChange struct {
+	ID   uuid.UUID `json:"id"`
+	Mode string    `json:"mode"`
+	From string    `json:"from,omitempty"`
+	By   string    `json:"by"`
+	Via  string    `json:"via"`
+}
+
+// ModeResult is the provider's answer to a ModeChange.
+type ModeResult struct {
+	ID    uuid.UUID
+	Error string // empty: the provider confirmed the mode
+}
+
+// ModeSwitcher is a Conversation whose agent takes another permission mode while it works.
+type ModeSwitcher interface {
+	Conversation
+	// EncodeMode returns what the collector writes to the input of the process.
+	EncodeMode(c ModeChange) ([]byte, error)
+	// ModeResults returns the answers of the provider since the last call.
+	ModeResults() []ModeResult
+}
+
 // RunHooks tells the adapter how the provider can call back into the collector.
 type RunHooks struct {
 	// Command is the argument array that runs "amc hook <provider>".
@@ -333,15 +394,35 @@ type RunHooks struct {
 	Dir string
 	// Tools is the tool server of an assistant.
 	Tools *ToolServer
+	// Servers are more tool servers for a normal run, from plugins and for the search in
+	// knowledge. The person's own servers stay. Only for a provider with RunTools.
+	Servers []ToolServer
+	// Private are folders that the agent must not read, as far as the provider can refuse it.
+	Private []string
 }
 
-// ToolServer is an MCP server on stdin and stdout.
+// ToolServer is an MCP server on stdin and stdout. The name of one of RunHooks.Servers begins
+// with "amc-", so that no rule of the person for a server of their own fits it.
 type ToolServer struct {
 	Name     string
 	Command  []string
 	ReadOnly []string // tools that need no approval
+	// Args and AllowTools are for RunHooks.Servers. Args follow Command. AllowTools run
+	// without a question; every other tool follows the permission mode.
+	Args       []string
+	AllowTools []string
 }
+
+// Argv is the whole argument array.
+func (s ToolServer) Argv() []string { return append(slices.Clone(s.Command), s.Args...) }
 
 type Executor interface {
 	Prepare(ctx context.Context, env Env, spec ExecSpec, hooks RunHooks) (Process, RunParser, error)
+}
+
+// IsolatedExecutor is an Executor that keeps to ExecSpec.Isolated: the agent has no tool
+// that it could call. RunsIsolated only marks it.
+type IsolatedExecutor interface {
+	Executor
+	RunsIsolated()
 }

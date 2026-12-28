@@ -19,10 +19,11 @@ const BY_GROUP: Record<string, readonly string[]> = {
   usage: ["session", "sessions", "agent"],
   execution: ["task", "tasks", "execution", "execution-targets", "timeline", "overview", "session", "inbox", "channel", "activity"],
   notification: ["notifications"],
+  permission: ["task", "tasks", "approvals", "timeline", "activity", "inbox"],
 };
 
 const BY_KIND: Record<string, readonly string[]> = {
-  machines: ["machines", "providers", "execution-targets", "overview", "inbox", "channel", "app", "usage"],
+  machines: ["machines", "power", "providers", "execution-targets", "overview", "inbox", "channel", "app", "usage"],
   providers: ["providers", "usage", "execution-targets", "overview", "inbox"],
   settings: ["settings"],
   notifications: ["notifications"],
@@ -41,14 +42,17 @@ const BY_KIND: Record<string, readonly string[]> = {
   artifacts: ["artifacts"],
   tokens: ["tokens"],
   factory: ["factory"],
+  knowledge: ["knowledge", "workspaces", "projects"],
   audit: ["audit"],
+  plugins: ["plugins"],
 };
 
 export function topicOfEvent(e: Pick<AmcEvent, "event_type" | "session_id" | "task_id" | "agent_id" | "workspace_id">): Topic {
   const group = e.event_type.split(".")[0] ?? "";
   return {
     roots: ["events", ...(BY_GROUP[group] ?? [])],
-    scope: { session_id: e.session_id, task_id: e.task_id, agent_id: e.agent_id, workspace_id: e.workspace_id ?? undefined },
+    // The page of a workflow shows the changes of its stages too, and the event names only the stage.
+    scope: { session_id: e.session_id, task_id: group === "permission" ? undefined : e.task_id, agent_id: e.agent_id, workspace_id: e.workspace_id ?? undefined },
   };
 }
 

@@ -126,7 +126,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Create a one-time login code (admin token; used by "amc login") */
+        /**
+         * Create a one-time login code (admin token; used by "amc login")
+         * @description On a server without a login only the app may do this (Sec-Fetch-Site: same-origin); another caller needs an admin token, else 403.
+         */
         post: {
             parameters: {
                 query?: never;
@@ -406,6 +409,7 @@ export interface paths {
         };
         options?: never;
         head?: never;
+        /** @description On a server without a login only the app may change default_permission_mode (Sec-Fetch-Site: same-origin); another caller needs an admin token, else 403. */
         patch: {
             parameters: {
                 query?: never;
@@ -755,6 +759,124 @@ export interface paths {
                             directory: string;
                             scan: components["schemas"]["FolderScan"];
                         };
+                    };
+                };
+                default: components["responses"]["Error"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/machines/{id}/power": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["id"];
+            };
+            cookie?: never;
+        };
+        /** What can be switched off or put to sleep on this machine, what runs on it, and the latest requests */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: components["parameters"]["id"];
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description ok */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["MachinePower"];
+                    };
+                };
+                default: components["responses"]["Error"];
+            };
+        };
+        put?: never;
+        /**
+         * Sleep, shut down or restart the machine after a delay in which it can be cancelled
+         * @description Only a person: an admin token, or on a server without a login the app (Sec-Fetch-Site: same-origin), else 403. 409 power_runs_changed when a run is active that is not in execution_ids.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: components["parameters"]["id"];
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        action: components["schemas"]["PowerAction"];
+                        /** @description The active runs that the person saw in the confirmation. May be empty */
+                        execution_ids: string[];
+                    };
+                };
+            };
+            responses: {
+                /** @description accepted */
+                202: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["PowerRequest"];
+                    };
+                };
+                default: components["responses"]["Error"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/machines/{id}/power/{request_id}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["id"];
+                request_id: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Cancel a request. 409 when it is being carried out or over */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: components["parameters"]["id"];
+                    request_id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description ok */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["PowerRequest"];
                     };
                 };
                 default: components["responses"]["Error"];
@@ -1739,6 +1861,57 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/tasks/{id}/permission-mode": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["id"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Change the permission mode of a task, also while its agent runs
+         * @description The answer says what happened: PENDING (sent to the running agent, not confirmed yet), APPLIED (the queued run starts with it, or the provider confirmed it) or NEXT_RUN (it counts from the next run). For a task in stages it counts for all its stages, also completed ones, which can be sent back. While a stage works, its outcome decides: the other stages and queued runs change with it, and FAILED changes nothing. Each stage that got the mode this way has a change of its own in its permission_changes; the workflow shows it once. On a server without a login only the app may do this (Sec-Fetch-Site: same-origin); another caller needs an admin token, else 403. The same is true for a changed permission_mode in PATCH /tasks/{id}, a message or a resume. 409: this is the mode already, another change is on its way, or this is a conversation with the assistant.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: components["parameters"]["id"];
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        /** @description ID of a mode of the provider, from permission.modes of the task */
+                        permission_mode: string;
+                    };
+                };
+            };
+            responses: {
+                /** @description ok */
+                202: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["PermissionChange"];
+                    };
+                };
+                default: components["responses"]["Error"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/tasks/{id}/messages/{message_id}": {
         parameters: {
             query?: never;
@@ -2374,7 +2547,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Approve or reject. 409 if it is not decidable, already resolved or expired */
+        /**
+         * Approve or reject. 409 if it is not decidable, already resolved or expired
+         * @description On a server without a login only the app may do this (Sec-Fetch-Site: same-origin); another caller needs an admin token, else 403.
+         */
         post: {
             parameters: {
                 query?: never;
@@ -2625,6 +2801,7 @@ export interface paths {
             };
         };
         put?: never;
+        /** @description On a server without a login only the app may do this (Sec-Fetch-Site: same-origin); another caller needs an admin token, else 403. */
         post: {
             parameters: {
                 query?: never;
@@ -3606,6 +3783,1751 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/knowledge": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The knowledge sources of the workspaces and projects, the last look at them, and what is wrong with them */
+        get: {
+            parameters: {
+                query?: {
+                    workspace_id?: components["parameters"]["workspace_id"];
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description ok */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["KnowledgeOverview"];
+                    };
+                };
+                default: components["responses"]["Error"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/knowledge/check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Ask the machines to look at the sources again
+         * @description A machine that is offline or does not answer leaves its sources as they were: unchecked, or with the older look.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        workspace_id: string;
+                        /** Format: uuid */
+                        machine_id?: string | null;
+                    };
+                };
+            };
+            responses: {
+                /** @description ok */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["KnowledgeOverview"];
+                    };
+                };
+                default: components["responses"]["Error"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/knowledge/search": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Search the documents of a workspace or a project
+         * @description Give workspace_id or project_id; a project also has the sources of its workspace. Only their registered sources are searched, on the machines that have them. All words must be in a document. Words without accents find accented ones too. Files with secrets are never searched.
+         */
+        get: {
+            parameters: {
+                query: {
+                    q: string;
+                    workspace_id?: string;
+                    project_id?: string;
+                    /** @description Only this machine */
+                    machine_id?: string;
+                    /** @description Only below this full path, which must be below a source */
+                    path?: string;
+                    /** @description next of the page before, with the same question */
+                    cursor?: string;
+                    limit?: number;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description ok */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["KnowledgeSearch"];
+                    };
+                };
+                default: components["responses"]["Error"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/knowledge/toc": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Documents below a registered source with their first headings, or all headings of one document */
+        get: {
+            parameters: {
+                query: {
+                    machine_id: string;
+                    path: string;
+                    /** @description next of the page before */
+                    cursor?: string;
+                    /** @description Documents, or headings of one document */
+                    limit?: number;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description ok */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["KnowledgeToc"];
+                    };
+                };
+                default: components["responses"]["Error"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/knowledge/folder": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The entries of a folder below a registered source, up to 1000 at a time */
+        get: {
+            parameters: {
+                query: {
+                    machine_id: string;
+                    path: string;
+                    /** @description next of the page before */
+                    offset?: number;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description ok */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["KnowledgeFolder"];
+                    };
+                };
+                default: components["responses"]["Error"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/knowledge/document": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The text of a document below a registered source. Files with secrets are never returned
+         * @description With from_line or lines it is a part of the document, at most 40000 characters. 409 with the code indexing: the document is new or changed and the machine still looks at it; ask again.
+         */
+        get: {
+            parameters: {
+                query: {
+                    machine_id: string;
+                    path: string;
+                    /** @description From 1 */
+                    from_line?: number;
+                    /** @description Bytes from the start of from_line, inside a very long line */
+                    from_offset?: number;
+                    /** @description 400 if not given */
+                    lines?: number;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description ok */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["KnowledgeDocument"];
+                    };
+                };
+                default: components["responses"]["Error"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/knowledge/imports": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Upload documents or one zip. Nothing is written to a machine yet
+         * @description The file name of a part may hold a relative path. One zip of an export is a bundle; a plain zip is taken as files. 400 refuses a whole zip that is not safe. There is no limit of size or number; 507 with the code no_space and needed and free: the disk of the server is too full.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "multipart/form-data": {
+                        file: string[];
+                    };
+                };
+            };
+            responses: {
+                /** @description ok */
+                201: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["KnowledgeImport"];
+                    };
+                };
+                /** @description It takes longer. Ask for the item until its state is READY or FAILED */
+                202: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["KnowledgeImport"];
+                    };
+                };
+                default: components["responses"]["Error"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/knowledge/imports/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["id"];
+            };
+            cookie?: never;
+        };
+        /** An upload that is still there */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: components["parameters"]["id"];
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description ok */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["KnowledgeImport"];
+                    };
+                };
+                default: components["responses"]["Error"];
+            };
+        };
+        put?: never;
+        post?: never;
+        /** Forget an upload. This also stops the work on it */
+        delete: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: components["parameters"]["id"];
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description ok */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                default: components["responses"]["Error"];
+            };
+        };
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/knowledge/imports/{id}/files": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["id"];
+            };
+            cookie?: never;
+        };
+        /**
+         * All files of an upload, all that were left out, or all of its last preview, in pages
+         * @description 409 with the code changed: for part plan, digest is not that of the last preview.
+         */
+        get: {
+            parameters: {
+                query?: {
+                    part?: "files" | "excluded" | "plan";
+                    /** @description next of the page before */
+                    after?: number;
+                    limit?: number;
+                    /** @description true: only files that could not be searched for secrets */
+                    unscanned?: boolean;
+                    /** @description Only for part plan */
+                    action?: "create" | "same" | "skip" | "replace" | "copy" | "refused";
+                    /** @description Of the preview; needed for part plan */
+                    digest?: string;
+                };
+                header?: never;
+                path: {
+                    id: components["parameters"]["id"];
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description ok */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["KnowledgeFileRows"];
+                    };
+                };
+                default: components["responses"]["Error"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/knowledge/imports/{id}/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["id"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** What the import would do. Nothing changes */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: components["parameters"]["id"];
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["KnowledgeImportInput"];
+                };
+            };
+            responses: {
+                /** @description ok */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["KnowledgeImportPreview"];
+                    };
+                };
+                default: components["responses"]["Error"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/knowledge/imports/{id}/apply": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["id"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Write the files and add the sources
+         * @description 409 with the code changed: the digest is not that of the present state. Look at the preview again. If the machine needs long, the change is still APPLYING in the answer.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: components["parameters"]["id"];
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["KnowledgeImportInput"] & {
+                        /** @description From the preview */
+                        digest: string;
+                    };
+                };
+            };
+            responses: {
+                /** @description ok */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            change: components["schemas"]["KnowledgeChange"];
+                            overview?: components["schemas"]["KnowledgeOverview"];
+                        };
+                    };
+                };
+                default: components["responses"]["Error"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/knowledge/exports": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Collect sources into a zip */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        workspace_id: string;
+                        include_workspace?: boolean;
+                        /** @description null: all projects */
+                        project_ids?: string[] | null;
+                    };
+                };
+            };
+            responses: {
+                /** @description ok */
+                201: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["KnowledgeExport"];
+                    };
+                };
+                /** @description It takes longer. Ask for the item until its state is READY or FAILED */
+                202: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["KnowledgeExport"];
+                    };
+                };
+                default: components["responses"]["Error"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/knowledge/exports/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["id"];
+            };
+            cookie?: never;
+        };
+        /** An export that is still there */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: components["parameters"]["id"];
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description ok */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["KnowledgeExport"];
+                    };
+                };
+                default: components["responses"]["Error"];
+            };
+        };
+        put?: never;
+        post?: never;
+        /** Forget an export. This also stops the work on it */
+        delete: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: components["parameters"]["id"];
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description ok */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                default: components["responses"]["Error"];
+            };
+        };
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/knowledge/exports/{id}/files": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["id"];
+            };
+            cookie?: never;
+        };
+        /** All files of an export, or all that were left out, in pages */
+        get: {
+            parameters: {
+                query?: {
+                    part?: "files" | "excluded";
+                    /** @description next of the page before */
+                    after?: number;
+                    limit?: number;
+                    /** @description true: only files that could not be searched for secrets */
+                    unscanned?: boolean;
+                };
+                header?: never;
+                path: {
+                    id: components["parameters"]["id"];
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description ok */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["KnowledgeFileRows"];
+                    };
+                };
+                default: components["responses"]["Error"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/knowledge/exports/{id}/content": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["id"];
+            };
+            cookie?: never;
+        };
+        /** Download the zip */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: components["parameters"]["id"];
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The zip */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/zip": string;
+                    };
+                };
+                default: components["responses"]["Error"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/knowledge/changes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Changes of files that Mission Control made, newest first */
+        get: {
+            parameters: {
+                query?: {
+                    workspace_id?: components["parameters"]["workspace_id"];
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description ok */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            items: components["schemas"]["KnowledgeChange"][];
+                        };
+                    };
+                };
+                default: components["responses"]["Error"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/knowledge/changes/{id}/undo": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["id"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Restore the files and the list of sources. 409 when a file changed since */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: components["parameters"]["id"];
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description ok */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["KnowledgeChange"];
+                    };
+                };
+                /** @description The machine needs longer or did not answer yet. The undo goes on, and undoing is true until it ends */
+                202: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["KnowledgeChange"];
+                    };
+                };
+                default: components["responses"]["Error"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/knowledge/tidy": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Proposals to tidy a source, newest first */
+        get: {
+            parameters: {
+                query?: {
+                    workspace_id?: components["parameters"]["workspace_id"];
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description ok */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            items: components["schemas"]["KnowledgeTidy"][];
+                        };
+                    };
+                };
+                default: components["responses"]["Error"];
+            };
+        };
+        put?: never;
+        /** Collect the texts of a source for an AI. Nothing goes to an AI yet */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        target: components["schemas"]["KnowledgeTarget"];
+                        /** @description The path of a source that is a folder */
+                        path: string;
+                        /** Format: uuid */
+                        machine_id?: string | null;
+                        note?: string;
+                        language?: string;
+                        provider?: string;
+                        model?: string;
+                    };
+                };
+            };
+            responses: {
+                /** @description ok */
+                201: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["KnowledgeTidy"];
+                    };
+                };
+                default: components["responses"]["Error"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/knowledge/tidy/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["id"];
+            };
+            cookie?: never;
+        };
+        /** One proposal */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: components["parameters"]["id"];
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description ok */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["KnowledgeTidy"];
+                    };
+                };
+                default: components["responses"]["Error"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/knowledge/tidy/{id}/start": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["id"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Send the listed texts to the AI
+         * @description Only a person: an admin token, or on a server without a login the app (Sec-Fetch-Site: same-origin), else 403.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: components["parameters"]["id"];
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description ok */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["KnowledgeTidy"];
+                    };
+                };
+                default: components["responses"]["Error"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/knowledge/tidy/{id}/apply": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["id"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Carry out the proposal that the person saw
+         * @description Only a person, as for start. 409 with the code changed: the files are not those of the proposal any more.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: components["parameters"]["id"];
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        digest: string;
+                    };
+                };
+            };
+            responses: {
+                /** @description ok */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["KnowledgeTidy"];
+                    };
+                };
+                default: components["responses"]["Error"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/knowledge/tidy/{id}/discard": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["id"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Drop a proposal and its copies of the texts */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: components["parameters"]["id"];
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description ok */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["KnowledgeTidy"];
+                    };
+                };
+                default: components["responses"]["Error"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/plugins": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The plugins of the machines, as their collectors last reported them
+         * @description Never holds the value of a secret.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description ok */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            items: components["schemas"]["Plugin"][];
+                        };
+                    };
+                };
+                default: components["responses"]["Error"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/plugins/check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Ask a machine to look at its plugins again */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        machine_id: string;
+                    };
+                };
+            };
+            responses: {
+                /** @description ok */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            items: components["schemas"]["Plugin"][];
+                        };
+                    };
+                };
+                /** @description forbidden: not an administrator, or the call does not come from the app */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+                /** @description not_found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+                /** @description offline: the machine is not connected, nothing changed; refused: the collector could not do it; update_collector: it is too old for plugins; no_answer: it did not answer in time and the change may still happen */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+                default: components["responses"]["Error"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/plugins/imports": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Import a plugin, or a new version of one, from a zip
+         * @description The plugin is always off until the person approves it on the machine. A plugin that breaks a rule is not an error of the call: the answer is 200, plugin is null and issues says why.
+         */
+        post: {
+            parameters: {
+                query: {
+                    machine_id: string;
+                    /** @description The ID of the plugin that this is a new version of */
+                    replace?: string;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/zip": string;
+                };
+            };
+            responses: {
+                /** @description ok */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["PluginImport"];
+                    };
+                };
+                /** @description forbidden: not an administrator, or the call does not come from the app */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+                /** @description not_found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+                /** @description key_taken: another plugin of the machine has this key; or name_differs: replace names a plugin with another name; offline: the machine is not connected, nothing changed; refused: the collector could not do it; update_collector: it is too old for plugins; no_answer: it did not answer in time and the change may still happen */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+                /** @description too_large: the zip is larger than 32 MB */
+                413: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+                default: components["responses"]["Error"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/plugins/choose-folder": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Import a plugin from a folder that the person chooses in a window on the machine
+         * @description It can take three minutes. Answers like an import, or with cancelled true if the person closed the window.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        machine_id: string;
+                        /**
+                         * Format: uuid
+                         * @description The ID of the plugin that this is a new version of
+                         */
+                        replace?: string | null;
+                        language?: string;
+                    };
+                };
+            };
+            responses: {
+                /** @description ok */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["PluginImport"];
+                    };
+                };
+                /** @description forbidden: not an administrator, or the call does not come from the app */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+                /** @description not_found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+                /** @description no_window: the machine cannot show a window; or key_taken, name_differs; offline: the machine is not connected, nothing changed; refused: the collector could not do it; update_collector: it is too old for plugins; no_answer: it did not answer in time and the change may still happen */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+                default: components["responses"]["Error"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/plugins/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["id"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Remove a plugin with its files, configuration and secrets from the machine */
+        delete: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: components["parameters"]["id"];
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description ok */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description forbidden: not an administrator, or the call does not come from the app */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+                /** @description not_found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+                /** @description in_use: a run uses it; offline: the machine is not connected, nothing changed; refused: the collector could not do it; update_collector: it is too old for plugins; no_answer: it did not answer in time and the change may still happen */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+                default: components["responses"]["Error"];
+            };
+        };
+        options?: never;
+        head?: never;
+        /**
+         * Change the key, the configuration or the secrets of a plugin
+         * @description A change of config takes the approval away. A secret is only written: null removes it, and no answer returns it.
+         */
+        patch: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: components["parameters"]["id"];
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["PluginPatch"];
+                };
+            };
+            responses: {
+                /** @description ok */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Plugin"];
+                    };
+                };
+                /** @description invalid: fields names every value that is not valid */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+                /** @description forbidden: not an administrator, or the call does not come from the app */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+                /** @description not_found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+                /** @description key_taken; offline: the machine is not connected, nothing changed; refused: the collector could not do it; update_collector: it is too old for plugins; no_answer: it did not answer in time and the change may still happen */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+                default: components["responses"]["Error"];
+            };
+        };
+        trace?: never;
+    };
+    "/plugins/{id}/approve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["id"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Ask the person for an approval, in a window on the machine
+         * @description The call alone approves nothing. It can take three minutes.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: components["parameters"]["id"];
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["PluginApprove"];
+                };
+            };
+            responses: {
+                /** @description ok */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Plugin"];
+                    };
+                };
+                /** @description invalid: allow names a tool that the plugin does not declare as read_only */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+                /** @description forbidden: not an administrator, or the call does not come from the app */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+                /** @description not_found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+                /** @description declined: the person said no or did not answer; digest_changed: the plugin is not what the page showed; needs_config: a required value is missing; no_window: the machine cannot show a window, use the terminal; offline: the machine is not connected, nothing changed; refused: the collector could not do it; update_collector: it is too old for plugins; no_answer: it did not answer in time and the change may still happen */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+                default: components["responses"]["Error"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/plugins/{id}/scope": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["id"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Switch a plugin on or off for everything, a workspace or a project
+         * @description Without workspace_id and project_id: everywhere. A project goes before its workspace, a workspace before everywhere. null removes the setting, so that the wider one counts. It counts from the next start of an agent.
+         */
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: components["parameters"]["id"];
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["PluginScopeInput"];
+                };
+            };
+            responses: {
+                /** @description ok */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Plugin"];
+                    };
+                };
+                /** @description invalid: both workspace_id and project_id are given */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+                /** @description forbidden: not an administrator, or the call does not come from the app */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+                /** @description not_found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+                /** @description needs_approval: only an approved plugin can be switched on */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+                default: components["responses"]["Error"];
+            };
+        };
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/plugins/{id}/test": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["id"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Start the tool server once and compare its tools with the declared ones
+         * @description Calls no tool. A server that does not start is an answer with error.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: components["parameters"]["id"];
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description ok */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["PluginTest"];
+                    };
+                };
+                /** @description forbidden: not an administrator, or the call does not come from the app */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+                /** @description not_found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+                /** @description needs_approval: only an approved plugin is started; offline: the machine is not connected, nothing changed; refused: the collector could not do it; update_collector: it is too old for plugins; no_answer: it did not answer in time and the change may still happen */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+                default: components["responses"]["Error"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/collector/register": {
         parameters: {
             query?: never;
@@ -3831,6 +5753,251 @@ export interface paths {
                          * @description PNG, for capture_page
                          */
                         picture?: string;
+                        /** @description The answer to a knowledge command: Answer in internal/knowledge */
+                        knowledge?: Record<string, never>;
+                        /** @description The answer to a plugin command: Ack in internal/plugin */
+                        plugin?: Record<string, never>;
+                    };
+                };
+            };
+            responses: {
+                /** @description ok */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                default: components["responses"]["Error"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/collector/knowledge/{command_id}/bundle": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                command_id: string;
+            };
+            cookie?: never;
+        };
+        /** The zip of an open knowledge command. Only for the machine that was asked */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    command_id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The zip */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/zip": string;
+                    };
+                };
+                default: components["responses"]["Error"];
+            };
+        };
+        put?: never;
+        /** The files that an open knowledge command asked for. Only from the machine that was asked */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    command_id: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/zip": string;
+                };
+            };
+            responses: {
+                /** @description ok */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                default: components["responses"]["Error"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/collector/knowledge/{command_id}/progress": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                command_id: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** The machine still works on an open knowledge command. 410 means that nobody waits for it any more */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    command_id: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        files?: number;
+                        bytes?: number;
+                    };
+                };
+            };
+            responses: {
+                /** @description ok */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                default: components["responses"]["Error"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/collector/plugins/{command_id}/bundle": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                command_id: string;
+            };
+            cookie?: never;
+        };
+        /** The zip of an open plugin command. Only for the machine that was asked */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    command_id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The zip */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/zip": string;
+                    };
+                };
+                default: components["responses"]["Error"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/collector/power/{id}/begin": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["id"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Ask at execute_at whether to run the command. Anything but go means do not run it */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: components["parameters"]["id"];
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description ok */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            go: boolean;
+                        };
+                    };
+                };
+                default: components["responses"]["Error"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/collector/power/{id}/result": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["id"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: components["parameters"]["id"];
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        ok: boolean;
+                        error?: string;
                     };
                 };
             };
@@ -3981,7 +6148,7 @@ export interface paths {
                     content: {
                         "application/json": {
                             /** @enum {string} */
-                            status: "PENDING" | "APPROVED" | "REJECTED" | "EXPIRED" | "RESOLVED_EXTERNALLY";
+                            status: "PENDING" | "APPROVED" | "REJECTED" | "EXPIRED" | "RESOLVED_EXTERNALLY" | "WITHDRAWN";
                             reason?: string;
                         };
                     };
@@ -4164,6 +6331,142 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/profile/export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * The setup of this Mission Control as one file for another one
+         * @description Never holds tokens, the Telegram configuration, environment values or sessions. Texts that look like secrets are hidden and listed in redacted.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["ProfileExportInput"];
+                };
+            };
+            responses: {
+                /** @description ok */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProfileExport"];
+                    };
+                };
+                default: components["responses"]["Error"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/profile/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * What the import of a file would do. Changes nothing
+         * @description Also accepts the older files with only roles or only workflows. A newer format version is refused with 400.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["ProfileInput"];
+                };
+            };
+            responses: {
+                /** @description ok */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProfilePreview"];
+                    };
+                };
+                default: components["responses"]["Error"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/profile/import": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Import a file exactly as the preview showed it, all or nothing
+         * @description Only a person may do this. Answers 409 with the code "changed" when the file, the paths, the choices or the setup here differ from the preview with this digest.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["ProfileInput"] & {
+                        digest: string;
+                    };
+                };
+            };
+            responses: {
+                /** @description ok */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            results: components["schemas"]["ProfileResult"][];
+                        };
+                    };
+                };
+                default: components["responses"]["Error"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -4175,6 +6478,9 @@ export interface components {
                 fields?: {
                     [key: string]: string;
                 };
+                /** @description Bytes, with the code no_space */
+                needed?: number;
+                free?: number;
             };
         };
         Me: {
@@ -4452,6 +6758,63 @@ export interface components {
             /** Format: date-time */
             created_at: string;
             health: components["schemas"]["CollectorHealth"];
+            /** @description The open power request of this machine */
+            power: components["schemas"]["PowerRequest"] | null;
+        };
+        /** @enum {string} */
+        PowerAction: "sleep" | "shutdown" | "restart";
+        PowerTask: {
+            /** Format: uuid */
+            execution_id: string;
+            /** Format: uuid */
+            task_id: string;
+            title: string;
+            status: string;
+        };
+        PowerRequest: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            machine_id: string;
+            machine_name: string;
+            action: components["schemas"]["PowerAction"];
+            /**
+             * @description DONE: the operating system accepted the command, not that the machine is off
+             * @enum {string}
+             */
+            status: "REQUESTED" | "COUNTDOWN" | "RUNNING" | "DONE" | "FAILED" | "UNKNOWN" | "CANCELLED" | "EXPIRED";
+            requested_by: string;
+            /** @enum {string} */
+            via: "web" | "assistant" | "telegram" | "api";
+            /** Format: date-time */
+            requested_at: string;
+            /** Format: date-time */
+            execute_at: string;
+            /** Format: date-time */
+            resolved_at: string | null;
+            error: string | null;
+            /** @description What ran when it was asked */
+            tasks: components["schemas"]["PowerTask"][];
+        };
+        MachinePower: {
+            /** Format: uuid */
+            machine_id: string;
+            machine_name: string;
+            connected: boolean;
+            /** @description What works now */
+            actions: components["schemas"]["PowerAction"][];
+            reason: ("offline" | "unsupported" | "disabled" | "collector_outdated") | null;
+            delay_sec: number;
+            tasks: components["schemas"]["PowerTask"][];
+            /** @description Other sessions that work there now and were not started by Mission Control */
+            sessions: {
+                /** Format: uuid */
+                id: string;
+                title: string | null;
+            }[];
+            active: components["schemas"]["PowerRequest"] | null;
+            /** @description The last 10, newest first */
+            recent: components["schemas"]["PowerRequest"][];
         };
         CollectorHealth: {
             queued_events?: number;
@@ -4466,6 +6829,12 @@ export interface components {
             allowed_roots?: string[];
             /** @enum {string} */
             capture?: "metadata" | "standard";
+            /** @description Absent: the collector is too old */
+            power?: {
+                actions: components["schemas"]["PowerAction"][];
+                /** @enum {string} */
+                reason: "" | "unsupported" | "disabled";
+            };
             last_error?: string;
             app_dir?: string;
             update?: components["schemas"]["AppUpdate"];
@@ -4615,6 +6984,14 @@ export interface components {
                 tier?: string;
             }[];
             efforts: string[];
+            /** @description The provider can ask the person during a run */
+            approvals: boolean;
+            /** @description The provider can run the assistant */
+            assistant: boolean;
+            /** @description A run can work in a new Git worktree */
+            worktrees: boolean;
+            /** @description A run takes sub-agent definitions */
+            agent_definitions: boolean;
         };
         Usage: {
             input_tokens: number;
@@ -4841,7 +7218,428 @@ export interface components {
         KnowledgeSource: {
             /** @description Below the root, or a full path */
             path: string;
+            /** @description What it holds and when to read it */
             about: string;
+            title?: string;
+            /** @description Sources of one group stand together */
+            group?: string;
+            /** @description Agents look here first */
+            first?: boolean;
+        };
+        KnowledgeTarget: {
+            /** @enum {string} */
+            kind: "workspace" | "project";
+            /** Format: uuid */
+            id: string;
+        };
+        KnowledgeExcluded: {
+            path: string;
+            /** @enum {string} */
+            reason: "secret_name" | "secret_content" | "type" | "too_large" | "link" | "hidden" | "agent_instructions" | "outside" | "unreadable" | "unsafe_path" | "other_machine" | "unsearchable" | "too_deep";
+            /** @description The kind of the pattern and the line, never the secret */
+            detail?: string;
+        };
+        KnowledgeFile: {
+            path: string;
+            title: string;
+            bytes: number;
+        };
+        /** @description The last look of a machine at a source */
+        KnowledgeCheck: {
+            /** Format: uuid */
+            machine_id: string;
+            machine_name: string;
+            /** Format: date-time */
+            checked_at: string;
+            /** @enum {string} */
+            status: "ok" | "missing" | "outside" | "empty" | "secret" | "unreadable";
+            /** @enum {string|null} */
+            kind: "directory" | "file" | null;
+            documents: number;
+            bytes: number;
+            index: string | null;
+            outline: components["schemas"]["KnowledgeFile"][];
+            truncated: boolean;
+            reason: string | null;
+            /** @description Documents that were not searched for secrets to their end, or not at all, as a PDF */
+            unsearched: number;
+            /** @description Some of them only wait for their turn. The source is looked at again */
+            searching: boolean;
+        };
+        KnowledgeEntry: {
+            path: string;
+            about: string;
+            title: string;
+            group: string;
+            first: boolean;
+            full_path: string | null;
+            check: components["schemas"]["KnowledgeCheck"] | null;
+        };
+        KnowledgeScope: {
+            /** @enum {string} */
+            kind: "workspace" | "project";
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            workspace_id: string;
+            name: string;
+            root: string | null;
+            /** Format: uuid */
+            machine_id: string | null;
+            machine_name: string | null;
+            entries: components["schemas"]["KnowledgeEntry"][];
+        };
+        KnowledgePlace: {
+            /** @enum {string} */
+            scope_kind: "workspace" | "project";
+            /** Format: uuid */
+            scope_id: string;
+            path: string;
+        };
+        KnowledgeIssue: {
+            /** @enum {string} */
+            kind: "missing" | "outside" | "empty" | "unreadable" | "secret" | "duplicate_path" | "duplicate_content" | "nested" | "no_about" | "no_index" | "unchecked";
+            /** @enum {string} */
+            severity: "error" | "warning" | "hint";
+            /** @enum {string} */
+            scope_kind: "workspace" | "project";
+            /** Format: uuid */
+            scope_id: string;
+            path: string;
+            other: components["schemas"]["KnowledgePlace"] | null;
+            detail: string | null;
+        };
+        KnowledgeOverview: {
+            scopes: components["schemas"]["KnowledgeScope"][];
+            issues: components["schemas"]["KnowledgeIssue"][];
+        };
+        KnowledgeFolder: {
+            path: string;
+            entries: {
+                name: string;
+                path: string;
+                /** @enum {string} */
+                kind: "directory" | "file";
+                bytes: number;
+                title: string;
+                /** @description Why it cannot be read here */
+                excluded: string | null;
+                /** @description It was not searched for secrets to its end, or not at all */
+                unsearched: boolean;
+                /** @description It waits for its turn to be searched */
+                searching: boolean;
+            }[];
+            truncated: boolean;
+            /** @description The offset of the next page. Not there: this is the last one */
+            next?: number;
+        };
+        KnowledgeDocument: {
+            path: string;
+            name: string;
+            bytes: number;
+            sha256: string | null;
+            mime: string;
+            text: string | null;
+            /** @description There is more after this text */
+            truncated: boolean;
+            excluded: components["schemas"]["KnowledgeExcluded"] | null;
+            /** @description This and the next ones: only of a part */
+            from_line?: number;
+            from_offset?: number;
+            total_lines?: number;
+            /** @description Go on here. null: the end */
+            next_line?: number | null;
+            /** @description Give it as from_offset together with next_line */
+            next_offset?: number | null;
+        };
+        KnowledgeSearch: {
+            hits: {
+                /** Format: uuid */
+                machine_id: string;
+                path: string;
+                line: number;
+                /** @description Only in a very long line: give it as from_offset */
+                offset?: number;
+                /** @description The nearest one above, or empty */
+                heading: string;
+                snippet: string;
+                /** @description At the last hit of a document: how many other lines match */
+                more?: number;
+            }[];
+            /** @description Everything was searched. false without next: files are not indexed yet, or a source is not there */
+            complete: boolean;
+            indexing: components["schemas"]["KnowledgeIndexing"];
+            /** @description Files that hold a secret, could not be checked, or are links */
+            skipped: number;
+            /** @description Files without text, such as PDF and pictures */
+            not_searchable: number;
+            unavailable: {
+                path: string;
+                /** Format: uuid */
+                machine_id: string | null;
+                machine_name: string | null;
+                /** @enum {string} */
+                reason: "offline" | "no_answer" | "unreadable";
+            }[];
+            /**
+             * @description without_accents: the words were found only without their accents
+             * @enum {string|null}
+             */
+            matched: "without_accents" | null;
+            /** @description Give it as cursor for more */
+            next: string | null;
+        };
+        /** @description How many files are ready, on the machines that this page asked */
+        KnowledgeIndexing: {
+            done: number;
+            total: number;
+        };
+        KnowledgeToc: {
+            files: {
+                path: string;
+                title: string;
+                size: number;
+                /** @description 0 if it has no text */
+                lines: number;
+                searchable: boolean;
+                headings: {
+                    level: number;
+                    text: string;
+                    line: number;
+                }[];
+                headings_total: number;
+            }[];
+            complete: boolean;
+            indexing: components["schemas"]["KnowledgeIndexing"];
+            skipped: number;
+            next: string | null;
+        };
+        KnowledgeBundleSource: {
+            key: string;
+            /** @enum {string} */
+            kind: "directory" | "file";
+            /** @enum {string} */
+            scope: "workspace" | "project";
+            project: string;
+            title: string;
+            about: string;
+            group: string;
+            first: boolean;
+            /** @description Number of files */
+            files: number;
+        };
+        /** @description files and excluded have the first 200; the rest is at /knowledge/imports/{id}/files */
+        KnowledgeImport: {
+            /** Format: uuid */
+            id: string;
+            /** @enum {string} */
+            kind: "bundle" | "files";
+            name: string;
+            bytes: number;
+            /**
+             * Format: date-time
+             * @description A day after the work on it ended
+             */
+            expires_at: string;
+            from: {
+                workspace: string;
+                /** Format: date-time */
+                exported_at: string;
+            } | null;
+            sources: components["schemas"]["KnowledgeBundleSource"][];
+            files: {
+                path: string;
+                bytes: number;
+                /** @description Its content could not be searched for secrets */
+                unscanned: boolean;
+            }[];
+            excluded: components["schemas"]["KnowledgeExcluded"][];
+            files_total: number | null;
+            /**
+             * @description Until READY only id, name, state, done_files, done_bytes, total_bytes, error and expires_at mean something
+             * @enum {string}
+             */
+            state: "WORKING" | "READY" | "FAILED";
+            done_files: number;
+            done_bytes: number;
+            /** @description null: not known */
+            total_bytes: number | null;
+            error: string | null;
+            excluded_total: number | null;
+            unscanned_total: number | null;
+        };
+        KnowledgeFileRows: {
+            items: {
+                n: number;
+                path: string;
+                to: string | null;
+                /** @enum {string|null} */
+                action: "create" | "same" | "skip" | "replace" | "copy" | "refused" | null;
+                reason: string | null;
+                detail: string | null;
+                bytes: number | null;
+                unscanned: boolean | null;
+            }[];
+            /** @description Give it as after for more. null: this is the last page */
+            next: number | null;
+            /** @description Of this part and filter */
+            total: number;
+        };
+        KnowledgeImportInput: {
+            target: components["schemas"]["KnowledgeTarget"];
+            /** Format: uuid */
+            machine_id: string;
+            /** @description The full path of the folder that gets the files */
+            folder: string;
+            /** @enum {string} */
+            on_conflict: "skip" | "replace" | "copy";
+        };
+        /** @description Of more than 200 files, files has 200: the refused ones first, then those that are replaced. The rest is at /knowledge/imports/{id}/files with part plan */
+        KnowledgeImportPreview: {
+            digest: string;
+            folder: string;
+            files: {
+                path: string;
+                /** @description Below the folder */
+                to: string;
+                /** @enum {string} */
+                action: "create" | "same" | "skip" | "replace" | "copy" | "refused";
+                reason: string | null;
+                bytes: number;
+            }[];
+            files_total: number;
+            /** @description Number of files for each action that occurs */
+            counts: {
+                [key: string]: number;
+            };
+            sources: {
+                path: string;
+                title: string;
+                about: string;
+                group: string;
+                first: boolean;
+                /** @enum {string} */
+                action: "add" | "same" | "update";
+            }[];
+            problems: string[];
+        };
+        /** @description excluded and unscanned have the first 200; the rest is at /knowledge/exports/{id}/files */
+        KnowledgeExport: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            bytes: number;
+            files: number;
+            sources: components["schemas"]["KnowledgeBundleSource"][];
+            excluded: components["schemas"]["KnowledgeExcluded"][];
+            unscanned: string[];
+            /**
+             * Format: date-time
+             * @description A day after the work on it ended
+             */
+            expires_at: string;
+            /**
+             * @description Until READY only id, name, state, done_files, done_bytes, total_bytes, error and expires_at mean something
+             * @enum {string}
+             */
+            state: "WORKING" | "READY" | "FAILED";
+            done_files: number;
+            done_bytes: number;
+            /** @description null: not known */
+            total_bytes: number | null;
+            error: string | null;
+            excluded_total: number | null;
+            unscanned_total: number | null;
+        };
+        KnowledgeChange: {
+            /** Format: uuid */
+            id: string;
+            /** @enum {string} */
+            kind: "import" | "tidy";
+            target: components["schemas"]["KnowledgeTarget"];
+            name: string;
+            /** Format: uuid */
+            machine_id: string;
+            folder: string;
+            /** @enum {string} */
+            status: "APPLYING" | "APPLIED" | "UNDONE" | "FAILED";
+            /** @description FAILED, but some files may have changed. Undo puts them back */
+            unsure: boolean;
+            /** @description Undo was asked and the machine did not answer yet. It is asked again */
+            undoing: boolean;
+            /** @description Files that it writes or removes. null: not known */
+            files: number | null;
+            /** @description How many of them the machine has looked at while the change is APPLYING */
+            done_files: number;
+            created: number;
+            replaced: number;
+            deleted: number;
+            error: string | null;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            undone_at: string | null;
+        };
+        KnowledgeProposal: {
+            summary: string;
+            source: {
+                title: string;
+                about: string;
+                group: string;
+            };
+            operations: {
+                /** @enum {string} */
+                kind: "move" | "merge" | "split";
+                from: string[];
+                to: string[];
+                why: string;
+            }[];
+            documents: {
+                path: string;
+                title: string;
+                about: string;
+                group: string;
+            }[];
+            changes: {
+                path: string;
+                /** @description The path before a rename */
+                before: string | null;
+                /** @enum {string} */
+                action: "create" | "modify" | "delete" | "rename";
+                diff: string;
+                truncated: boolean;
+            }[];
+        };
+        KnowledgeTidy: {
+            /** Format: uuid */
+            id: string;
+            /** @enum {string} */
+            status: "PREPARED" | "RUNNING" | "READY" | "FAILED" | "APPLIED" | "UNDONE" | "DISCARDED";
+            target: components["schemas"]["KnowledgeTarget"];
+            path: string;
+            /** Format: uuid */
+            machine_id: string;
+            machine_name: string;
+            folder: string;
+            note: string;
+            provider: string | null;
+            model: string | null;
+            files: components["schemas"]["KnowledgeFile"][];
+            bytes: number;
+            excluded: components["schemas"]["KnowledgeExcluded"][];
+            error: string | null;
+            /** @description FAILED while it was applied, and some files may have changed. Undo the change change_id */
+            unsure: boolean;
+            /** Format: uuid */
+            task_id: string | null;
+            /** Format: uuid */
+            change_id: string | null;
+            digest: string | null;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            updated_at: string;
+            proposal: components["schemas"]["KnowledgeProposal"] | null;
         };
         FolderScan: {
             sources: {
@@ -4963,7 +7761,7 @@ export interface components {
         ActivityItem: {
             id: string;
             /** @enum {string} */
-            kind: "edited" | "read" | "searched" | "tested" | "ran" | "delegated" | "tool" | "said" | "asked" | "agent_started" | "agent_completed" | "agent_failed" | "run_started" | "run_ended" | "artifact";
+            kind: "edited" | "read" | "searched" | "tested" | "ran" | "delegated" | "tool" | "said" | "asked" | "agent_started" | "agent_completed" | "agent_failed" | "run_started" | "run_ended" | "artifact" | "permission_changed";
             /** @enum {string} */
             status: "RUNNING" | "COMPLETED" | "FAILED" | "INFO";
             /** Format: date-time */
@@ -4983,7 +7781,7 @@ export interface components {
             workspace_id: string | null;
             count: number;
             failed: number;
-            /** @description At most 5 files, commands or tools */
+            /** @description At most 5 files, commands or tools. For permission_changed the names of the mode before and the new one, or only the new one if the one before is not known */
             names: string[];
             text: string | null;
             error: string | null;
@@ -5264,9 +8062,67 @@ export interface components {
             executions: components["schemas"]["Execution"][];
             attachments: components["schemas"]["Attachment"][];
             revision_count: number;
+            /** @description null: a conversation with the assistant, or no provider or machine is chosen */
+            permission: components["schemas"]["PermissionState"] | null;
+            /** @description Newest first, at most 50. Also those of the stages of the task */
+            permission_changes: components["schemas"]["PermissionChange"][];
             /** @description What was written to the agents of this task in Mission Control */
             messages: components["schemas"]["TaskMessage"][];
             stages: components["schemas"]["StageTask"][];
+        };
+        /** @description One change of the permission mode of a task: who asked for it, and what became of it */
+        PermissionChange: {
+            /** Format: uuid */
+            id: string;
+            /**
+             * Format: uuid
+             * @description The task that the person asked for
+             */
+            task_id: string;
+            /**
+             * Format: uuid
+             * @description The run that it was meant for
+             */
+            execution_id: string | null;
+            from_mode: string | null;
+            to_mode: string;
+            requested_by: string;
+            /** @enum {string} */
+            via: "web" | "assistant" | "telegram" | "api";
+            /**
+             * @description PENDING: the provider has not confirmed it
+             * @enum {string}
+             */
+            status: "PENDING" | "APPLIED" | "NEXT_RUN" | "FAILED";
+            error: string | null;
+            /** @description It came with a message or a resume and counts for that run only. The task keeps its own mode */
+            one_run?: boolean;
+            /** @description Waiting requests for permission that were taken back, because the new mode decides about them */
+            withdrawn: number;
+            /** Format: date-time */
+            requested_at: string;
+            /** Format: date-time */
+            resolved_at: string | null;
+        };
+        PermissionState: {
+            /** @description The mode that counts now, or for the next run if none is active. null: not known */
+            mode: string | null;
+            /** @description The mode of the next run, if the active run has another one */
+            next_mode?: string | null;
+            /** @description What the provider offers, the most careful one first */
+            modes: {
+                id: string;
+                name: string;
+                description: string;
+            }[];
+            /**
+             * @description now: a run is active and can take a change
+             * @enum {string}
+             */
+            effect: "now" | "next_run";
+            /** @description Why a change counts only from the next run. Empty for now */
+            reason: string;
+            pending: components["schemas"]["PermissionChange"] | null;
         };
         TaskDependency: {
             /** Format: uuid */
@@ -5428,7 +8284,7 @@ export interface components {
             /** @description False: answer in the provider's own client */
             decidable: boolean;
             /** @enum {string} */
-            status: "PENDING" | "APPROVED" | "REJECTED" | "EXPIRED" | "RESOLVED_EXTERNALLY";
+            status: "PENDING" | "APPROVED" | "REJECTED" | "EXPIRED" | "RESOLVED_EXTERNALLY" | "WITHDRAWN";
             /** Format: date-time */
             requested_at: string;
             /** Format: date-time */
@@ -5593,7 +8449,18 @@ export interface components {
             /** Format: uuid */
             id: string;
             /** @enum {string} */
-            type: "run" | "cancel" | "message" | "choose_directory" | "scan_directory" | "update" | "capture_page";
+            type: "run" | "cancel" | "message" | "choose_directory" | "scan_directory" | "update" | "capture_page" | "permission_mode" | "power" | "knowledge" | "plugin";
+            /** @description For knowledge: Request in internal/knowledge */
+            knowledge?: Record<string, never>;
+            /** @description For plugin: Command in internal/plugin. It can hold secrets and is never logged */
+            plugin?: Record<string, never>;
+            action?: components["schemas"]["PowerAction"];
+            /** @description For power: what is left until the command may run */
+            delay_ms?: number;
+            /** @description contracts.ModeChange, for permission_mode. The command comes again until it is acknowledged; the outcome comes as the event permission.changed */
+            change?: {
+                [key: string]: unknown;
+            };
             /**
              * @description For capture_page
              * @enum {string}
@@ -5617,6 +8484,349 @@ export interface components {
             spec?: {
                 [key: string]: unknown;
             };
+        };
+        /**
+         * @description NEEDS_CONFIG: a required value is missing. PENDING: waits for the person. CHANGED: the files on the machine are not the approved ones
+         * @enum {string}
+         */
+        PluginStatus: "NEEDS_CONFIG" | "PENDING" | "APPROVED" | "CHANGED";
+        PluginIssue: {
+            /** @enum {string} */
+            code: "not_a_zip" | "too_large" | "too_many_files" | "zip_bomb" | "encrypted" | "unsafe_path" | "link" | "duplicate_name" | "secret_file" | "manifest_missing" | "manifest_invalid" | "field_invalid" | "tool_invalid" | "server_invalid" | "command_not_allowed" | "secret_in_args" | "secret_not_sensitive" | "unknown_config_key" | "unsupported_component";
+            /** @description The file or field. Empty: the whole plugin */
+            path: string;
+            message: string;
+        };
+        PluginConfigField: {
+            name: string;
+            /** @enum {string} */
+            type: "string" | "number" | "boolean" | "directory" | "file";
+            title: string;
+            description: string;
+            required: boolean;
+            /** @description A secret: it goes into secrets, not into config */
+            sensitive: boolean;
+            /** @description Absent: none */
+            default?: string | number | boolean;
+            options?: string[];
+            min?: number;
+            max?: number;
+        };
+        PluginTool: {
+            name: string;
+            description: string;
+            /** @description What the author says; not checked */
+            read_only: boolean;
+        };
+        /** @description What the author declares. It is information for the person and no sandbox */
+        PluginManifest: {
+            name: string;
+            display_name?: string;
+            version: string;
+            description: string;
+            author?: string;
+            homepage?: string;
+            license?: string;
+            /** @description Null: the author does not say which hosts it reaches */
+            hosts: string[] | null;
+            user_config: components["schemas"]["PluginConfigField"][];
+            tools: components["schemas"]["PluginTool"][];
+            permissions: {
+                /** @enum {string} */
+                files: "none" | "read" | "write";
+                commands: boolean;
+                reason: string;
+            };
+            server: {
+                name: string;
+                command: string;
+                args: string[];
+                env: {
+                    [key: string]: string;
+                };
+                /** @description The config field with a program outside the plugin that runs it. Empty: none */
+                external: string;
+            };
+        };
+        /** @description Both IDs null: everywhere */
+        PluginScope: {
+            /** Format: uuid */
+            workspace_id: string | null;
+            /** Format: uuid */
+            project_id: string | null;
+            enabled: boolean;
+            by: string;
+            via: string;
+            /** Format: date-time */
+            updated_at: string;
+        };
+        /** @description Values by the name of the field. Never a secret */
+        PluginConfig: {
+            [key: string]: string | number | boolean;
+        };
+        Plugin: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            machine_id: string;
+            /** @description The name of its tool server */
+            key: string;
+            name: string;
+            version: string;
+            digest: string;
+            manifest: components["schemas"]["PluginManifest"];
+            /** @description What the person last approved. Null: never */
+            approved_manifest: components["schemas"]["PluginManifest"] | null;
+            status: components["schemas"]["PluginStatus"];
+            reason: string | null;
+            config: components["schemas"]["PluginConfig"];
+            /** @description Never a value */
+            secrets: {
+                name: string;
+                set: boolean;
+            }[];
+            /** @description Tools that run without a question */
+            allow: string[];
+            scopes: components["schemas"]["PluginScope"][];
+            created_by: string;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            updated_at: string;
+            /** Format: date-time */
+            approved_at: string | null;
+        };
+        PluginImport: {
+            /** @description Null: refused or cancelled */
+            plugin: components["schemas"]["Plugin"] | null;
+            /** @description Everything that must be put right */
+            issues: components["schemas"]["PluginIssue"][];
+            /** @description Files and fields that were left out */
+            ignored: string[];
+            cancelled?: boolean;
+        };
+        PluginPatch: {
+            key?: string;
+            /** @description Replaces the whole configuration */
+            config?: components["schemas"]["PluginConfig"];
+            /** @description Only those named here change. null removes one */
+            secrets?: {
+                [key: string]: string | null;
+            };
+        };
+        PluginApprove: {
+            /** @description The digest that the page showed */
+            digest: string;
+            allow: string[];
+            language?: string;
+        };
+        PluginScopeInput: {
+            /** Format: uuid */
+            workspace_id?: string | null;
+            /** Format: uuid */
+            project_id?: string | null;
+            enabled: boolean | null;
+        };
+        PluginTest: {
+            tools: string[];
+            /** @description Offered by the server, but not declared */
+            undeclared: string[];
+            /** @description Declared, but not offered */
+            missing: string[];
+            error?: string;
+        };
+        ProfileExportInput: {
+            /** @description Null: all. The projects of other workspaces stay out */
+            workspace_ids?: string[] | null;
+            include: {
+                roles?: boolean;
+                workflows?: boolean;
+                workspaces?: boolean;
+                projects?: boolean;
+                settings?: boolean;
+            };
+        };
+        ProfileExport: {
+            file: components["schemas"]["Profile"];
+            redacted: {
+                where: string;
+                detail: string;
+            }[];
+        };
+        Profile: {
+            /** @enum {string} */
+            format: "agent-mission-control-profile";
+            version: number;
+            /** Format: date-time */
+            exported_at: string;
+            machines: {
+                key: string;
+                name: string;
+                os: string;
+            }[];
+            roles: components["schemas"]["ProfileRole"][];
+            workflows: components["schemas"]["ProfileWorkflow"][];
+            workspaces: components["schemas"]["ProfileWorkspace"][];
+            projects: components["schemas"]["ProfileProject"][];
+            settings: components["schemas"]["ProfileSettings"] | null;
+        };
+        ProfileRole: {
+            /** Format: uuid */
+            origin_id: string;
+            key: string;
+            name: string;
+            description: string;
+            instructions: string;
+            model: string;
+            effort: string;
+            read_only: boolean;
+            subagent: boolean;
+            tools: string[];
+            skills: string[];
+            builtin: boolean;
+        };
+        ProfileWorkflow: {
+            /** Format: uuid */
+            origin_id: string;
+            name: string;
+            description: string;
+            stages: components["schemas"]["WorkflowStage"][];
+            builtin: boolean;
+        };
+        ProfileWorkspace: {
+            /** Format: uuid */
+            origin_id: string;
+            name: string;
+            description: string;
+            rules: string;
+            knowledge: components["schemas"]["KnowledgeSource"][];
+            settings: components["schemas"]["WorkspaceSettings"];
+        };
+        ProfileProject: {
+            /** Format: uuid */
+            origin_id: string;
+            /**
+             * Format: uuid
+             * @description The origin_id of its workspace
+             */
+            workspace_id: string;
+            workspace_name: string;
+            name: string;
+            description: string;
+            /** @description A key of machines */
+            machine: string | null;
+            root: string | null;
+            rules: string;
+            knowledge: components["schemas"]["KnowledgeSource"][];
+            role_agents: {
+                [key: string]: string;
+            };
+            workflow: {
+                /** Format: uuid */
+                origin_id: string;
+                name: string;
+            } | null;
+            model: string;
+            subagent_model: string;
+        };
+        /** @description Without the retention of data, because an import must not delete anything */
+        ProfileSettings: {
+            max_concurrent_executions?: number;
+            approval_timeout_sec?: number;
+            stale_after_min?: number;
+            notify?: {
+                [key: string]: boolean;
+            };
+        };
+        /** @enum {string} */
+        ProfileChoice: "add" | "skip" | "replace" | "copy";
+        ProfileInput: {
+            /** @description The parsed content of the file. It is not trusted and every entry is checked */
+            file: {
+                [key: string]: unknown;
+            };
+            /** @description The longest from that is a folder around a path wins */
+            paths?: {
+                from: string;
+                /** @description A full path. Null: leave this folder out, also when one is proposed */
+                to: string | null;
+                /**
+                 * Format: uuid
+                 * @description Needed for the root of a project
+                 */
+                machine_id?: string | null;
+            }[];
+            /** @description By the key of an item. What is absent, or not possible for this item, gets the usual choice */
+            choices?: {
+                [key: string]: components["schemas"]["ProfileChoice"];
+            };
+        };
+        ProfileItem: {
+            /** @description Stable for this file */
+            key: string;
+            /** @enum {string} */
+            kind: "role" | "workflow" | "workspace" | "project" | "settings";
+            name: string;
+            /** @enum {string} */
+            state: "new" | "same" | "different" | "invalid";
+            existing: {
+                /** @description A UUID, or settings */
+                id: string;
+                name: string;
+                builtin: boolean;
+            } | null;
+            /** @description The name that it gets here, when that is not the name in the file */
+            saved_as: string | null;
+            choice: components["schemas"]["ProfileChoice"];
+            choices: components["schemas"]["ProfileChoice"][];
+            /** @description What replacing would change. For a new entry all that it brings, with before null */
+            changes: {
+                field: string;
+                before: string | null;
+                after: string | null;
+            }[];
+            problems: string[];
+        };
+        ProfilePreview: {
+            digest: string;
+            format_version: number;
+            /** Format: date-time */
+            exported_at: string | null;
+            items: components["schemas"]["ProfileItem"][];
+            paths: {
+                from: string;
+                /** @enum {string} */
+                kind: "root" | "knowledge";
+                machine_name: string | null;
+                /** @description Names of the entries */
+                used_by: string[];
+                /** @description Null: not mapped. The project then has no folder, and the source is left out */
+                to: string | null;
+                /** Format: uuid */
+                machine_id: string | null;
+                /** @description Whether the machine lets agents work there. Null: not known */
+                allowed: boolean | null;
+            }[];
+            /** @description What the chosen entries let agents do or tell them, in full. Also what a replacement takes away */
+            permissions: {
+                /** @description The key of the item */
+                item: string;
+                /** @enum {string} */
+                what: "description" | "instructions" | "stages" | "stage_instructions" | "tools" | "skills" | "edits_files" | "subagent" | "model" | "subagent_model" | "effort" | "rules" | "knowledge" | "root" | "role_agents" | "workflow" | "execution_enabled" | "default_permission_mode" | "max_concurrent_executions" | "approval_timeout_sec";
+                /** @description The name of the stage */
+                detail: string | null;
+                value: string;
+            }[];
+            warnings: string[];
+        };
+        ProfileResult: {
+            key: string;
+            name: string;
+            choice: components["schemas"]["ProfileChoice"];
+            /** Format: uuid */
+            id: string | null;
+            /** @enum {string} */
+            state: "created" | "replaced" | "same" | "skipped";
         };
     };
     responses: {

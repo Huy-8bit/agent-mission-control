@@ -58,6 +58,9 @@ func (a *Adapter) Descriptor() contracts.Descriptor {
 	caps[contracts.HistoryImport] = contracts.CapabilityInfo{Level: contracts.Unsupported, Note: "There is no history"}
 	caps[contracts.PlanUsageReporting] = contracts.CapabilityInfo{Level: contracts.Unsupported, Note: "There is no plan"}
 	caps[contracts.SubagentMessages] = contracts.CapabilityInfo{Level: contracts.Unsupported, Note: "Only the main agent takes messages"}
+	caps[contracts.Worktrees] = contracts.CapabilityInfo{Level: contracts.Unsupported, Note: "The simulated agent works in the folder itself"}
+	caps[contracts.RunTools] = contracts.CapabilityInfo{Level: contracts.Full, Note: "Simulated: the words \"call tool SERVER.TOOL {arguments}\" in a prompt call a tool"}
+	caps[contracts.AgentDefinitions] = contracts.CapabilityInfo{Level: contracts.Unsupported, Note: "The script takes no sub-agent definitions"}
 	for _, c := range []contracts.Capability{contracts.ImageInput, contracts.DocumentInput} {
 		caps[c] = contracts.CapabilityInfo{Level: contracts.Unsupported, Note: "Every file is given as a copy on the machine"}
 	}
@@ -109,9 +112,13 @@ func request(env contracts.Env, in contracts.HookInput) (*event.Event, error) {
 	s := event.SessionID(ID, env.MachineID, h.SessionID)
 	id := event.ID(s, "approval:"+h.ToolName+":"+strconv.FormatInt(in.ReceivedAt.UnixNano(), 10))
 	cmd, _ := h.ToolInput["command"].(string)
+	action, kind := h.ToolName+": "+cmd, "command"
+	if strings.HasPrefix(h.ToolName, "mcp__") {
+		cmd, action, kind = h.ToolName, h.ToolName, "mcp"
+	}
 	e := newEvent(env, h.SessionID, "", event.SourceMock, in.ReceivedAt, event.ApprovalRequested, "approval:"+id.String()+":requested",
-		"Approval requested: "+cmd, event.ApprovalRequest{ApprovalID: id, ToolName: h.ToolName, Action: h.ToolName + ": " + cmd,
-			Input: h.ToolInput, Risk: risk.Assess("command", cmd, "", h.Cwd)})
+		"Approval requested: "+cmd, event.ApprovalRequest{ApprovalID: id, ToolName: h.ToolName, Action: action,
+			Input: h.ToolInput, Risk: risk.Assess(kind, cmd, "", h.Cwd)})
 	e.Severity = event.Warn
 	return &e, nil
 }
@@ -134,7 +141,7 @@ type answer struct {
 }
 
 func (a *Adapter) EncodeDecision(status, reason string) []byte {
-	if status != event.ApprovalApproved && status != event.ApprovalRejected {
+	if status != event.ApprovalApproved && status != event.ApprovalRejected && status != event.ApprovalWithdrawn {
 		return nil
 	}
 	b, _ := json.Marshal(answer{Decision: status, Reason: reason})

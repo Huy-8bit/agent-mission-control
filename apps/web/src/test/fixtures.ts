@@ -2,7 +2,8 @@
  * Synthetic data for tests and for `npm run dev:mock`. Nothing here comes from a real session,
  * and nothing here is part of a production build.
  */
-import type { AccountUsage, AppInfo, ActivityItem, AgentRole, Attachment, Channel, Factory, InboxItem, TaskMessage, TaskRevision, Agent, AmcEvent, Analytics, Approval, Artifact, AuditEntry, DeadLetter, Execution, ExecutionTarget, FileChange, Machine, Notification, Overview, Project, ProviderStatus, Repository, Session, Settings, Span, System, Task, TaskDependency, TaskDetail, TaskStatus, Token, ToolCall, Workspace } from "@/api/types";
+import { makePlugins } from "./plugin-fixtures";
+import type { AccountUsage, AppInfo, ActivityItem, AgentRole, Attachment, Channel, Factory, InboxItem, TaskMessage, TaskRevision, Agent, AmcEvent, Analytics, Approval, Artifact, AuditEntry, DeadLetter, Execution, ExecutionTarget, FileChange, Machine, Notification, Overview, PermissionChange, PowerRequest, Project, ProviderStatus, Repository, Session, Settings, Span, System, Task, TaskDependency, TaskDetail, TaskStatus, Token, ToolCall, Workspace } from "@/api/types";
 
 export const uid = (kind: number, n: number) => `${String(kind).padStart(8, "0")}-0000-4000-8000-${String(n).padStart(12, "0")}`;
 const rng = (seed: number) => () => {
@@ -94,8 +95,8 @@ export function makeDb() {
   const pick = <T,>(a: readonly T[]): T => a[Math.floor(r() * a.length)] as T;
 
   const machines: Machine[] = [
-    { id: uid(3, 1), hostname: "workstation.local", display_name: "workstation", os: "darwin", arch: "arm64", collector_version: "0.1.0", connected: true, last_seen_at: ago(0.1), created_at: ago(60 * 24 * 20), health: { queued_events: 0, queued_bytes: 0, dropped_events: 0, sent_events: 48213, rss_bytes: 31_400_000, uptime_sec: 188_400, running_executions: 1, max_executions: 2, execution_enabled: true, allowed_roots: ["/work"], capture: "standard" } },
-    { id: uid(3, 2), hostname: "build-02", display_name: "", os: "linux", arch: "amd64", collector_version: "0.1.0", connected: false, last_seen_at: ago(47), created_at: ago(60 * 24 * 6), health: { queued_events: 128, queued_bytes: 88_000, dropped_events: 3, sent_events: 9120, uptime_sec: 40_000, execution_enabled: false, allowed_roots: [], capture: "metadata", last_error: "dial tcp: connection refused" } },
+    { id: uid(3, 1), hostname: "workstation.local", display_name: "workstation", os: "darwin", arch: "arm64", collector_version: "0.1.0", connected: true, last_seen_at: ago(0.1), created_at: ago(60 * 24 * 20), health: { queued_events: 0, queued_bytes: 0, dropped_events: 0, sent_events: 48213, rss_bytes: 31_400_000, uptime_sec: 188_400, running_executions: 1, max_executions: 2, execution_enabled: true, allowed_roots: ["/work"], capture: "standard", power: { actions: ["sleep", "shutdown", "restart"], reason: "" } }, power: null },
+    { id: uid(3, 2), hostname: "build-02", display_name: "", os: "linux", arch: "amd64", collector_version: "0.1.0", connected: false, last_seen_at: ago(47), created_at: ago(60 * 24 * 6), health: { queued_events: 128, queued_bytes: 88_000, dropped_events: 3, sent_events: 9120, uptime_sec: 40_000, execution_enabled: false, allowed_roots: [], capture: "metadata", last_error: "dial tcp: connection refused" }, power: null },
   ];
   const wsStats = { projects: 0, repositories: 0, machines: 1, sessions_active: 0, sessions_total: 0, tasks_active: 0, agents_active: 0, tool_errors_24h: 0, last_activity_at: null as string | null };
   const workspaces: Workspace[] = [
@@ -121,19 +122,19 @@ export function makeDb() {
   const claude: ProviderStatus["descriptor"] = {
     id: "claude-code", name: "Claude Code", execution_modes: MODES, capabilities: {
       session_discovery: cap("full"), task_discovery: cap("partial", "Not every session uses the provider's task list"), agent_lifecycle: cap("full"), subagent_observation: cap("full"), tool_observation: cap("full"), command_observation: cap("partial", "The exit code is only in the error text of a failure"), file_observation: cap("partial", "Files changed by shell commands are not seen"),
-      usage_reporting: cap("experimental", "Read from the session log"), cost_reporting: cap("partial", "A client-side estimate, not a bill"), approval_observation: cap("full"), history_import: cap("experimental"), task_execution: cap("full"), session_cancel: cap("partial", "Managed runs only"), session_resume: cap("partial"), session_pause: cap("unsupported"), approval_handling: cap("partial", "Managed runs only"),
+      usage_reporting: cap("experimental", "Read from the session log"), cost_reporting: cap("partial", "A client-side estimate, not a bill"), approval_observation: cap("full"), worktrees: cap("full"), agent_definitions: cap("full"), run_callbacks: cap("full"), history_import: cap("experimental"), task_execution: cap("full"), session_cancel: cap("partial", "Managed runs only"), session_resume: cap("partial"), session_pause: cap("unsupported"), approval_handling: cap("partial", "Managed runs only"), live_permission_mode: cap("partial", "Managed runs only"),
     },
   };
-  const mock: ProviderStatus["descriptor"] = { id: "mock", name: "Mock", simulated: true, execution_modes: MODES.slice(0, 1), capabilities: Object.fromEntries(Object.keys(claude.capabilities).filter((k) => k !== "session_pause").map((k) => [k, cap("full")])) };
+  const mock: ProviderStatus["descriptor"] = { id: "mock", name: "Mock", simulated: true, execution_modes: MODES.slice(0, 1), capabilities: Object.fromEntries(Object.keys(claude.capabilities).filter((k) => k !== "session_pause").map((k) => [k, cap(k === "worktrees" || k === "agent_definitions" ? "unsupported" : "full")])) };
   const providers: ProviderStatus[] = [
     { machine_id: uid(3, 1), machine_name: "workstation", machine_connected: true, descriptor: claude, installed: true, version: "2.1.358", logged_in: true, detail: "Subscription login", updated_at: ago(0.2), last_event_at: ago(0.1) },
     { machine_id: uid(3, 1), machine_name: "workstation", machine_connected: true, descriptor: mock, installed: true, version: null, logged_in: null, detail: "", updated_at: ago(0.2), last_event_at: ago(90) },
     { machine_id: uid(3, 2), machine_name: "build-02", machine_connected: false, descriptor: claude, installed: true, version: "2.1.351", logged_in: null, detail: "", updated_at: ago(47), last_event_at: ago(49) },
   ];
   const targets: ExecutionTarget[] = [
-    { machine_id: uid(3, 1), machine_name: "workstation", provider: "claude-code", provider_name: "Claude Code", simulated: false, available: true, reason: "", allowed_roots: ["/work"], execution_modes: MODES, models: [{ id: "opus", name: "Opus", tier: "strong" }, { id: "sonnet", name: "Sonnet", tier: "balanced" }, { id: "haiku", name: "Haiku", tier: "fast" }], efforts: ["low", "high"] },
-    { machine_id: uid(3, 1), machine_name: "workstation", provider: "mock", provider_name: "Mock", simulated: true, available: true, reason: "", allowed_roots: ["/work"], execution_modes: MODES.slice(0, 1), models: [], efforts: [] },
-    { machine_id: uid(3, 2), machine_name: "build-02", provider: "claude-code", provider_name: "Claude Code", simulated: false, available: false, reason: "The machine is offline", allowed_roots: [], execution_modes: MODES, models: [], efforts: [] },
+    { machine_id: uid(3, 1), machine_name: "workstation", provider: "claude-code", provider_name: "Claude Code", simulated: false, available: true, reason: "", allowed_roots: ["/work"], execution_modes: MODES, models: [{ id: "opus", name: "Opus", tier: "strong" }, { id: "sonnet", name: "Sonnet", tier: "balanced" }, { id: "haiku", name: "Haiku", tier: "fast" }], efforts: ["low", "high"], approvals: true, assistant: true, worktrees: true, agent_definitions: true },
+    { machine_id: uid(3, 1), machine_name: "workstation", provider: "mock", provider_name: "Mock", simulated: true, available: true, reason: "", allowed_roots: ["/work"], execution_modes: MODES.slice(0, 1), models: [], efforts: [], approvals: true, assistant: true, worktrees: false, agent_definitions: false },
+    { machine_id: uid(3, 2), machine_name: "build-02", provider: "claude-code", provider_name: "Claude Code", simulated: false, available: false, reason: "The machine is offline", allowed_roots: [], execution_modes: MODES, models: [], efforts: [], approvals: true, assistant: true, worktrees: true, agent_definitions: true },
   ];
 
   const usage = (k: number, cost: number | null = null) => ({ input_tokens: 41_000 * k, output_tokens: 6200 * k, cache_read_tokens: 910_000 * k, cache_creation_tokens: 52_000 * k, estimated_cost_usd: cost });
@@ -289,6 +290,7 @@ export function makeDb() {
     makeApproval({ id: uid(10, 4), status: "APPROVED", resolved_at: ago(20), resolved_by: "admin", requested_at: ago(20.5), action: "Type check", input: { command: "npx tsc --noEmit" } }),
     makeApproval({ id: uid(10, 5), status: "REJECTED", resolved_at: ago(10.4), resolved_by: "admin", resolution_reason: "No new dependency for this", requested_at: ago(12), action: "Install a package", input: { command: "npm install decimal.js" }, risk: { level: "medium", reasons: ["Installs software"] } }),
     makeApproval({ id: uid(10, 6), session_id: S2, status: "RESOLVED_EXTERNALLY", decidable: false, resolved_at: ago(31), requested_at: ago(32), action: "Edit a file", tool_name: "Edit", input: { file_path: "/work/storefront-web/src/image.tsx" }, risk: { level: "low", reasons: ["Changes a file in the working directory"] } }),
+    makeApproval({ id: uid(10, 8), status: "WITHDRAWN", decidable: false, resolved_at: ago(20), requested_at: ago(21), action: "Run a command", input: { command: "npm run lint" }, resolution_reason: "The permission mode changed to acceptEdits while this waited" }),
     makeApproval({ id: uid(10, 7), status: "EXPIRED", resolved_at: ago(900), requested_at: ago(905), action: "Push the branch", input: { command: "git push origin feat/tax" }, risk: { level: "medium", reasons: ["Pushes to a remote repository"] } }),
   ];
 
@@ -425,17 +427,33 @@ export function makeDb() {
     return give("none", "This conversation is open outside Mission Control. Write there, or close it and continue here.");
   };
 
+  const permissionChanges: PermissionChange[] = [
+    { id: uid(13, 2), task_id: uid(5, 1), execution_id: uid(7, 2), from_mode: "default", to_mode: "acceptEdits", requested_by: "admin", via: "telegram", status: "APPLIED", one_run: false, error: null, withdrawn: 2, requested_at: ago(20), resolved_at: ago(20) },
+    { id: uid(13, 1), task_id: uid(5, 1), execution_id: uid(7, 2), from_mode: "acceptEdits", to_mode: "default", requested_by: "admin", via: "web", status: "FAILED", one_run: false, error: "The provider did not confirm the new mode within 20s. It is not known whether it took effect.", withdrawn: 0, requested_at: ago(22), resolved_at: ago(22) },
+  ];
+  const permissionOf = (t: Task, config: TaskDetail["exec_config"]): TaskDetail["permission"] => {
+    if (!config?.provider || t.tags.includes("assistant")) return null;
+    const run = executions.find((x) => x.id === t.active_execution_id);
+    return {
+      mode: run?.config.permission_mode ?? config.permission_mode ?? null, next_mode: null, modes: config.provider === "mock" ? MODES.slice(0, 1) : MODES,
+      effect: run ? "now" : "next_run", reason: run ? "" : "No agent runs now, so a change counts from the next run.",
+      pending: permissionChanges.find((c) => c.task_id === t.id && c.status === "PENDING") ?? null,
+    };
+  };
+
   const taskDetail = (id: string): TaskDetail | null => {
     const t = tasks.find((x) => x.id === id);
     if (!t) return null;
     const byId = (x: string) => tasks.find((y) => y.id === x);
-    return {
+    const detailed: TaskDetail = {
+      permission: null, permission_changes: permissionChanges.filter((c) => c.task_id === id || tasks.some((x) => x.id === c.task_id && x.parent_task_id === id && x.stage)),
       ...t, description: "", plan: null, acceptance_criteria: [], exec_config: executions.find((x) => x.task_id === id)?.config ?? null, result: null, error: null, attachments: attachments.filter((a) => a.task_ids.includes(id)), revision_count: revisions[id]?.length ?? 0, messages: messages.filter((m) => m.task_id === id).map(({ task_id: _, ...m }) => m),
       stages: tasks.filter((x) => x.parent_task_id === id && x.stage).map((x) => ({ ...x, result: detail[x.id]?.result ?? null, error: null, instructions: "Do this stage" })),
       depends_on: deps.filter((d) => d.task_id === id).flatMap((d) => byId(d.depends_on_id) ?? []), dependents: deps.filter((d) => d.depends_on_id === id).flatMap((d) => byId(d.task_id) ?? []),
       children: tasks.filter((x) => x.parent_task_id === id && !x.stage), sessions: sessions.filter((s) => s.task_ids.includes(id)), executions: executions.filter((x) => x.task_id === id), ...detail[id],
     };
+    return { ...detailed, permission: detail[id]?.permission !== undefined ? detail[id].permission : permissionOf(t, detailed.exec_config) };
   };
-  return { machines, workspaces, projects, repositories, providers, targets, sessions, agents, tasks, deps, executions, detail, toolCalls, spans, changes, artifacts, approvals, events, overview, analytics, notifications, settings, tokens, audit, deadLetters, system, app, accountUsage, factory, messages, attachments, inbox, activity, revisions, channel, taskDetail, role: "admin" as "admin" | "viewer", loginRequired: true };
+  return { machines, workspaces, projects, repositories, providers, targets, sessions, agents, tasks, deps, executions, detail, toolCalls, spans, changes, artifacts, approvals, events, overview, analytics, notifications, settings, tokens, audit, deadLetters, system, app, accountUsage, factory, messages, attachments, inbox, activity, revisions, channel, permissionChanges, taskDetail, powerRequests: [] as PowerRequest[], powerSessions: [{ id: uid(4, 2), title: "A chat in the terminal" }], role: "admin" as "admin" | "viewer", loginRequired: true, plugins: makePlugins(uid(3, 1)) };
 }
 export type Db = ReturnType<typeof makeDb>;

@@ -24,13 +24,29 @@ Artifact -> Task? Session? Agent? Execution?       Approval -> Session, Agent?, 
 | Tool call, Command | `tool_calls` | A command is a tool call with `kind = command`, `command`, `exit_code` |
 | File change | `file_changes` | `read`, `created`, `modified`, `deleted` |
 | Artifact, Approval, Usage, Notification, Audit log | same names | |
+| Power request | `power_requests` | A request to sleep, shut down or restart one machine: who asked, through which way, what ran there, and its state (`REQUESTED` to `DONE`, `FAILED`, `UNKNOWN`, `CANCELLED`, `EXPIRED`). At most one open per machine |
 | Agent role, Workflow | `agent_roles`, `workflows` | A role can name its tools and skills. A workflow is a list of stages; each names a role and the stages it waits for |
 | Project settings | `projects` | Folder, knowledge, rules and models. Knowledge is shared by the projects of one workspace and by nobody else |
 | Conversation, Message | `conversations`, `task_messages` | Written by a person or by the assistant, with target, way and delivery state. See [v2/message-routing.md](v2/message-routing.md) |
 | Attachment | `attachments`, `attachment_links`, `attachment_deliveries` | A file, where it is used, and what each run got of it. See [v2/attachment-architecture.md](v2/attachment-architecture.md) |
 | Revision | `task_revisions` | Title, description and criteria before each change |
 | Put aside | `inbox_dismissed` | The inbox itself is computed, not stored |
+| Permission change | `permission_changes` | One change of a task's permission mode: who asked, via which way, from and to which mode, and its status (`PENDING`, `APPLIED`, `NEXT_RUN`, `FAILED`). At most one pending per run. Also the yes of a person that an assistant change rests on |
 | Event, dead letter | `events`, `dead_letters` | |
+| Knowledge source | `workspaces.knowledge`, `projects.knowledge` | A list of `{path, about}`. Optional `title`, `group`, `first` (migration 0010). A list with only `path` and `about` works as before |
+| Knowledge check | `knowledge_checks` | The last look of a machine at a source: status, documents, bytes, index, outline. Kept 30 days |
+| Knowledge file | `knowledge_files` | An upload or an export zip in the data folder. Gone a day after the work on it ended |
+| Knowledge change | `knowledge_changes` | One import, upload or tidy applied on a machine, with the list of sources before and after, and undo state (`APPLYING`, `APPLIED`, `UNDONE`, `FAILED`) |
+| Knowledge tidy | `knowledge_tidies` | An AI proposal for one source. Its document texts and change are emptied once used or after a day (`DISCARDED`) |
+| Profile origin | `profile_origins` | What an import made here, by its ID in the file, so that the next import finds it again, also under another name |
+| Hidden task | `tasks.hidden` | A task that Mission Control needs for itself (a tidy run). Always an assistant task, kept out of the lists |
+
+## Files that move between machines
+
+| File | Format | Notes |
+| --- | --- | --- |
+| Setup profile | JSON: `format` `agent-mission-control-profile`, `version` 1 | Optional keys: `project.workspace_name`, `item.saved_as`, `permission.detail`. Settings have the id `settings`. Older files with only roles and workflows are accepted |
+| Knowledge zip | `manifest.json` (format `agent-mission-control-knowledge`, version 1) and `files/<key>/<path>` | Manifest lists the sources and the left-out files. No limit of size; at most 1,000,000 files |
 
 ## Provenance
 

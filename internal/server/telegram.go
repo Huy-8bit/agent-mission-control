@@ -39,9 +39,10 @@ type telegram struct {
 	people    []int64
 	vi        bool
 	self      tgUser
-	mu        sync.Mutex // state and typing
+	mu        sync.Mutex     // state and typing
+	early     map[int64]bool // cancel buttons that hurry took, and whether that worked; guarded by mu
 	state     tgState
-	members   []tgMember
+	members   []tgMember // guarded by mu, as is membersAt
 	membersAt time.Time
 	told      map[int64]bool // people who heard that they may not use the bot
 	typing    time.Time
@@ -49,23 +50,28 @@ type telegram struct {
 	pause     time.Duration             // between two looks at what is new
 	draw      sync.Mutex                // held while something that came in is handled, so that follow does not draw over it
 	watch     *tgWatch                  // guarded by draw
+	powering  sync.Mutex                // held from a request for a power action until its message is known
 }
 
 // tgState survives a restart. It is stored under a key of its own in the settings table.
 type tgState struct {
-	Offset  int64                `json:"offset"`
-	Home    int64                `json:"home,omitempty"`    // the private chat that took the place of the configured chat
-	Config  int64                `json:"config,omitempty"`  // the configured chat at the last start; another one ends Home
-	Since   time.Time            `json:"since"`             // nothing older is reported
-	Talk    *uuid.UUID           `json:"talk,omitempty"`    // the open conversation with the assistant
-	Before  []uuid.UUID          `json:"before,omitempty"`  // conversations before it, for a late answer
-	Notes   []int64              `json:"notes,omitempty"`   // messages that say "working on it"; the answer takes their place
-	Waiting []string             `json:"waiting,omitempty"` // for the assistant, which cannot take it yet
-	Thread  int64                `json:"thread,omitempty"`
-	Sent    map[string]time.Time `json:"sent"`
-	Ask     *tgAsk               `json:"ask,omitempty"`     // what the next words of the person are for
-	Draft   *tgDraft             `json:"draft,omitempty"`   // the new task that is being put together
-	Project *uuid.UUID           `json:"project,omitempty"` // of the last task that was created here
+	Offset     int64                `json:"offset"`
+	Home       int64                `json:"home,omitempty"`    // the private chat that took the place of the configured chat
+	Config     int64                `json:"config,omitempty"`  // the configured chat at the last start; another one ends Home
+	Since      time.Time            `json:"since"`             // nothing older is reported
+	Talk       *uuid.UUID           `json:"talk,omitempty"`    // the open conversation with the assistant
+	Before     []uuid.UUID          `json:"before,omitempty"`  // conversations before it, for a late answer
+	Notes      []int64              `json:"notes,omitempty"`   // messages that say "working on it"; the answer takes their place
+	Waiting    []string             `json:"waiting,omitempty"` // for the assistant, which cannot take it yet
+	Thread     int64                `json:"thread,omitempty"`
+	Sent       map[string]time.Time `json:"sent"`
+	Ask        *tgAsk               `json:"ask,omitempty"`         // what the next words of the person are for
+	Draft      *tgDraft             `json:"draft,omitempty"`       // the new task that is being put together
+	Perm       *tgPerm              `json:"perm,omitempty"`        // the permission screen whose buttons work
+	Project    *uuid.UUID           `json:"project,omitempty"`     // of the last task that was created here
+	Power      *tgPower             `json:"power,omitempty"`       // the confirmation whose yes works
+	Plug       *tgPlug              `json:"plug,omitempty"`        // the question about a plugin whose yes works
+	PowerNotes []tgPowerNote        `json:"power_notes,omitempty"` // the messages about power actions
 }
 
 type (
@@ -125,7 +131,7 @@ func newTelegram(s *Server) *telegram {
 	}
 	api := first(c.API, TelegramAPI)
 	return &telegram{s: s, http: &http.Client{Timeout: 75 * time.Second}, base: api + "/bot" + c.Token + "/", chat: c.Chat, people: c.People, vi: c.Language != "en",
-		told: map[int64]bool{}, pause: 2 * time.Second}
+		told: map[int64]bool{}, early: map[int64]bool{}, pause: 2 * time.Second}
 }
 
 func (b *telegram) say(vi, en string, a ...any) string {
@@ -215,7 +221,7 @@ func (b *telegram) run(ctx context.Context) {
 	b.s.bot.Store(b)
 	defer b.s.bot.Store(nil)
 	var wg sync.WaitGroup
-	wg.Add(2)
+	wg.Add(3)
 	go func() {
 		defer wg.Done()
 		for ctx.Err() == nil {
@@ -238,6 +244,25 @@ func (b *telegram) run(ctx context.Context) {
 			}
 			if wait > 0 && !sleep(wait) {
 				return
+			}
+		}
+	}()
+	go func() {
+		defer wg.Done()
+		for ctx.Err() == nil {
+			news, wait := b.s.hub.Wait(powerNews), b.pause
+			if err := b.followPower(ctx); err != nil && ctx.Err() == nil {
+				b.s.log.Warn("telegram: power actions", "error", err)
+				wait = max(wait, 2*time.Second)
+				if e := new(tgError); errors.As(err, &e) {
+					wait = max(wait, e.Wait)
+				}
+				news = nil
+			}
+			select {
+			case <-ctx.Done():
+			case <-news:
+			case <-time.After(wait):
 			}
 		}
 	}()
@@ -290,9 +315,11 @@ func (b *telegram) begin(ctx context.Context) error {
 	return b.call(ctx, "setMyCommands", map[string]any{"commands": []command{
 		{"tasks", b.say("📋 Công việc đang chạy và đang chờ", "📋 Tasks that run and wait")},
 		{"inbox", b.say("📥 Việc cần bạn, duyệt quyền", "📥 What needs you, permissions")},
-		{"usage", b.say("📊 Hạn mức Claude: đã dùng, còn lại", "📊 Limits of the plan: used and left")},
+		{"usage", b.say("📊 Hạn mức các gói: đã dùng, còn lại", "📊 Limits of the plans: used and left")},
 		{"giao", b.say("➕ Tạo task mới", "➕ New task")},
 		{"anh", b.say("🖼 Ảnh trang Hôm nay, hoặc /anh inbox…", "🖼 Picture of the overview, or /anh inbox…")},
+		{"may", b.say("💻 Máy tính: xem, cho ngủ, khởi động lại, tắt", "💻 Computers: state, sleep, restart, shut down")},
+		{"plugins", b.say("🧩 Plugin: xem, bật, tắt", "🧩 Plugins: look, switch on or off")},
 		{"menu", b.say("🏠 Bảng nút chính", "🏠 Main buttons")},
 		{"moi", b.say("💬 Cuộc trò chuyện mới với trợ lý", "💬 New conversation with the assistant")},
 		{"capnhat", b.say("⬆️ Cài bản mới của Mission Control", "⬆️ Install the new version of Mission Control")},
@@ -343,19 +370,34 @@ func (b *telegram) home() int64 {
 
 // --- what comes in ---
 
+func (b *telegram) updates(ctx context.Context, wait int) (l []tgUpdate, err error) {
+	err = b.call(ctx, "getUpdates", map[string]any{"offset": b.now().Offset, "timeout": wait, "allowed_updates": []string{"message", "channel_post", "callback_query"}}, &l)
+	return l, err
+}
+
 func (b *telegram) receive(ctx context.Context) error {
-	var l []tgUpdate
-	if err := b.call(ctx, "getUpdates", map[string]any{"offset": b.now().Offset, "timeout": 50, "allowed_updates": []string{"message", "channel_post", "callback_query"}}, &l); err != nil {
+	l, err := b.updates(ctx, 50)
+	if err != nil || len(l) == 0 {
 		return err
 	}
+	// It ends before the next getUpdates, as Telegram allows only one at a time.
+	stop, done := make(chan struct{}), make(chan struct{})
+	go func() { defer close(done); b.hurry(ctx, stop) }()
+	defer func() { close(stop); <-done }()
 	for _, u := range l {
 		// First the mark, then the work: a crash must not carry out a request twice.
 		if err := b.change(ctx, func(x *tgState) { x.Offset = u.ID + 1 }); err != nil {
 			return err
 		}
+		if b.hurried(u.ID) {
+			continue
+		}
 		c, cancel := context.WithTimeout(context.WithValue(ctx, principalKey{}, Principal{Role: "admin", Name: "Telegram"}), 60*time.Second)
 		var err error
-		b.draw.Lock()
+		stops := u.stops() // does not wait for a drawing
+		if !stops {
+			b.draw.Lock()
+		}
 		switch {
 		case u.Press != nil:
 			err = b.press(c, u.Press)
@@ -364,13 +406,74 @@ func (b *telegram) receive(ctx context.Context) error {
 		case u.Post != nil:
 			err = b.message(c, u.Post, true)
 		}
-		b.draw.Unlock()
+		if !stops {
+			b.draw.Unlock()
+		}
 		cancel()
 		if err != nil {
 			b.s.log.Warn("telegram: a message could not be handled", "error", err)
 		}
 	}
 	return nil
+}
+
+// stops says whether this is the cancel button of a power action.
+func (u *tgUpdate) stops() bool { return u.Press != nil && strings.HasPrefix(u.Press.Data, "X:") }
+
+// hurry carries out the cancel buttons of power actions while receive is busy with something
+// slow, as a countdown does not wait. It only looks: the offset stays, so receive still gets
+// every update, in order. After a crash a cancel can come twice, which is harmless.
+func (b *telegram) hurry(ctx context.Context, stop <-chan struct{}) {
+	wait := tgHurry
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-stop:
+			return
+		case <-time.After(wait):
+		}
+		wait = tgHurry
+		c, cancel := context.WithTimeout(ctx, powerSending)
+		l, err := b.updates(c, 0)
+		cancel()
+		if err != nil {
+			b.s.log.Debug("telegram: look for a cancel button", "error", err)
+			if e := new(tgError); errors.As(err, &e) {
+				wait = max(wait, e.Wait)
+			}
+			continue
+		}
+		for _, u := range l {
+			if !u.stops() {
+				continue
+			}
+			b.mu.Lock()
+			_, tried := b.early[u.ID]
+			b.mu.Unlock()
+			if tried {
+				continue
+			}
+			c, cancel := context.WithTimeout(ctx, powerSending)
+			err := b.press(c, u.Press)
+			cancel()
+			if err != nil {
+				b.s.log.Warn("telegram: a cancel button could not be handled", "error", err)
+			}
+			b.mu.Lock()
+			b.early[u.ID] = err == nil // else receive tries again
+			b.mu.Unlock()
+		}
+	}
+}
+
+// hurried says whether hurry has carried out this update.
+func (b *telegram) hurried(id int64) bool {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	ok := b.early[id]
+	delete(b.early, id)
+	return ok
 }
 
 type tgMember struct {
@@ -380,14 +483,19 @@ type tgMember struct {
 }
 
 func (b *telegram) admins(ctx context.Context) ([]tgMember, error) {
-	if b.members == nil || time.Since(b.membersAt) > time.Minute {
-		var l []tgMember
+	b.mu.Lock()
+	l, at := b.members, b.membersAt
+	b.mu.Unlock()
+	if l == nil || time.Since(at) > time.Minute {
+		l = nil
 		if err := b.call(ctx, "getChatAdministrators", map[string]any{"chat_id": b.home()}, &l); err != nil {
 			return nil, err
 		}
+		b.mu.Lock()
 		b.members, b.membersAt = l, time.Now()
+		b.mu.Unlock()
 	}
-	return b.members, nil
+	return l, nil
 }
 
 // allowed says whether this person may give orders. In a group or a channel these are the
@@ -503,6 +611,8 @@ func (b *telegram) meet(ctx context.Context, user int64) error {
 	return b.sendTo(ctx, user, b.say("Đây là bot riêng, bạn chưa được phép dùng. Mã Telegram của bạn là %d.", "This bot is private and you may not use it. Your Telegram ID is %d.", user), nil)
 }
 
+const tgHurry = 500 * time.Millisecond // between two looks for a cancel button while something slow is done
+
 const tgMove = "home" // the data of the button that brings the bot into a private chat
 
 // sendTo sends a short text to a chat that may not be the one in use.
@@ -516,7 +626,11 @@ func (b *telegram) sendTo(ctx context.Context, chat int64, text string, keys [][
 
 // move makes another chat the one in use. Questions that are still open are asked there again.
 func (x *tgState) move(home int64) {
-	x.Home, x.Thread, x.Notes, x.Ask, x.Draft = home, 0, nil, nil, nil // messages of the other chat
+	x.Home, x.Thread, x.Notes, x.Ask, x.Draft, x.Perm, x.Power, x.Plug = home, 0, nil, nil, nil, nil, nil, nil // messages of the other chat
+	x.PowerNotes = slices.DeleteFunc(slices.Clone(x.PowerNotes), func(n tgPowerNote) bool { return n.open() }) // told again there
+	for i := range x.PowerNotes {
+		x.PowerNotes[i].Message, x.PowerNotes[i].Over = 0, true
+	}
 	for k := range x.Sent {
 		if strings.HasPrefix(k, "ask:") {
 			delete(x.Sent, k)
@@ -615,6 +729,10 @@ func (b *telegram) order(ctx context.Context, m *tgMessage, text string) error {
 			return b.inbox(ctx, 0, 0)
 		case "usage", "hanmuc":
 			return b.usage(ctx, 0)
+		case "may", "computers", "machines":
+			return b.computers(ctx, 0, 0)
+		case "plugins", "plugin":
+			return b.plugins(ctx, 0, 0)
 		case "giao", "task":
 			return b.compose(ctx, m, rest)
 		case "moi", "new":
@@ -790,12 +908,26 @@ func (b *telegram) press(ctx context.Context, p *tgPress) error {
 	}
 	ctx = context.WithValue(ctx, principalKey{}, Principal{Role: "admin", Name: fmt.Sprintf("Telegram %d", p.From.ID)})
 	verb, rest, _ := strings.Cut(p.Data, ":")
+	if verb == "X" { // also from hurry, so nothing here may need draw; Telegram has to wait
+		id, err := uuid.Parse(rest)
+		if err != nil {
+			return answer("")
+		}
+		err = b.explain(ctx, b.powerStop(ctx, p.Message.ID, id))
+		if err := answer(""); err != nil {
+			b.s.log.Debug("telegram: answer to a button", "error", err)
+		}
+		return err
+	}
 	// Telegram shows a waiting button until it has an answer.
 	if err := answer(""); err != nil {
 		b.s.log.Debug("telegram: answer to a button", "error", err)
 	}
 	if b.watch != nil && b.watch.message == p.Message.ID { // this message shows something else now
 		b.watch = nil
+	}
+	if dealt, err := b.powerShown(ctx, p.Message.ID, verb); dealt || err != nil {
+		return b.explain(ctx, err)
 	}
 	p.Message.From = &p.From // who presses; until here it was the bot, who wrote the message
 	if known, err := b.screen(ctx, verb, rest, p.Message); known {
@@ -1050,9 +1182,11 @@ func (b *telegram) tell(ctx context.Context) error {
 		TaskID *uuid.UUID
 		Title  *string
 		Mine   bool
+		Input  map[string]any
+		Run    uuid.UUID
 	}
-	rows, qerr := b.s.pool.Query(ctx, `SELECT v.id, v.tool_name, coalesce(v.action, ''), v.task_id, v.task_title, coalesce(v.task_id = ANY($1), false) FROM v_approvals v LEFT JOIN tasks t ON t.id = v.task_id
- WHERE v.status = 'PENDING' AND v.decidable AND NOT v.simulated AND (NOT coalesce(t.assistant, false) OR v.task_id = ANY($1)) AND v.requested_at > $2 ORDER BY v.requested_at`, talks, st.Since)
+	rows, qerr := b.s.pool.Query(ctx, `SELECT v.id, v.tool_name, coalesce(v.action, ''), v.task_id, v.task_title, coalesce(v.task_id = ANY($1), false), v.input, coalesce(v.execution_id, $3) FROM v_approvals v LEFT JOIN tasks t ON t.id = v.task_id
+ WHERE v.status = 'PENDING' AND v.decidable AND NOT v.simulated AND (NOT coalesce(t.assistant, false) OR v.task_id = ANY($1)) AND v.requested_at > $2 ORDER BY v.requested_at`, talks, st.Since, uuid.Nil)
 	if qerr != nil {
 		return qerr
 	}
@@ -1062,10 +1196,16 @@ func (b *telegram) tell(ctx context.Context) error {
 	}
 	for _, a := range asks {
 		if a.Mine { // the person asked for this here, so there is nothing to hide
-			if _, sent := st.Sent["ask:"+a.ID.String()]; !sent {
-				answered()
+			if _, sent := st.Sent["ask:"+a.ID.String()]; sent {
+				continue
 			}
-			once("ask:"+a.ID.String(), "🔐 "+b.say("Tôi cần bạn đồng ý:", "I need your yes:")+"\n"+b.exactly(strings.TrimPrefix(a.Action, "mcp__mission-control__")), b.decide(a.ID))
+			answered()
+			x := tgApproval{Tool: a.Tool, Action: strings.TrimPrefix(a.Action, "mcp__mission-control__"), Mine: true, Input: a.Input, Run: a.Run}
+			what, werr := b.wanted(ctx, x)
+			if werr != nil {
+				return werr
+			}
+			once("ask:"+a.ID.String(), "🔐 "+b.say("Tôi cần bạn đồng ý:", "I need your yes:")+"\n"+what, b.decideOn(a.ID, x))
 		} else if settings.Notify["approval"] {
 			// What it wants to run can hold data of a project, so it is shown on request only.
 			once("ask:"+a.ID.String(), "🔐 "+b.say("Agent xin phép dùng %s", "An agent asks to use %s", strong(a.Tool))+"\n"+first(lit(deref(a.Title)), b.say("Phiên không thuộc task nào", "A session without a task")),
@@ -1266,11 +1406,51 @@ func (b *telegram) reason(s string) string {
 		"This execution cannot be cancelled":       "Không dừng được: lượt chạy đã xong hoặc đang dừng rồi.",
 		"This folder is not allowed":               "Thư mục của dự án chưa được phép trên máy nào đang kết nối. Cho phép nó trong ứng dụng web.",
 		"The provider is not installed":            "Công cụ AI chưa được cài trên máy này.",
+		"The machine is offline.":                  "Máy đang mất kết nối.",
+		"This provider does not support execution": "Công cụ AI này không chạy task được.",
+		"The collector has no allowed directories": "Trên máy này chưa cho phép thư mục nào.",
 		"Execution is off in the":                  "Chức năng chạy task đang tắt.",
+		"This provider takes no sub-agents":        "Công cụ AI này không nhận agent phụ từ Mission Control, nên một agent làm việc. Hãy chọn solo hoặc auto.",
+		"This provider cannot work in a new":       "Công cụ AI này không làm được trong Git worktree mới. Hãy tắt lựa chọn đó.",
+		"This provider cannot run the assistant":   "Công cụ AI này không chạy được trợ lý.",
 		"Choose a machine and a provider first":    "Task này chưa chọn máy và công cụ AI. Hãy đặt trong ứng dụng web.",
 		"Every stage is completed or running":      "Mọi giai đoạn đã xong hoặc đang chạy.",
 		"This task did not work on the source":     "Task này không sửa mã nguồn của Mission Control.",
 		"No connected machine has the source":      "Không máy nào đang kết nối có mã nguồn của Mission Control, hoặc collector ở đó là bản cũ.",
+		// changes of the permission mode
+		"No agent runs now, so a change":        "Hiện không có agent nào đang chạy, nên đổi sẽ có hiệu lực từ lượt chạy sau.",
+		"The run is being stopped, so a change": "Lượt chạy đang được dừng, nên đổi sẽ có hiệu lực từ lượt chạy sau.",
+		"This is a conversation with the":       "Đây là cuộc trò chuyện với trợ lý. Trợ lý luôn hỏi bạn trước khi thay đổi gì.",
+		"Choose a machine and a provider for":   "Hãy chọn máy và công cụ AI cho task này trước.",
+		"This machine does not offer this":      "Máy này không còn công cụ AI đó.",
+		"The provider does not offer this perm": "Công cụ AI không có chế độ quyền này.",
+		"A change to ":                          "Đang có một lần đổi quyền chờ xác nhận. Chờ kết quả đã.",
+		"Another change of the permission mode": "Đang có một lần đổi quyền chờ xác nhận. Chờ kết quả đã.",
+		"The task has this permission mode":     "Task đang dùng đúng quyền này rồi.",
+		"The runs of this task are changing":    "Các lượt chạy của task đang thay đổi. Thử lại.",
+		"The provider did not confirm the new":  "Công cụ AI không xác nhận kịp. Chưa rõ quyền đã đổi hay chưa.",
+		"The collector refused the change":      "Máy không nhận lần đổi quyền này.",
+		"this provider cannot change the perm":  "Công cụ AI này không đổi được quyền khi đang chạy.",
+		"this run is not active on this":        "Lượt chạy này không còn hoạt động trên máy.",
+		"execution is disabled in this":         "Máy này đang tắt chức năng chạy task.",
+		// plugins
+		"Only an approved plugin can be":        "Plugin này cần được duyệt trước khi bật.",
+		"The plugin changed after the question": "Plugin đã thay đổi từ lúc bạn xem. Hãy xem lại rồi xác nhận lần nữa.",
+		"This plugin does not exist":            "Plugin này không còn nữa.",
+		"This workspace does not exist":         "Workspace này không còn nữa.",
+		// power actions of a machine
+		"Only a person switches a machine off": "Chỉ người dùng mới được tắt máy hoặc cho máy ngủ.",
+		"This machine cannot do that":          "Máy này không làm được việc đó.",
+		"Its collector is too old for this":    "Collector trên máy này quá cũ, chưa làm được việc này. Hãy cập nhật trước.",
+		"The owner of this machine switched":   "Chủ máy đã tắt các lệnh nguồn điện.",
+		"Other tasks run on this machine now":  "Máy này đang chạy những task khác. Hãy xem lại rồi xác nhận lần nữa.",
+		"Another power action is on its way":   "Máy này đang có một lệnh nguồn điện khác.",
+		"It is too late to cancel":             "Đã quá muộn để huỷ.",
+		"This power action is over":            "Lệnh nguồn điện này đã kết thúc.",
+		"macOS did not allow it":               "macOS không cho phép. Trên máy đó, mở System Settings > Privacy & Security > Automation và cho phép System Events đối với chương trình đã chạy collector.",
+		"The computer did not answer the":      "Máy chưa trả lời câu hỏi cấp quyền kịp lúc. Hãy trả lời ngay trên máy đó rồi thử lại.",
+		"The time for this action was over":    "Đã quá thời gian của lệnh nên không có gì được thực hiện.",
+		"The collector did not say why":        "Collector không cho biết lý do.",
 	} {
 		if len(en) > best && strings.HasPrefix(s, en) { // the most exact one, as a map has no order
 			best, out = len(en), vi

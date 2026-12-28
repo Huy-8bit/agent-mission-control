@@ -54,7 +54,7 @@ const Steps = memo(function Steps({ items }: { items: ActivityItem[] }) {
       <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} className="flex w-full min-w-0 items-center gap-1.5 rounded-md py-0.5 text-left text-ink-3 hover:text-ink">
         <ChevronRight className={cn("size-3.5 shrink-0 transition-transform", open && "rotate-90")} aria-hidden />
         {running && <LoaderCircle className="size-3.5 shrink-0 animate-spin text-run motion-reduce:animate-none" aria-hidden />}
-        <span className="min-w-0 truncate">{running ? <span className="text-ink-2">{activityTitle(running)}{running.names[0] && <span className="mono"> {running.names[0]}</span>}</span> : kinds.length ? kinds.slice(0, 3).map(activityTitle).join(" · ") + (kinds.length > 3 ? " …" : "") : tx("Notes of a sub-agent")}</span>
+        <span className="min-w-0 [overflow-wrap:anywhere]">{running ? <span className="text-ink-2">{activityTitle(running)}{running.names[0] && <span className="mono"> {running.names[0]}</span>}</span> : kinds.length ? kinds.slice(0, 3).map(activityTitle).join(" · ") + (kinds.length > 3 ? " …" : "") : tx("Notes of a sub-agent")}</span>
         {failed > 0 && <span className="shrink-0 text-xs text-err">{tx("{0} failed", failed)}</span>}
         {!running && first && last?.until && last.until > first.at && <span className="ml-auto shrink-0 text-xs"><Duration from={first.at} to={last.until} /></span>}
       </button>
@@ -70,7 +70,7 @@ function RunLine({ x, end }: Pick<Extract<Entry, { kind: "run" }>, "x" | "end">)
       <span className="flex w-full items-center gap-2.5 before:h-px before:flex-1 before:bg-line after:h-px after:flex-1 after:bg-line">
         <span className="flex items-center gap-1.5">{end && <StatusIcon status={x.status} className="size-3" />}{end ? tx("Run {0}: {1}", x.attempt, statusMeta(x.status).label) : tx("Run {0} started", x.attempt)}<RelTime at={end ? x.ended_at : x.started_at} className="tnum" /></span>
       </span>
-      {bad && (x.status_reason || x.error) && <span className="line-clamp-2 max-w-120 text-center text-ink-2 [overflow-wrap:anywhere]">{tr(x.status_reason) ?? x.error}</span>}
+      {bad && (x.status_reason || x.error) && <span className="max-w-200 text-center [overflow-wrap:anywhere] text-ink-2">{tr(x.status_reason) ?? x.error}</span>}
     </li>
   );
 }
@@ -95,7 +95,7 @@ const Row = memo(function Row({ x, next, busy, onCancel, onEdit, extra, call }: 
       <Bubble mine={false} text={x.text} footer={next?.kind !== "agent" && <span className="flex items-center gap-1.5 text-xs text-ink-3"><RelTime at={x.at} className="tnum" /><CopyIcon text={x.text} />{extra?.(x)}</span>} />
     );
     case "mine": {
-      if (x.m?.status === "CANCELLED") return <li className="flex min-w-0 items-center justify-end gap-1.5 text-xs text-ink-3"><StatusIcon status="CANCELLED" className="size-3" />{tx("Not sent, taken back:")} <s className="max-w-60 truncate">{ownWords(x.text)}</s></li>;
+      if (x.m?.status === "CANCELLED") return <li className="flex min-w-0 items-center justify-end gap-1.5 text-xs text-ink-3"><StatusIcon status="CANCELLED" className="size-3" />{tx("Not sent, taken back:")} <s className="min-w-0 [overflow-wrap:anywhere]">{ownWords(x.text)}</s></li>;
       return (
         <Bubble mine text={x.text} files={x.files} deliveries={x.deliveries} footer={
           <span className="flex flex-wrap items-center justify-end gap-x-1.5 gap-y-0.5 text-xs text-ink-3">
@@ -111,7 +111,7 @@ const Row = memo(function Row({ x, next, busy, onCancel, onEdit, extra, call }: 
 
 export function Thread({ entries, busy, children, more, onMore, ...actions }: { entries: Entry[]; busy?: boolean; /** What stands at the end: questions of the agent, what it does now. */ children?: ReactNode; more?: boolean; onMore?: () => void } & ThreadActions) {
   return (
-    <div className="max-w-240">
+    <div className="mx-auto max-w-280">
       {more && <p className="pb-4 text-center"><Button size="sm" disabled={busy} onClick={onMore}>{tx("Load earlier messages")}</Button></p>}
       <ol aria-label={tx("Conversation")} aria-live="polite" aria-relevant="additions" className="space-y-4">
         {entries.map((x, i) => <Row key={x.key} x={x} next={entries[i + 1]} busy={busy} {...actions} />)}
@@ -123,6 +123,6 @@ export function Thread({ entries, busy, children, more, onMore, ...actions }: { 
 
 /** What happens at this moment, as the last line of a conversation. */
 export function Working({ children, waits }: { children: ReactNode; waits?: boolean }) {
-  return <li role="status" className="flex items-center gap-2 text-sm text-ink-2">{waits ? <StatusIcon status="QUEUED" /> : <LoaderCircle className="size-3.5 animate-spin text-run motion-reduce:animate-none" aria-hidden />}<span className="min-w-0 truncate">{children}</span></li>;
+  return <li role="status" className="flex items-center gap-2 text-sm text-ink-2">{waits ? <StatusIcon status="QUEUED" /> : <LoaderCircle className="size-3.5 animate-spin text-run motion-reduce:animate-none" aria-hidden />}<span className="min-w-0 [overflow-wrap:anywhere]">{children}</span></li>;
 }
 export const Unfinished = ({ children }: { children: ReactNode }) => <li role="alert" className="flex items-start gap-2 rounded-lg border border-line-strong bg-surface px-3 py-2 text-sm"><TriangleAlert className="mt-0.5 size-4 shrink-0 text-err" aria-hidden /><span className="min-w-0 [overflow-wrap:anywhere]">{children}</span></li>;

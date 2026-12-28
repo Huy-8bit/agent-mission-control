@@ -3,7 +3,7 @@ import { useState } from "react";
 import { Link } from "react-router";
 import type { Artifact } from "@/api/types";
 import { useArtifact, useArtifacts } from "@/api/queries";
-import { CopyText, KV, TextBlock } from "@/components/layout";
+import { CopyButton, KV, TextBlock } from "@/components/layout";
 import { RichText, safeHref } from "@/components/markdown";
 import { Empty, ErrorState, Gate, RowSkeleton } from "@/components/states";
 import { RelTime } from "@/components/time";
@@ -14,6 +14,7 @@ import { cn } from "@/lib/cn";
 import { formatBytes } from "@/lib/format";
 import { useListKeys } from "@/lib/hooks";
 import { useTo } from "@/lib/nav";
+import { useWide } from "../tasks/use-wide";
 import { DiffView } from "./diff-view";
 import { tr, tx } from "@/lib/i18n";
 
@@ -30,9 +31,12 @@ export function ArtifactsPanel({ scope }: { scope: { session_id?: string; task_i
   const paged = useArtifacts({ ...scope, kind });
   const current = paged.rows.find((a) => a.id === id) ?? paged.rows[0];
   const [active, setActive] = useListKeys(paged.rows.length, (i) => setId(paged.rows[i]?.id), (i) => setId(paged.rows[i]?.id));
+  // The list above the artifact where there is no room for both side by side.
+  const [box, wide] = useWide<HTMLDivElement>(640);
   return (
-    <PanelGroup direction="horizontal" autoSaveId="amc.artifacts" className="h-full">
-      <Panel defaultSize={34} minSize={22} className="flex flex-col">
+    <div ref={box} className="h-full min-h-0">
+    <PanelGroup key={wide ? "wide" : "narrow"} direction={wide ? "horizontal" : "vertical"} autoSaveId={wide ? "amc.artifacts" : "amc.artifacts.narrow"} className="h-full">
+      <Panel defaultSize={34} minSize={22} className="flex min-h-0 flex-col">
         <div className="flex shrink-0 items-center border-b px-3 py-1.5"><Select size="sm" clearable label={tx("Kind")} placeholder={tx("All kinds")} value={kind} onChange={setKind} options={Object.entries(KIND).map(([value, k]) => ({ value, label: k.label }))} /></div>
         {!paged.data ? (paged.error ? <ErrorState error={paged.error} retry={() => void paged.refetch()} /> : <RowSkeleton />) : !paged.rows.length ? (
           <Empty icon={Package} title={tx("No artifacts")}>{tx("Diffs and summaries of managed runs, and anything attached through MCP, appear here.")}</Empty>
@@ -44,7 +48,7 @@ export function ArtifactsPanel({ scope }: { scope: { session_id?: string; task_i
                 <li key={a.id}>
                   <button type="button" aria-current={a.id === current?.id} onClick={() => { setId(a.id); setActive(i); }} className={cn("flex w-full items-center gap-2 border-b px-3 py-1.5 text-left hover:bg-hover", a.id === current?.id && "bg-selected", i === active && "shadow-[inset_2px_0_0_var(--accent)]")}>
                     <k.icon className="size-3.5 shrink-0 text-ink-3" aria-hidden />
-                    <span className="min-w-0 flex-1"><span className="block truncate">{tr(a.title)}</span><span className="block text-xs text-ink-3">{k.label} · {formatBytes(a.size)}</span></span>
+                    <span className="min-w-0 flex-1"><span className="block [overflow-wrap:anywhere]">{tr(a.title)}</span><span className="block text-xs text-ink-3">{k.label} · {formatBytes(a.size)}</span></span>
                     <RelTime at={a.created_at} />
                   </button>
                 </li>
@@ -57,6 +61,7 @@ export function ArtifactsPanel({ scope }: { scope: { session_id?: string; task_i
       <ResizeHandle />
       <Panel minSize={35}><div className="h-full overflow-y-auto">{current && <ArtifactView key={current.id} meta={current} />}</div></Panel>
     </PanelGroup>
+    </div>
   );
 }
 
@@ -73,7 +78,7 @@ function ArtifactView({ meta }: { meta: Artifact }) {
       <KV items={[
         [tx("Kind"), kindOf(meta.kind).label], [tx("Type"), <span key="m" className="mono">{meta.mime}</span>], [tx("Size"), formatBytes(meta.size)], [tx("Created"), <RelTime key="c" at={meta.created_at} />],
         [tx("From"), <span key="f" className="flex gap-3">{meta.task_id && <Link className="text-accent hover:underline" to={to(`/tasks/${meta.task_id}`)}>{tx("Task")}</Link>}{meta.session_id && <Link className="text-accent hover:underline" to={to(`/sessions/${meta.session_id}`)}>{tx("Session")}</Link>}{!meta.task_id && !meta.session_id && <span className="text-ink-3">{tx("Not linked to a task or session")}</span>}</span>],
-        ...(meta.uri ? [[tx("Location"), href ? <a key="u" className="inline-flex items-center gap-1 text-accent hover:underline" href={href} target="_blank" rel="noreferrer noopener">{meta.uri}<ExternalLink className="size-3" /></a> : <CopyText key="u" text={meta.uri} />] as [string, React.ReactNode]] : []),
+        ...(meta.uri ? [[tx("Location"), href ? <a key="u" className="inline-flex min-w-0 items-center gap-1 break-all text-accent hover:underline" href={href} target="_blank" rel="noreferrer noopener">{meta.uri}<ExternalLink className="size-3 shrink-0" /></a> : <span key="u" className="flex min-w-0 items-start gap-2"><span className="mono min-w-0 break-all">{meta.uri}</span><CopyButton text={meta.uri} className="shrink-0" /></span>] as [string, React.ReactNode]] : []),
       ]} />
       <Gate q={q}>
         {(a) => !a.content ? <p className="text-sm text-ink-3">{a.uri ? tx("Only the location is stored, not the content.") : tx("This artifact has no content.")}</p>

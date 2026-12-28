@@ -103,6 +103,32 @@ func (d *Daemon) handler() http.Handler {
 		}
 		reply(w, http.StatusOK, ipc.Reply{})
 	})
+	mux.HandleFunc("POST /v1/knowledge", func(w http.ResponseWriter, r *http.Request) {
+		var in ipc.KnowledgeCall
+		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10)).Decode(&in); err != nil {
+			reply(w, http.StatusBadRequest, ipc.Reply{Error: "unreadable request"})
+			return
+		}
+		out, err := d.knowledgeTool(r.Context(), in)
+		if err != nil {
+			reply(w, http.StatusBadRequest, ipc.Reply{Error: err.Error()})
+			return
+		}
+		reply(w, http.StatusOK, map[string]any{"result": out})
+	})
+	mux.HandleFunc("POST /v1/plugin", func(w http.ResponseWriter, r *http.Request) {
+		var in ipc.PluginRun
+		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4<<10)).Decode(&in); err != nil {
+			reply(w, http.StatusBadRequest, ipc.Reply{Error: "unreadable request"})
+			return
+		}
+		l, err := d.launchPlugin(in)
+		if err != nil {
+			reply(w, http.StatusForbidden, ipc.Reply{Error: err.Error()})
+			return
+		}
+		reply(w, http.StatusOK, l)
+	})
 	mux.HandleFunc("POST /v1/stop", func(w http.ResponseWriter, r *http.Request) {
 		var in ipc.Stop
 		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1024)).Decode(&in); err != nil && !errors.Is(err, io.EOF) {
@@ -152,6 +178,10 @@ func (d *Daemon) accept(ctx context.Context, m ipc.Message) ([]byte, error) {
 			}
 		}
 	}
+	if req != nil && x.spec.Isolated { // nobody is asked: there is nothing to allow
+		x.requestStop(stopTool)
+		return ap.EncodeDecision(event.ApprovalRejected, "This run has no tools"), nil
+	}
 	events, err := n.NormalizeHook(ctx, d.env, in)
 	if err != nil {
 		return nil, fmt.Errorf("%w: %v", errPermanent, err)
@@ -176,7 +206,7 @@ func (d *Daemon) accept(ctx context.Context, m ipc.Message) ([]byte, error) {
 	if req == nil {
 		return nil, nil
 	}
-	return d.decide(ctx, x, ap, *req), nil
+	return d.decide(ctx, x, ap, *req, in.ReceivedAt), nil
 }
 
 // acceptCustom turns events of a custom agent into normalized ones.
@@ -199,8 +229,8 @@ func (d *Daemon) acceptCustom(ctx context.Context, m ipc.Message) error {
 }
 
 func (d *Daemon) custom(provider string, c ipc.CustomEvent) (event.Event, error) {
-	if c.Type == event.ExecutionUpdated {
-		return event.Event{}, errors.New("execution.updated is reserved for managed runs")
+	if c.Type == event.ExecutionUpdated || c.Type == event.PermissionChanged {
+		return event.Event{}, fmt.Errorf("%s is reserved for managed runs", c.Type)
 	}
 	if c.Session == "" {
 		return event.Event{}, errors.New("session is required")

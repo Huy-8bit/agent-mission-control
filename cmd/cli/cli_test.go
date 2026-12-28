@@ -147,7 +147,7 @@ func TestEmitAndIntegrate(t *testing.T) {
 	if got := inbox(t, state); len(got) != 2 || len(got[0].Custom)+len(got[1].Custom) != 3 {
 		t.Errorf("%+v", got)
 	}
-	for _, args := range [][]string{{"--provider", "claude-code", "--type", "x"}, {"--type", "x"}, {"--provider", "a", "--type", "x", "--payload", "{"}} {
+	for _, args := range [][]string{{"--provider", "claude-code", "--type", "x"}, {"--provider", "codex", "--type", "x"}, {"--type", "x"}, {"--provider", "a", "--type", "x", "--payload", "{"}} {
 		if _, code, _ := amc(t, state, strings.NewReader(""), nil, append([]string{"emit"}, args...)...); code == 0 {
 			t.Errorf("%v was accepted", args)
 		}

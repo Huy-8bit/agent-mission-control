@@ -23,6 +23,8 @@ import (
 	"missioncontrol/internal/collector/spool"
 	"missioncontrol/internal/event"
 	"missioncontrol/internal/gitinfo"
+	kb "missioncontrol/internal/knowledge"
+	"missioncontrol/internal/plugin"
 	"missioncontrol/internal/redact"
 	"missioncontrol/providers/contracts"
 )
@@ -42,10 +44,17 @@ type Options struct {
 	ConfigPath string
 	// ChooseFolder replaces the folder window of the system, for tests.
 	ChooseFolder func(ctx context.Context, prompt, start string) (string, error)
+	// ConfirmPlugin replaces the window that asks about a plugin, for tests.
+	ConfirmPlugin func(ctx context.Context, text, language string) (bool, error)
 	// CapturePage replaces the browser that takes pictures of pages, for tests.
 	CapturePage func(ctx context.Context, base, page, language string) ([]byte, error)
+	// Instructions are names of files that providers read as instructions, also of providers
+	// that are switched off. Knowledge never writes them.
+	Instructions []string
+	// Power puts the machine to sleep or switches it off. Without it the daemon refuses.
+	Power PowerSystem
 	// Zero values mean the normal timing. Tests use shorter ones.
-	Heartbeat, InboxPoll, GraceInterrupt, GraceTerminate, CommandWait time.Duration
+	Heartbeat, InboxPoll, GraceInterrupt, GraceTerminate, CommandWait, ConfirmMode time.Duration
 }
 
 // Daemon is one running collector.
@@ -71,6 +80,10 @@ type Daemon struct {
 	// one browser at a time
 	capturing atomic.Bool
 	stop      context.CancelFunc
+	power     *powerState
+	knowledge *knowledge
+	search    *knowledgeSearch
+	plugins   *plugins
 
 	mu        sync.Mutex
 	lastError string
@@ -116,6 +129,7 @@ func New(opt Options) (*Daemon, error) {
 		return nil, err
 	}
 	d := &Daemon{cfg: c, opt: opt, state: state, log: opt.Log, lock: lock, started: time.Now(),
+		power: newPowerState(), knowledge: newKnowledge(opt.Adapters, opt.Instructions), plugins: newPlugins(state),
 		adapters: map[string]contracts.Adapter{}, reserved: map[string]bool{}, stores: map[string]*fileState{}, plans: map[string]planUsage{}}
 	if d.spool, err = spool.Open(filepath.Join(state, "spool"), c.SpoolMaxBytes); err != nil {
 		lock.release()
@@ -140,8 +154,9 @@ func New(opt Options) (*Daemon, error) {
 	d.sender = &sender{api: d.api, spool: d.spool, log: d.log, retry: backoff{min: 500 * time.Millisecond, max: time.Minute}, report: d.report}
 	d.runner = &runner{policy: c.Execution, machine: c.MachineID, dir: filepath.Join(state, "runs"), state: state, config: opt.ConfigPath,
 		amc: d.findAMC, adapters: d.adapters, env: d.env, pipe: d.pipe, red: red, log: d.log,
-		graceInt: or(opt.GraceInterrupt, 10*time.Second), graceTerm: or(opt.GraceTerminate, 5*time.Second),
-		active: map[uuid.UUID]*run{}, done: newRecent(1000), files: &files{root: filepath.Join(state, "files"), api: d.api}}
+		graceInt: or(opt.GraceInterrupt, 10*time.Second), graceTerm: or(opt.GraceTerminate, 5*time.Second), confirm: or(opt.ConfirmMode, confirmMode),
+		active: map[uuid.UUID]*run{}, done: newRecent(1000), modes: newRecent(1000), files: &files{root: filepath.Join(state, "files"), api: d.api}, plugins: d.plugins.store}
+	d.search = d.newKnowledgeSearch()
 	return d, nil
 }
 
@@ -156,6 +171,9 @@ func (d *Daemon) repository(ctx context.Context, dir string) *event.Repository {
 // Close releases the state directory of a daemon that is not running.
 func (d *Daemon) Close() error {
 	var errs []error
+	if d.search != nil {
+		d.search.close()
+	}
 	for _, s := range d.stores {
 		errs = append(errs, s.flush())
 	}
@@ -217,7 +235,9 @@ func (d *Daemon) Run(ctx context.Context) error {
 	}
 	d.runner.socket = path
 	defer os.Remove(path)
+	d.preparePlugins() // before the first event, so that no secret of a plugin gets out
 	d.runner.recover(ctx)
+	d.repairKnowledge()
 	go func() {
 		for d.runner.cleanFiles(); sleep(ctx, 24*time.Hour); {
 			d.runner.cleanFiles()
@@ -281,6 +301,11 @@ func (d *Daemon) Run(ctx context.Context) error {
 	d.log.Info("collector is stopping")
 	stopSources()
 	src.Wait()
+	// A countdown ends at once; a command that has begun is short.
+	d.power.work.Wait()
+	d.search.close()        // before the next line, so that no question waits for the index
+	d.knowledge.work.Wait() // a change ends whole or not at all
+	d.plugins.work.Wait()
 	d.runner.close() // the socket is still open for the last hooks of the runs
 	shut, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
@@ -368,6 +393,8 @@ type Health struct {
 	Source *sourceState `json:"source,omitempty"`
 	// PlanUsage has the providers that can report the limits of their plan.
 	PlanUsage []planUsage `json:"plan_usage,omitempty"`
+	// Power is absent in collectors that are too old for power actions.
+	Power *PowerHealth `json:"power,omitempty"`
 }
 
 type providerState struct {
@@ -411,6 +438,7 @@ func (d *Daemon) Status(ctx context.Context) Heartbeat {
 		RunningExecutions: d.runner.running(), MaxExecutions: rules.MaxConcurrent,
 		ExecutionEnabled: rules.Enabled, AllowedRoots: append([]string{}, rules.AllowedRoots...),
 		Capture: d.cfg.Capture, LastError: d.lastError, AppDir: home, Update: ipc.ReadUpdate(d.state), Source: src, PlanUsage: d.planUsage(),
+		Power: d.powerHealth(),
 	}}
 	d.mu.Unlock()
 	for _, id := range d.order {
@@ -455,6 +483,15 @@ type command struct {
 	Page        string              `json:"page"`
 	Message     *contracts.Message  `json:"message"`
 	Source      *uuid.UUID          `json:"source"` // what the person agreed to install
+	// Change is the new mode of permission_mode. The command has the same ID.
+	Change *contracts.ModeChange `json:"change"`
+	// For power. A missing delay is not zero.
+	Action    string      `json:"action"`
+	Knowledge *kb.Request `json:"knowledge"`
+	DelayMS   *int64      `json:"delay_ms"`
+	// Plugin can hold secrets. It is never logged or stored.
+	Plugin   *plugin.Command `json:"plugin"`
+	received time.Time       // by the wall clock
 }
 
 func (d *Daemon) commands(ctx context.Context) {
@@ -473,8 +510,16 @@ func (d *Daemon) commands(ctx context.Context) {
 			continue
 		}
 		retry.reset()
+		received := d.power.wall()
+		waiting := len(res.Commands) > 0
 		for _, c := range res.Commands {
-			d.command(ctx, c)
+			c.received = received
+			if !d.command(ctx, c) {
+				waiting = false
+			}
+		}
+		if waiting {
+			sleep(ctx, queuedPause) // the server gives them at once until they are answered
 		}
 		if len(res.Commands) == 0 && time.Since(began) < 100*time.Millisecond {
 			sleep(ctx, 100*time.Millisecond) // a server that does not hold the request
@@ -482,34 +527,38 @@ func (d *Daemon) commands(ctx context.Context) {
 	}
 }
 
-func (d *Daemon) command(ctx context.Context, c command) {
+// queuedPause is the time between polls that bring only what waits already.
+const queuedPause = 250 * time.Millisecond
+
+// command carries a command out. queued says that it waits already and nothing was done.
+func (d *Daemon) command(ctx context.Context, c command) (queued bool) {
 	if !validID(c.ID) {
-		return
+		return false
 	}
 	switch c.Type {
 	case "run":
 		if c.Spec == nil {
 			d.ack(ctx, c, errors.New("the command has no spec"))
-			return
+			return false
 		}
 		if validID(c.ExecutionID) && c.Spec.ExecutionID != c.ExecutionID {
 			d.ack(ctx, c, errors.New("the command and its spec name different executions"))
-			return
+			return false
 		}
 		x, err := d.runner.admit(*c.Spec)
 		if errors.Is(err, errKnown) {
 			d.ack(ctx, c, nil) // sent again because the first answer was lost
-			return
+			return false
 		}
 		if err != nil {
 			d.log.Warn("a run was refused", "execution", c.Spec.ExecutionID, "reason", err)
 			d.ack(ctx, c, err)
-			return
+			return false
 		}
 		if !d.ack(ctx, c, nil) {
 			// Without the acknowledgement the server may give the run away again.
 			d.runner.drop(x, false)
-			return
+			return false
 		}
 		go d.runner.launch(x)
 	case "cancel":
@@ -521,11 +570,26 @@ func (d *Daemon) command(ctx context.Context, c command) {
 	case "message":
 		if c.Message == nil || !validID(c.Message.ID) {
 			d.ack(ctx, c, errors.New("the command has no message"))
-			return
+			return false
 		}
-		if err := d.runner.message(c.ExecutionID, *c.Message, func(err error) { d.ack(ctx, c, err) }); errors.Is(err, errKnown) {
+		if err := d.runner.message(c.ExecutionID, *c.Message, func(err error) { d.ack(ctx, c, err) }); errors.Is(err, errQueued) {
+			return true
+		} else if errors.Is(err, errKnown) {
 			d.ack(ctx, c, nil) // sent again because the first answer was lost
 		} else if err != nil {
+			d.ack(ctx, c, err)
+		}
+	case "permission_mode":
+		if c.Change == nil || c.Change.ID != c.ID {
+			d.ack(ctx, c, errors.New("the command has no change of its own ID"))
+			return false
+		}
+		if err := d.runner.setMode(c.ExecutionID, *c.Change, func(err error) { d.ack(ctx, c, err) }); errors.Is(err, errQueued) {
+			return true
+		} else if errors.Is(err, errKnown) {
+			d.ack(ctx, c, nil) // sent again because the first answer was lost
+		} else if err != nil {
+			d.log.Warn("a permission mode was refused", "execution", c.ExecutionID, "reason", err)
 			d.ack(ctx, c, err)
 		}
 	case "choose_directory":
@@ -534,11 +598,18 @@ func (d *Daemon) command(ctx context.Context, c command) {
 		go d.scan(ctx, c)
 	case "update":
 		go d.update(ctx, c)
+	case "power":
+		d.startPower(ctx, c)
+	case "knowledge":
+		d.startKnowledge(ctx, c)
+	case "plugin":
+		d.startPlugin(ctx, c)
 	case "capture_page":
 		go d.capturePage(ctx, c)
 	default:
 		d.ack(ctx, c, fmt.Errorf("unknown command type %q", c.Type))
 	}
+	return false
 }
 
 // ack answers a command. It tries again for less than the 60 seconds of the lease.

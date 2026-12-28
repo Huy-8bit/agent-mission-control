@@ -263,6 +263,7 @@ func (r *logReader) read(ctx context.Context, f *logFile, size int64) error {
 				if e.Type == event.SessionUpdated { // announce the facts again later
 					r.a.sessions.with(f.session, func(x *session) { x.known = false })
 				}
+				delete(c.models, f.agent)
 				continue
 			}
 			out = append(out, e)
@@ -309,7 +310,7 @@ func (r *logReader) link(f *logFile, c *convo) []event.Event {
 		Description string `json:"description"`
 		ToolUseID   string `json:"toolUseId"`
 		SpawnDepth  int    `json:"spawnDepth"`
-		Model       string `json:"model"`
+		// Its model is the one that was asked for, such as "inherit", and not a fact.
 	}
 	if json.Unmarshal(b, &m) != nil {
 		return nil
@@ -325,10 +326,10 @@ func (r *logReader) link(f *logFile, c *convo) []event.Event {
 	s := r.a.scope(r.env, f.session, caller, event.SourceLog, st.ModTime())
 	in := toolInput{SubagentType: m.AgentType, Description: m.Description}
 	if known && caller != f.agent {
-		return []event.Event{s.child(f.agent, in, m.Model)}
+		return []event.Event{s.child(f.agent, in)}
 	}
 	s.agent = f.agent
-	return []event.Event{s.event(event.AgentUpdated, "agent:"+f.agent+":meta", "", event.Agent{Name: m.Description, AgentType: m.AgentType, Model: m.Model})}
+	return []event.Event{s.event(event.AgentUpdated, "agent:"+f.agent+":meta", "", event.Agent{Name: m.Description, AgentType: m.AgentType})}
 }
 
 // rebuild reads the lines before the stored offset again, to know the open calls and

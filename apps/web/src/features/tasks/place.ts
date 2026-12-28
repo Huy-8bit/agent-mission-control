@@ -47,9 +47,22 @@ export function stagesBefore(s: StageTask, stages: readonly StageTask[]): StageT
 
 export const lastRun = (t: Pick<TaskDetail, "executions">) => t.executions.reduce<TaskDetail["executions"][number] | undefined>((a, b) => (a && a.attempt > b.attempt ? a : b), undefined);
 
+/**
+ * How a provider's own client opens the conversation of a session. Null: there is no command that
+ * is known to work. Codex gives a run of Mission Control an ID of its own, which the session does
+ * not carry, so only sessions that started elsewhere have one.
+ */
+export function clientCommand(s: { provider: string; simulated: boolean; managed: boolean; external_id: string }): string | null {
+  if (s.simulated || !/^[\w-]+$/.test(s.external_id)) return null;
+  if (s.provider === "claude-code") return `claude --resume ${s.external_id}`;
+  if (s.provider === "codex" && !s.managed) return `codex resume ${s.external_id}`;
+  return null;
+}
+
 /** The command that opens a session in a terminal. Only from parts that are safe to paste. */
-export function resumeCommand(s: { provider: string; simulated: boolean; external_id: string; cwd: string | null }): string | null {
-  if (s.provider !== "claude-code" || s.simulated || !s.cwd || !/^[\w-]+$/.test(s.external_id) || /[\p{Cc}]/u.test(s.cwd)) return null;
+export function resumeCommand(s: Parameters<typeof clientCommand>[0] & { cwd: string | null }): string | null {
+  const command = clientCommand(s);
+  if (!command || !s.cwd || /[\p{Cc}]/u.test(s.cwd)) return null;
   const dir = /^[\w./~-]+$/.test(s.cwd) ? s.cwd : `'${s.cwd.replaceAll("'", "'\\''")}'`;
-  return `cd ${dir} && claude --resume ${s.external_id}`;
+  return `cd ${dir} && ${command}`;
 }

@@ -199,7 +199,7 @@ export function Longest({ items, total, onPick }: { items: TraceNode[]; total: n
           <li key={n.span.id}>
             <button type="button" onClick={() => onPick(n.span.id)} className="w-full rounded-md px-1.5 py-1 text-left hover:bg-hover">
               <span className="flex items-baseline gap-2">
-                <span className={cn("min-w-0 flex-1 truncate", n.span.kind === "command" && "mono")} title={n.span.name}>{n.span.name}</span>
+                <span className={cn("min-w-0 flex-1 [overflow-wrap:anywhere]", n.span.kind === "command" && "mono line-clamp-3")} title={n.span.name}>{n.span.name}</span>
                 <span className="tnum text-sm">{formatDuration(n.self)}</span>
               </span>
               <span className="mt-1 flex items-center gap-2">

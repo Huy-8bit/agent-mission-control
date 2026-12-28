@@ -3,7 +3,7 @@ import { useMemo, useState } from "react";
 import { Link } from "react-router";
 import type { AgentRole, Project } from "@/api/types";
 import { useExecutionTargets, useFactory, useIsAdmin, useProjects, useSaveRole } from "@/api/queries";
-import { Body, Page, PageHeader } from "@/components/layout";
+import { Body, CARD, Clamp, Page, PageHeader } from "@/components/layout";
 import { ModelBadge } from "@/components/model-badge";
 import { RoleAvatar } from "@/components/role";
 import { Empty, Gate } from "@/components/states";
@@ -17,6 +17,7 @@ import { RoleCard } from "@/features/library/role-card";
 import { RoleDialog } from "@/features/library/role-dialog";
 import { download, fromFile, toFile } from "@/features/library/transfer";
 import { TryDialog } from "@/features/library/try-dialog";
+import { cn } from "@/lib/cn";
 import { useFilters } from "@/lib/hooks";
 import { tr, tx } from "@/lib/i18n";
 import { useTo, useWorkspaceFilter } from "@/lib/nav";
@@ -26,6 +27,7 @@ type Edit = { id: string; from: RoleInput; old?: AgentRole };
 export default function LibraryPage() {
   const q = useFactory();
   const admin = useIsAdmin();
+  const to = useTo();
   const models = allModels(useExecutionTargets(admin).data);
   const projects = useProjects().data ?? [];
   const workspace = useWorkspaceFilter();
@@ -46,12 +48,13 @@ export default function LibraryPage() {
     <Page>
       <PageHeader title={tx("Agents and models")} intro={tx("Who does which part of a task, and with which model. Change a model right on its card.")}
         actions={<>
+          {admin && <Button variant="link" asChild><Link to={to("/transfer")}>{tx("Move the whole setup")}</Link></Button>}
           <Button onClick={() => download("agents.json", toFile("roles", roles.map(inputOf)))} disabled={!roles.length}><Download />{tx("Export all")}</Button>
           {admin && <><Button onClick={() => setImporting(true)}><Upload />{tx("Import")}</Button><Button variant="primary" onClick={() => setEdit({ id: crypto.randomUUID(), from: BLANK })}><Plus />{tx("New agent")}</Button></>}
         </>}>
         <UrlSearch placeholder={tx("Find an agent")} />
       </PageHeader>
-      <Body width="table">
+      <Body>
         <Gate q={q}>
           {(f) => {
             const shown = f.roles.filter((r) => !needle || [r.name, tr(r.name), r.key, r.description, tr(r.description)].join(" ").toLowerCase().includes(needle));
@@ -120,7 +123,7 @@ function Overrides({ projects, models }: { projects: Project[]; models: ReturnTy
 function Supervisor({ projects, models }: { projects: Project[]; models: ReturnType<typeof allModels> }) {
   const own = projects.filter((p) => p.model);
   return (
-    <section aria-label={tx("Supervisor")} className="flex flex-wrap items-start gap-3 rounded-lg border bg-surface p-3">
+    <section aria-label={tx("Supervisor")} className={cn(CARD, "flex flex-wrap items-start gap-3 p-3")}>
       <RoleAvatar main size="lg" />
       <div className="min-w-0 flex-1 basis-56">
         <h2 className="flex flex-wrap items-center gap-2 text-md font-semibold">{tx("Supervisor")}<ModelBadge model="@strong" /></h2>
@@ -148,8 +151,8 @@ function ProjectAgents({ projects, needle }: { projects: Project[]; needle?: str
           <ul className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,330px),1fr))] gap-2">
             {agents.map((a) => (
               <li key={a.name} className="rounded-md border border-dashed px-3 py-2">
-                <p className="flex items-center gap-2"><span className="mono truncate font-medium" title={a.name}>{a.name}</span>{a.model && <Chip>{a.model}</Chip>}{Object.entries(p.role_agents).filter(([, x]) => x === a.name).map(([key]) => <Chip key={key}>{tx("works as {0}", key)}</Chip>)}</p>
-                {a.description && <p className="line-clamp-2 text-sm text-ink-3" title={a.description}>{a.description}</p>}
+                <p className="flex flex-wrap items-center gap-2"><span className="mono min-w-0 font-medium [overflow-wrap:anywhere]">{a.name}</span>{a.model && <Chip>{a.model}</Chip>}{Object.entries(p.role_agents).filter(([, x]) => x === a.name).map(([key]) => <Chip key={key}>{tx("works as {0}", key)}</Chip>)}</p>
+                {a.description && <Clamp className="text-sm text-ink-3">{a.description}</Clamp>}
               </li>
             ))}
           </ul>

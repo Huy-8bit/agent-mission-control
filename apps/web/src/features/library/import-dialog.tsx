@@ -54,7 +54,7 @@ export function ImportDialog<T>({ title, parse, save, onClose }: { title: string
     if (!failed) onClose();
   };
   return (
-    <Dialog open onOpenChange={(v) => !v && !busy && onClose()} title={title} description={tx("Nothing is saved until you have seen what each entry does.")} className="w-[min(94vw,680px)]"
+    <Dialog open onOpenChange={(v) => !v && !busy && onClose()} title={title} description={tx("Nothing is saved until you have seen what each entry does.")} className="w-[min(94vw,960px)]"
       footer={<><Button disabled={busy} onClick={onClose}>{tx("Cancel")}</Button><Button variant="primary" disabled={!chosen || busy} onClick={() => void run()}>{tx("Import {0}", chosen)}</Button></>}>
       <div className="space-y-3">
         <input ref={file} type="file" accept="application/json,.json" aria-label={tx("File to import")} className="sr-only" tabIndex={-1} onChange={(e) => { read(e.target.files?.[0]); e.target.value = ""; }} />

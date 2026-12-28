@@ -39,10 +39,10 @@ export default function RepositoriesPage() {
   }, [q.data, text, all, workspaces, chosen, places]);
   return (
     <Page>
-      <PageHeader title={tx("Repositories")} intro={tx("The folders in which agents work. Give each one a workspace, and its sessions go with it.")}><UrlSearch placeholder={tx("Find a repository, folder or branch")} className="w-80" />
+      <PageHeader title={tx("Repositories")} intro={tx("The folders in which agents work. Give each one a workspace, and its sessions go with it.")}><UrlSearch placeholder={tx("Find a repository, folder or branch")} className="w-80 max-w-full" />
         {!text && hidden > 0 && <Button variant="ghost" aria-pressed={all} onClick={() => set({ all: all ? undefined : "1" })}>{all ? tx("Hide {0} temporary and unused ones", hidden) : tx("Show all {0}", (q.data ?? []).length)}</Button>}
       </PageHeader>
-      <Body width="table">
+      <Body>
         <Gate q={q} skeleton={<RowSkeleton rows={8} />}>
           {(rows) => groups.length ? (
             <div className="space-y-6">
@@ -50,7 +50,7 @@ export default function RepositoriesPage() {
                 <section key={g.id} aria-label={g.label}>
                   <h2 className="mb-2 flex items-baseline gap-2 font-semibold">{chosen ? g.label : <Link to={`/repositories?workspace=${g.id}`} className="hover:underline">{g.label}</Link>}<span className="tnum text-sm font-normal text-ink-3">{g.rows.length}</span></h2>
                   {g.inbox && <p className="-mt-1 mb-2 text-sm text-ink-3">{tx("These belong to no workspace yet. Choose one on the right.")}</p>}
-                  <ul className="divide-y overflow-hidden rounded-lg border bg-surface">{g.rows.map((r) => <RepositoryRow key={r.id} r={r} />)}</ul>
+                  <ul className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,640px),1fr))] gap-3">{g.rows.map((r) => <RepositoryRow key={r.id} r={r} />)}</ul>
                 </section>
               ))}
             </div>

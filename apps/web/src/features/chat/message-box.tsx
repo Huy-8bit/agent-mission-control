@@ -113,7 +113,7 @@ export function MessageBox({ taskId, sessionId, agentId, agents = [], active, co
   const canStop = !!active?.can_cancel && !active.cancel_requested_at && !c?.starts_run && !none;
   return (
     <div ref={box} className={cn("shrink-0 border-t bg-surface", compact ? "p-2.5" : "px-4 py-3")}>
-      <div className="max-w-240 space-y-1.5">
+      <div className="mx-auto max-w-280 space-y-1.5">
         {error && <p role="alert" className="text-sm text-err">{error}</p>}
         {channel.error && !c && <p role="alert" className="text-sm text-err">{errorText(channel.error)}</p>}
         <MessageEditor

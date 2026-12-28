@@ -6,7 +6,6 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
-	"slices"
 
 	"github.com/google/uuid"
 
@@ -75,9 +74,7 @@ func (x *Execution) check(spec contracts.ExecSpec, d contracts.Descriptor) (stri
 			return "", fmt.Errorf("allowed tool %q is not valid", t)
 		}
 	}
-	if bypassMode.MatchString(spec.PermissionMode) || !slices.ContainsFunc(d.ExecutionModes, func(m contracts.ExecutionMode) bool {
-		return m.ID == spec.PermissionMode
-	}) {
+	if !modeAllowed(spec.PermissionMode, d) {
 		return "", fmt.Errorf("permission mode %q is not allowed", spec.PermissionMode)
 	}
 	return x.resolve(spec.Cwd)

@@ -27,7 +27,7 @@ export function PlanUsage() {
   if (q.error && !q.data) return <ErrorState error={q.error} retry={() => void q.refetch()} />;
   if (!q.data) return <Skeleton className="mb-4 h-28 w-full" />;
   if (!q.data.length) return null;
-  return <div className="mb-4 space-y-4">{q.data.map((u) => <Account key={`${u.machine_id} ${u.provider}`} u={u} />)}</div>;
+  return <div className="mb-4 grid grid-cols-[repeat(auto-fill,minmax(min(100%,720px),1fr))] items-start gap-4">{q.data.map((u) => <Account key={`${u.machine_id} ${u.provider}`} u={u} />)}</div>;
 }
 
 function Account({ u }: { u: AccountUsage }) {
@@ -46,7 +46,7 @@ function Limit({ l }: { l: PlanLimit }) {
   const color = used === null ? "transparent" : used >= 95 ? "var(--err)" : used >= 80 ? "var(--warn)" : "var(--series-1)";
   return (
     <li className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 sm:grid-cols-[150px_minmax(0,1fr)_170px_190px]">
-      <span className="truncate font-medium">{name(l)}</span>
+      <span className="font-medium [overflow-wrap:anywhere]">{name(l)}</span>
       <span className="h-2 overflow-hidden rounded-sm bg-hover max-sm:order-last max-sm:col-span-2" aria-hidden><span className="block h-full" style={{ width: `${Math.min(100, used ?? 0)}%`, background: color }} /></span>
       <span className="tnum text-right">{used === null || l.remaining_percent === null
         ? <Unknown why={l.was_reset ? tx("It has reset since the last reading. The new number is not known yet.") : undefined} />
@@ -61,7 +61,7 @@ function Estimate({ u }: { u: AccountUsage }) {
   return (
     <div className="mt-3 border-t pt-2 text-xs text-ink-3">
       <p>≈ {tx("Estimate from the logs of this machine")}: {text.length ? text.join(" · ") : tx("Not available: the logs have no tokens for this time.")}</p>
-      {text.length > 0 && <p>{tx("Tokens without the cache. Other machines and claude.ai are not in it, so it does not say what is left.")}</p>}
+      {text.length > 0 && <p>{tx("Tokens without the cache. Other machines and the provider's web chat are not in it, so it does not say what is left.")}</p>}
     </div>
   );
 }

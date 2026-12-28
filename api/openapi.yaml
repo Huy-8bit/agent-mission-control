@@ -7,7 +7,7 @@ info:
     Lists that can grow use an opaque cursor: pass next_cursor as cursor; a null next_cursor is the end.
 servers: [{ url: /api/v1 }]
 security: [{ cookie: [] }, { bearer: [] }]
-tags: [{ name: auth }, { name: overview }, { name: workspaces }, { name: sessions }, { name: agents }, { name: tasks }, { name: executions }, { name: factory }, { name: events }, { name: outputs }, { name: attachments }, { name: inbox }, { name: assistant }, { name: approvals }, { name: analytics }, { name: admin }, { name: collector }]
+tags: [{ name: auth }, { name: overview }, { name: workspaces }, { name: sessions }, { name: agents }, { name: tasks }, { name: executions }, { name: factory }, { name: knowledge }, { name: plugins }, { name: events }, { name: outputs }, { name: attachments }, { name: inbox }, { name: assistant }, { name: approvals }, { name: analytics }, { name: admin }, { name: collector }]
 
 paths:
   /auth/login:
@@ -25,6 +25,7 @@ paths:
     post:
       tags: [auth]
       summary: Create a one-time login code (admin token; used by "amc login")
+      description: "On a server without a login only the app may do this (Sec-Fetch-Site: same-origin); another caller needs an admin token, else 403."
       responses: { "201": { description: ok, content: { application/json: { schema: { type: object, required: [code, url, expires_at], properties: { code: { type: string }, url: { type: string }, expires_at: { type: string, format: date-time } } } } } }, default: { $ref: "#/components/responses/Error" } }
 
   /overview:
@@ -51,6 +52,7 @@ paths:
     get: { tags: [workspaces], responses: { "200": { description: ok, content: { application/json: { schema: { $ref: "#/components/schemas/Workspace" } } } }, default: { $ref: "#/components/responses/Error" } } }
     patch:
       tags: [workspaces]
+      description: "On a server without a login only the app may change default_permission_mode (Sec-Fetch-Site: same-origin); another caller needs an admin token, else 403."
       requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/WorkspaceInput" } } } }
       responses: { "200": { description: ok, content: { application/json: { schema: { $ref: "#/components/schemas/Workspace" } } } }, default: { $ref: "#/components/responses/Error" } }
     delete:
@@ -91,6 +93,24 @@ paths:
       summary: List the documents and agents of an allowed folder on that machine, by name
       requestBody: { required: true, content: { application/json: { schema: { type: object, required: [directory], properties: { directory: { type: string } } } } } }
       responses: { "200": { description: ok, content: { application/json: { schema: { type: object, required: [directory, scan], properties: { directory: { type: string }, scan: { $ref: "#/components/schemas/FolderScan" } } } } } }, default: { $ref: "#/components/responses/Error" } }
+  /machines/{id}/power:
+    parameters: [{ $ref: "#/components/parameters/id" }]
+    get:
+      tags: [admin]
+      summary: What can be switched off or put to sleep on this machine, what runs on it, and the latest requests
+      responses: { "200": { description: ok, content: { application/json: { schema: { $ref: "#/components/schemas/MachinePower" } } } }, default: { $ref: "#/components/responses/Error" } }
+    post:
+      tags: [admin]
+      summary: Sleep, shut down or restart the machine after a delay in which it can be cancelled
+      description: "Only a person: an admin token, or on a server without a login the app (Sec-Fetch-Site: same-origin), else 403. 409 power_runs_changed when a run is active that is not in execution_ids."
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [action, execution_ids], properties: { action: { $ref: "#/components/schemas/PowerAction" }, execution_ids: { type: array, items: { type: string, format: uuid }, description: The active runs that the person saw in the confirmation. May be empty } } } } } }
+      responses: { "202": { description: accepted, content: { application/json: { schema: { $ref: "#/components/schemas/PowerRequest" } } } }, default: { $ref: "#/components/responses/Error" } }
+  /machines/{id}/power/{request_id}/cancel:
+    parameters: [{ $ref: "#/components/parameters/id" }, { name: request_id, in: path, required: true, schema: { type: string, format: uuid } }]
+    post:
+      tags: [admin]
+      summary: Cancel a request. 409 when it is being carried out or over
+      responses: { "200": { description: ok, content: { application/json: { schema: { $ref: "#/components/schemas/PowerRequest" } } } }, default: { $ref: "#/components/responses/Error" } }
   /factory:
     get: { tags: [factory], summary: Roles and workflows, responses: { "200": { description: ok, content: { application/json: { schema: { $ref: "#/components/schemas/Factory" } } } }, default: { $ref: "#/components/responses/Error" } } }
   /factory/roles/{id}:
@@ -210,6 +230,14 @@ paths:
       description: "Give the mechanism that the person saw. If the way has changed since then, the answer is 409 channel_changed and nothing is sent. The same id twice is one message."
       requestBody: { required: true, content: { application/json: { schema: { type: object, required: [text], properties: { id: { type: string, format: uuid }, text: { type: string }, session_id: { type: string, format: uuid }, agent_id: { type: string, format: uuid }, model: { type: string }, effort: { type: string }, permission_mode: { type: string }, attachment_ids: { type: array, items: { type: string, format: uuid } }, mechanism: { type: string, enum: [direct, parent_agent, queued, resume] }, scope: { $ref: "#/components/schemas/Scope" } } } } } }
       responses: { "202": { description: ok, content: { application/json: { schema: { $ref: "#/components/schemas/TaskMessage" } } } }, default: { $ref: "#/components/responses/Error" } }
+  /tasks/{id}/permission-mode:
+    parameters: [{ $ref: "#/components/parameters/id" }]
+    post:
+      tags: [tasks]
+      summary: Change the permission mode of a task, also while its agent runs
+      description: "The answer says what happened: PENDING (sent to the running agent, not confirmed yet), APPLIED (the queued run starts with it, or the provider confirmed it) or NEXT_RUN (it counts from the next run). For a task in stages it counts for all its stages, also completed ones, which can be sent back. While a stage works, its outcome decides: the other stages and queued runs change with it, and FAILED changes nothing. Each stage that got the mode this way has a change of its own in its permission_changes; the workflow shows it once. On a server without a login only the app may do this (Sec-Fetch-Site: same-origin); another caller needs an admin token, else 403. The same is true for a changed permission_mode in PATCH /tasks/{id}, a message or a resume. 409: this is the mode already, another change is on its way, or this is a conversation with the assistant."
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [permission_mode], properties: { permission_mode: { type: string, description: "ID of a mode of the provider, from permission.modes of the task" } } } } } }
+      responses: { "202": { description: ok, content: { application/json: { schema: { $ref: "#/components/schemas/PermissionChange" } } } }, default: { $ref: "#/components/responses/Error" } }
   /tasks/{id}/messages/{message_id}:
     parameters: [{ $ref: "#/components/parameters/id" }, { name: message_id, in: path, required: true, schema: { type: string, format: uuid } }]
     delete: { tags: [tasks], summary: Remove a message that was not sent, responses: { "204": { description: ok }, default: { $ref: "#/components/responses/Error" } } }
@@ -290,6 +318,7 @@ paths:
     post:
       tags: [approvals]
       summary: Approve or reject. 409 if it is not decidable, already resolved or expired
+      description: "On a server without a login only the app may do this (Sec-Fetch-Site: same-origin); another caller needs an admin token, else 403."
       requestBody: { required: true, content: { application/json: { schema: { type: object, required: [decision], properties: { decision: { type: string, enum: [approve, reject] }, reason: { type: string } } } } } }
       responses: { "200": { description: ok, content: { application/json: { schema: { $ref: "#/components/schemas/Approval" } } } }, default: { $ref: "#/components/responses/Error" } }
 
@@ -319,6 +348,7 @@ paths:
     get: { tags: [admin], responses: { "200": { description: ok, content: { application/json: { schema: { type: object, required: [items], properties: { items: { type: array, items: { $ref: "#/components/schemas/Token" } } } } } } }, default: { $ref: "#/components/responses/Error" } } }
     post:
       tags: [admin]
+      description: "On a server without a login only the app may do this (Sec-Fetch-Site: same-origin); another caller needs an admin token, else 403."
       requestBody: { required: true, content: { application/json: { schema: { type: object, required: [name, role], properties: { name: { type: string }, role: { type: string, enum: [admin, viewer, collector, mcp] }, workspace_id: { type: string, format: uuid, description: Required for mcp } } } } } }
       responses: { "201": { description: The secret is shown once, content: { application/json: { schema: { type: object, required: [token, secret], properties: { token: { $ref: "#/components/schemas/Token" }, secret: { type: string } } } } } }, default: { $ref: "#/components/responses/Error" } }
   /tokens/{id}:
@@ -409,6 +439,285 @@ paths:
   /tasks/{id}/revisions:
     parameters: [{ $ref: "#/components/parameters/id" }]
     get: { tags: [tasks], summary: "What the task asked for before each change, newest first", responses: { "200": { description: ok, content: { application/json: { schema: { type: object, required: [items], properties: { items: { type: array, items: { $ref: "#/components/schemas/TaskRevision" } } } } } } }, default: { $ref: "#/components/responses/Error" } } }
+  # --- knowledge ---
+  /knowledge:
+    get:
+      tags: [knowledge]
+      summary: "The knowledge sources of the workspaces and projects, the last look at them, and what is wrong with them"
+      parameters: [{ $ref: "#/components/parameters/workspace_id" }]
+      responses: { "200": { description: ok, content: { application/json: { schema: { $ref: "#/components/schemas/KnowledgeOverview" } } } }, default: { $ref: "#/components/responses/Error" } }
+  /knowledge/check:
+    post:
+      tags: [knowledge]
+      summary: "Ask the machines to look at the sources again"
+      description: "A machine that is offline or does not answer leaves its sources as they were: unchecked, or with the older look."
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [workspace_id], properties: { workspace_id: { type: string, format: uuid }, machine_id: { type: [string, "null"], format: uuid } } } } } }
+      responses: { "200": { description: ok, content: { application/json: { schema: { $ref: "#/components/schemas/KnowledgeOverview" } } } }, default: { $ref: "#/components/responses/Error" } }
+  /knowledge/search:
+    get:
+      tags: [knowledge]
+      summary: "Search the documents of a workspace or a project"
+      description: "Give workspace_id or project_id; a project also has the sources of its workspace. Only their registered sources are searched, on the machines that have them. All words must be in a document. Words without accents find accented ones too. Files with secrets are never searched."
+      parameters:
+        - { name: q, in: query, required: true, schema: { type: string, maxLength: 1000 } }
+        - { name: workspace_id, in: query, schema: { type: string, format: uuid } }
+        - { name: project_id, in: query, schema: { type: string, format: uuid } }
+        - { name: machine_id, in: query, description: Only this machine, schema: { type: string, format: uuid } }
+        - { name: path, in: query, description: "Only below this full path, which must be below a source", schema: { type: string } }
+        - { name: cursor, in: query, description: "next of the page before, with the same question", schema: { type: string } }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 50, default: 20 } }
+      responses: { "200": { description: ok, content: { application/json: { schema: { $ref: "#/components/schemas/KnowledgeSearch" } } } }, default: { $ref: "#/components/responses/Error" } }
+  /knowledge/toc:
+    get:
+      tags: [knowledge]
+      summary: "Documents below a registered source with their first headings, or all headings of one document"
+      parameters: [{ name: machine_id, in: query, required: true, schema: { type: string, format: uuid } }, { name: path, in: query, required: true, schema: { type: string } }, { name: cursor, in: query, description: "next of the page before", schema: { type: string } }, { name: limit, in: query, description: "Documents, or headings of one document", schema: { type: integer, minimum: 1, maximum: 500, default: 100 } }]
+      responses: { "200": { description: ok, content: { application/json: { schema: { $ref: "#/components/schemas/KnowledgeToc" } } } }, default: { $ref: "#/components/responses/Error" } }
+  /knowledge/folder:
+    get:
+      tags: [knowledge]
+      summary: "The entries of a folder below a registered source, up to 1000 at a time"
+      parameters: [{ name: machine_id, in: query, required: true, schema: { type: string, format: uuid } }, { name: path, in: query, required: true, schema: { type: string } }, { name: offset, in: query, description: "next of the page before", schema: { type: integer, minimum: 0, default: 0 } }]
+      responses: { "200": { description: ok, content: { application/json: { schema: { $ref: "#/components/schemas/KnowledgeFolder" } } } }, default: { $ref: "#/components/responses/Error" } }
+  /knowledge/document:
+    get:
+      tags: [knowledge]
+      summary: "The text of a document below a registered source. Files with secrets are never returned"
+      description: "With from_line or lines it is a part of the document, at most 40000 characters. 409 with the code indexing: the document is new or changed and the machine still looks at it; ask again."
+      parameters: [{ name: machine_id, in: query, required: true, schema: { type: string, format: uuid } }, { name: path, in: query, required: true, schema: { type: string } }, { name: from_line, in: query, description: From 1, schema: { type: integer, minimum: 1 } }, { name: from_offset, in: query, description: "Bytes from the start of from_line, inside a very long line", schema: { type: integer, minimum: 0 } }, { name: lines, in: query, description: "400 if not given", schema: { type: integer, minimum: 1 } }]
+      responses: { "200": { description: ok, content: { application/json: { schema: { $ref: "#/components/schemas/KnowledgeDocument" } } } }, default: { $ref: "#/components/responses/Error" } }
+  /knowledge/imports:
+    post:
+      tags: [knowledge]
+      summary: "Upload documents or one zip. Nothing is written to a machine yet"
+      description: "The file name of a part may hold a relative path. One zip of an export is a bundle; a plain zip is taken as files. 400 refuses a whole zip that is not safe. There is no limit of size or number; 507 with the code no_space and needed and free: the disk of the server is too full."
+      requestBody: { required: true, content: { multipart/form-data: { schema: { type: object, required: [file], properties: { file: { type: array, items: { type: string, format: binary } } } } } } }
+      responses: { "201": { description: ok, content: { application/json: { schema: { $ref: "#/components/schemas/KnowledgeImport" } } } }, "202": { description: "It takes longer. Ask for the item until its state is READY or FAILED", content: { application/json: { schema: { $ref: "#/components/schemas/KnowledgeImport" } } } }, default: { $ref: "#/components/responses/Error" } }
+  /knowledge/imports/{id}:
+    parameters: [{ $ref: "#/components/parameters/id" }]
+    get:
+      tags: [knowledge]
+      summary: "An upload that is still there"
+      responses: { "200": { description: ok, content: { application/json: { schema: { $ref: "#/components/schemas/KnowledgeImport" } } } }, default: { $ref: "#/components/responses/Error" } }
+    delete:
+      tags: [knowledge]
+      summary: "Forget an upload. This also stops the work on it"
+      responses: { "204": { description: ok }, default: { $ref: "#/components/responses/Error" } }
+  /knowledge/imports/{id}/files:
+    parameters: [{ $ref: "#/components/parameters/id" }]
+    get:
+      tags: [knowledge]
+      summary: "All files of an upload, all that were left out, or all of its last preview, in pages"
+      description: "409 with the code changed: for part plan, digest is not that of the last preview."
+      parameters: [{ name: part, in: query, schema: { type: string, enum: [files, excluded, plan], default: files } }, { name: after, in: query, description: "next of the page before", schema: { type: integer, minimum: 0, default: 0 } }, { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 500, default: 200 } }, { name: unscanned, in: query, description: "true: only files that could not be searched for secrets", schema: { type: boolean } }, { name: action, in: query, description: "Only for part plan", schema: { type: string, enum: [create, same, skip, replace, copy, refused] } }, { name: digest, in: query, description: "Of the preview; needed for part plan", schema: { type: string } }]
+      responses: { "200": { description: ok, content: { application/json: { schema: { $ref: "#/components/schemas/KnowledgeFileRows" } } } }, default: { $ref: "#/components/responses/Error" } }
+  /knowledge/imports/{id}/preview:
+    parameters: [{ $ref: "#/components/parameters/id" }]
+    post:
+      tags: [knowledge]
+      summary: "What the import would do. Nothing changes"
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/KnowledgeImportInput" } } } }
+      responses: { "200": { description: ok, content: { application/json: { schema: { $ref: "#/components/schemas/KnowledgeImportPreview" } } } }, default: { $ref: "#/components/responses/Error" } }
+  /knowledge/imports/{id}/apply:
+    parameters: [{ $ref: "#/components/parameters/id" }]
+    post:
+      tags: [knowledge]
+      summary: "Write the files and add the sources"
+      description: "409 with the code changed: the digest is not that of the present state. Look at the preview again. If the machine needs long, the change is still APPLYING in the answer."
+      requestBody: { required: true, content: { application/json: { schema: { allOf: [{ $ref: "#/components/schemas/KnowledgeImportInput" }, { type: object, required: [digest], properties: { digest: { type: string, description: From the preview } } }] } } } }
+      responses: { "200": { description: ok, content: { application/json: { schema: { type: object, required: [change], properties: { change: { $ref: "#/components/schemas/KnowledgeChange" }, overview: { $ref: "#/components/schemas/KnowledgeOverview" } } } } } }, default: { $ref: "#/components/responses/Error" } }
+  /knowledge/exports:
+    post:
+      tags: [knowledge]
+      summary: "Collect sources into a zip"
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [workspace_id], properties: { workspace_id: { type: string, format: uuid }, include_workspace: { type: boolean }, project_ids: { type: [array, "null"], description: "null: all projects", items: { type: string, format: uuid } } } } } } }
+      responses: { "201": { description: ok, content: { application/json: { schema: { $ref: "#/components/schemas/KnowledgeExport" } } } }, "202": { description: "It takes longer. Ask for the item until its state is READY or FAILED", content: { application/json: { schema: { $ref: "#/components/schemas/KnowledgeExport" } } } }, default: { $ref: "#/components/responses/Error" } }
+  /knowledge/exports/{id}:
+    parameters: [{ $ref: "#/components/parameters/id" }]
+    get:
+      tags: [knowledge]
+      summary: "An export that is still there"
+      responses: { "200": { description: ok, content: { application/json: { schema: { $ref: "#/components/schemas/KnowledgeExport" } } } }, default: { $ref: "#/components/responses/Error" } }
+    delete:
+      tags: [knowledge]
+      summary: "Forget an export. This also stops the work on it"
+      responses: { "204": { description: ok }, default: { $ref: "#/components/responses/Error" } }
+  /knowledge/exports/{id}/files:
+    parameters: [{ $ref: "#/components/parameters/id" }]
+    get:
+      tags: [knowledge]
+      summary: "All files of an export, or all that were left out, in pages"
+      parameters: [{ name: part, in: query, schema: { type: string, enum: [files, excluded], default: files } }, { name: after, in: query, description: "next of the page before", schema: { type: integer, minimum: 0, default: 0 } }, { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 500, default: 200 } }, { name: unscanned, in: query, description: "true: only files that could not be searched for secrets", schema: { type: boolean } }]
+      responses: { "200": { description: ok, content: { application/json: { schema: { $ref: "#/components/schemas/KnowledgeFileRows" } } } }, default: { $ref: "#/components/responses/Error" } }
+  /knowledge/exports/{id}/content:
+    parameters: [{ $ref: "#/components/parameters/id" }]
+    get:
+      tags: [knowledge]
+      summary: "Download the zip"
+      responses: { "200": { description: The zip, content: { application/zip: { schema: { type: string, format: binary } } } }, default: { $ref: "#/components/responses/Error" } }
+  /knowledge/changes:
+    get:
+      tags: [knowledge]
+      summary: "Changes of files that Mission Control made, newest first"
+      parameters: [{ $ref: "#/components/parameters/workspace_id" }]
+      responses: { "200": { description: ok, content: { application/json: { schema: { type: object, required: [items], properties: { items: { type: array, items: { $ref: "#/components/schemas/KnowledgeChange" } } } } } } }, default: { $ref: "#/components/responses/Error" } }
+  /knowledge/changes/{id}/undo:
+    parameters: [{ $ref: "#/components/parameters/id" }]
+    post:
+      tags: [knowledge]
+      summary: "Restore the files and the list of sources. 409 when a file changed since"
+      responses: { "200": { description: ok, content: { application/json: { schema: { $ref: "#/components/schemas/KnowledgeChange" } } } }, "202": { description: "The machine needs longer or did not answer yet. The undo goes on, and undoing is true until it ends", content: { application/json: { schema: { $ref: "#/components/schemas/KnowledgeChange" } } } }, default: { $ref: "#/components/responses/Error" } }
+  /knowledge/tidy:
+    get:
+      tags: [knowledge]
+      summary: "Proposals to tidy a source, newest first"
+      parameters: [{ $ref: "#/components/parameters/workspace_id" }]
+      responses: { "200": { description: ok, content: { application/json: { schema: { type: object, required: [items], properties: { items: { type: array, items: { $ref: "#/components/schemas/KnowledgeTidy" } } } } } } }, default: { $ref: "#/components/responses/Error" } }
+    post:
+      tags: [knowledge]
+      summary: "Collect the texts of a source for an AI. Nothing goes to an AI yet"
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [target, path], properties: { target: { $ref: "#/components/schemas/KnowledgeTarget" }, path: { type: string, description: The path of a source that is a folder }, machine_id: { type: [string, "null"], format: uuid }, note: { type: string }, language: { type: string }, provider: { type: string }, model: { type: string } } } } } }
+      responses: { "201": { description: ok, content: { application/json: { schema: { $ref: "#/components/schemas/KnowledgeTidy" } } } }, default: { $ref: "#/components/responses/Error" } }
+  /knowledge/tidy/{id}:
+    parameters: [{ $ref: "#/components/parameters/id" }]
+    get:
+      tags: [knowledge]
+      summary: "One proposal"
+      responses: { "200": { description: ok, content: { application/json: { schema: { $ref: "#/components/schemas/KnowledgeTidy" } } } }, default: { $ref: "#/components/responses/Error" } }
+  /knowledge/tidy/{id}/start:
+    parameters: [{ $ref: "#/components/parameters/id" }]
+    post:
+      tags: [knowledge]
+      summary: "Send the listed texts to the AI"
+      description: "Only a person: an admin token, or on a server without a login the app (Sec-Fetch-Site: same-origin), else 403."
+      responses: { "200": { description: ok, content: { application/json: { schema: { $ref: "#/components/schemas/KnowledgeTidy" } } } }, default: { $ref: "#/components/responses/Error" } }
+  /knowledge/tidy/{id}/apply:
+    parameters: [{ $ref: "#/components/parameters/id" }]
+    post:
+      tags: [knowledge]
+      summary: "Carry out the proposal that the person saw"
+      description: "Only a person, as for start. 409 with the code changed: the files are not those of the proposal any more."
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [digest], properties: { digest: { type: string } } } } } }
+      responses: { "200": { description: ok, content: { application/json: { schema: { $ref: "#/components/schemas/KnowledgeTidy" } } } }, default: { $ref: "#/components/responses/Error" } }
+  /knowledge/tidy/{id}/discard:
+    parameters: [{ $ref: "#/components/parameters/id" }]
+    post:
+      tags: [knowledge]
+      summary: "Drop a proposal and its copies of the texts"
+      responses: { "200": { description: ok, content: { application/json: { schema: { $ref: "#/components/schemas/KnowledgeTidy" } } } }, default: { $ref: "#/components/responses/Error" } }
+
+  # --- plugins ---
+  /plugins:
+    get:
+      tags: [plugins]
+      summary: "The plugins of the machines, as their collectors last reported them"
+      description: "Never holds the value of a secret."
+      responses:
+        "200": { description: ok, content: { application/json: { schema: { type: object, required: [items], properties: { items: { type: array, items: { $ref: "#/components/schemas/Plugin" } } } } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /plugins/check:
+    post:
+      tags: [plugins]
+      summary: "Ask a machine to look at its plugins again"
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [machine_id], properties: { machine_id: { type: string, format: uuid } } } } } }
+      responses:
+        "200": { description: ok, content: { application/json: { schema: { type: object, required: [items], properties: { items: { type: array, items: { $ref: "#/components/schemas/Plugin" } } } } } } }
+        "403": { description: "forbidden: not an administrator, or the call does not come from the app", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "404": { description: "not_found", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "409": { description: "offline: the machine is not connected, nothing changed; refused: the collector could not do it; update_collector: it is too old for plugins; no_answer: it did not answer in time and the change may still happen", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /plugins/imports:
+    post:
+      tags: [plugins]
+      summary: "Import a plugin, or a new version of one, from a zip"
+      description: "The plugin is always off until the person approves it on the machine. A plugin that breaks a rule is not an error of the call: the answer is 200, plugin is null and issues says why."
+      parameters:
+        - { name: machine_id, in: query, required: true, schema: { type: string, format: uuid } }
+        - { name: replace, in: query, description: "The ID of the plugin that this is a new version of", schema: { type: string, format: uuid } }
+      requestBody: { required: true, content: { application/zip: { schema: { type: string, format: binary } } } }
+      responses:
+        "200": { description: ok, content: { application/json: { schema: { $ref: "#/components/schemas/PluginImport" } } } }
+        "403": { description: "forbidden: not an administrator, or the call does not come from the app", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "404": { description: "not_found", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "409": { description: "key_taken: another plugin of the machine has this key; or name_differs: replace names a plugin with another name; offline: the machine is not connected, nothing changed; refused: the collector could not do it; update_collector: it is too old for plugins; no_answer: it did not answer in time and the change may still happen", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "413": { description: "too_large: the zip is larger than 32 MB", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /plugins/choose-folder:
+    post:
+      tags: [plugins]
+      summary: "Import a plugin from a folder that the person chooses in a window on the machine"
+      description: "It can take three minutes. Answers like an import, or with cancelled true if the person closed the window."
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [machine_id], properties: { machine_id: { type: string, format: uuid }, replace: { type: [string, "null"], format: uuid, description: "The ID of the plugin that this is a new version of" }, language: { type: string } } } } } }
+      responses:
+        "200": { description: ok, content: { application/json: { schema: { $ref: "#/components/schemas/PluginImport" } } } }
+        "403": { description: "forbidden: not an administrator, or the call does not come from the app", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "404": { description: "not_found", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "409": { description: "no_window: the machine cannot show a window; or key_taken, name_differs; offline: the machine is not connected, nothing changed; refused: the collector could not do it; update_collector: it is too old for plugins; no_answer: it did not answer in time and the change may still happen", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /plugins/{id}:
+    parameters: [{ $ref: "#/components/parameters/id" }]
+    patch:
+      tags: [plugins]
+      summary: "Change the key, the configuration or the secrets of a plugin"
+      description: "A change of config takes the approval away. A secret is only written: null removes it, and no answer returns it."
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/PluginPatch" } } } }
+      responses:
+        "200": { description: ok, content: { application/json: { schema: { $ref: "#/components/schemas/Plugin" } } } }
+        "400": { description: "invalid: fields names every value that is not valid", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "403": { description: "forbidden: not an administrator, or the call does not come from the app", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "404": { description: "not_found", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "409": { description: "key_taken; offline: the machine is not connected, nothing changed; refused: the collector could not do it; update_collector: it is too old for plugins; no_answer: it did not answer in time and the change may still happen", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        default: { $ref: "#/components/responses/Error" }
+    delete:
+      tags: [plugins]
+      summary: "Remove a plugin with its files, configuration and secrets from the machine"
+      responses:
+        "204": { description: ok }
+        "403": { description: "forbidden: not an administrator, or the call does not come from the app", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "404": { description: "not_found", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "409": { description: "in_use: a run uses it; offline: the machine is not connected, nothing changed; refused: the collector could not do it; update_collector: it is too old for plugins; no_answer: it did not answer in time and the change may still happen", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /plugins/{id}/approve:
+    parameters: [{ $ref: "#/components/parameters/id" }]
+    post:
+      tags: [plugins]
+      summary: "Ask the person for an approval, in a window on the machine"
+      description: "The call alone approves nothing. It can take three minutes."
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/PluginApprove" } } } }
+      responses:
+        "200": { description: ok, content: { application/json: { schema: { $ref: "#/components/schemas/Plugin" } } } }
+        "400": { description: "invalid: allow names a tool that the plugin does not declare as read_only", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "403": { description: "forbidden: not an administrator, or the call does not come from the app", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "404": { description: "not_found", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "409": { description: "declined: the person said no or did not answer; digest_changed: the plugin is not what the page showed; needs_config: a required value is missing; no_window: the machine cannot show a window, use the terminal; offline: the machine is not connected, nothing changed; refused: the collector could not do it; update_collector: it is too old for plugins; no_answer: it did not answer in time and the change may still happen", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /plugins/{id}/scope:
+    parameters: [{ $ref: "#/components/parameters/id" }]
+    put:
+      tags: [plugins]
+      summary: "Switch a plugin on or off for everything, a workspace or a project"
+      description: "Without workspace_id and project_id: everywhere. A project goes before its workspace, a workspace before everywhere. null removes the setting, so that the wider one counts. It counts from the next start of an agent."
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/PluginScopeInput" } } } }
+      responses:
+        "200": { description: ok, content: { application/json: { schema: { $ref: "#/components/schemas/Plugin" } } } }
+        "400": { description: "invalid: both workspace_id and project_id are given", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "403": { description: "forbidden: not an administrator, or the call does not come from the app", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "404": { description: "not_found", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "409": { description: "needs_approval: only an approved plugin can be switched on", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /plugins/{id}/test:
+    parameters: [{ $ref: "#/components/parameters/id" }]
+    post:
+      tags: [plugins]
+      summary: "Start the tool server once and compare its tools with the declared ones"
+      description: "Calls no tool. A server that does not start is an answer with error."
+      responses:
+        "200": { description: ok, content: { application/json: { schema: { $ref: "#/components/schemas/PluginTest" } } } }
+        "403": { description: "forbidden: not an administrator, or the call does not come from the app", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "404": { description: "not_found", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "409": { description: "needs_approval: only an approved plugin is started; offline: the machine is not connected, nothing changed; refused: the collector could not do it; update_collector: it is too old for plugins; no_answer: it did not answer in time and the change may still happen", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        default: { $ref: "#/components/responses/Error" }
+
   /collector/register:
     post:
       tags: [collector]
@@ -438,7 +747,43 @@ paths:
     parameters: [{ $ref: "#/components/parameters/id" }]
     post:
       tags: [collector]
-      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [accepted], properties: { accepted: { type: boolean }, reason: { type: string }, directory: { type: string, description: "The chosen folder, for choose_directory" }, cancelled: { type: boolean }, scan: { $ref: "#/components/schemas/FolderScan" }, picture: { type: string, format: byte, description: "PNG, for capture_page" } } } } } }
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [accepted], properties: { accepted: { type: boolean }, reason: { type: string }, directory: { type: string, description: "The chosen folder, for choose_directory" }, cancelled: { type: boolean }, scan: { $ref: "#/components/schemas/FolderScan" }, picture: { type: string, format: byte, description: "PNG, for capture_page" }, knowledge: { type: object, description: "The answer to a knowledge command: Answer in internal/knowledge" }, plugin: { type: object, description: "The answer to a plugin command: Ack in internal/plugin" } } } } } }
+      responses: { "204": { description: ok }, default: { $ref: "#/components/responses/Error" } }
+  /collector/knowledge/{command_id}/bundle:
+    parameters: [{ name: command_id, in: path, required: true, schema: { type: string, format: uuid } }]
+    get:
+      tags: [collector]
+      summary: The zip of an open knowledge command. Only for the machine that was asked
+      responses: { "200": { description: The zip, content: { application/zip: { schema: { type: string, format: binary } } } }, default: { $ref: "#/components/responses/Error" } }
+    post:
+      tags: [collector]
+      summary: The files that an open knowledge command asked for. Only from the machine that was asked
+      requestBody: { required: true, content: { application/zip: { schema: { type: string, format: binary } } } }
+      responses: { "204": { description: ok }, default: { $ref: "#/components/responses/Error" } }
+  /collector/knowledge/{command_id}/progress:
+    parameters: [{ name: command_id, in: path, required: true, schema: { type: string, format: uuid } }]
+    post:
+      tags: [collector]
+      summary: "The machine still works on an open knowledge command. 410 means that nobody waits for it any more"
+      requestBody: { required: true, content: { application/json: { schema: { type: object, properties: { files: { type: integer }, bytes: { type: integer } } } } } }
+      responses: { "204": { description: ok }, default: { $ref: "#/components/responses/Error" } }
+  /collector/plugins/{command_id}/bundle:
+    parameters: [{ name: command_id, in: path, required: true, schema: { type: string, format: uuid } }]
+    get:
+      tags: [collector]
+      summary: The zip of an open plugin command. Only for the machine that was asked
+      responses: { "200": { description: The zip, content: { application/zip: { schema: { type: string, format: binary } } } }, default: { $ref: "#/components/responses/Error" } }
+  /collector/power/{id}/begin:
+    parameters: [{ $ref: "#/components/parameters/id" }]
+    post:
+      tags: [collector]
+      summary: Ask at execute_at whether to run the command. Anything but go means do not run it
+      responses: { "200": { description: ok, content: { application/json: { schema: { type: object, required: [go], properties: { go: { type: boolean } } } } } }, default: { $ref: "#/components/responses/Error" } }
+  /collector/power/{id}/result:
+    parameters: [{ $ref: "#/components/parameters/id" }]
+    post:
+      tags: [collector]
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [ok], properties: { ok: { type: boolean }, error: { type: string } } } } } }
       responses: { "204": { description: ok }, default: { $ref: "#/components/responses/Error" } }
   /collector/pictures:
     post:
@@ -461,7 +806,7 @@ paths:
       summary: Long poll for a decision
       description: Post the approval.requested event first. 404 means the server does not know the approval yet.
       parameters: [{ name: wait, in: query, schema: { type: integer, default: 25 } }]
-      responses: { "200": { description: ok, content: { application/json: { schema: { type: object, required: [status], properties: { status: { type: string, enum: [PENDING, APPROVED, REJECTED, EXPIRED, RESOLVED_EXTERNALLY] }, reason: { type: string } } } } } }, default: { $ref: "#/components/responses/Error" } }
+      responses: { "200": { description: ok, content: { application/json: { schema: { type: object, required: [status], properties: { status: { type: string, enum: [PENDING, APPROVED, REJECTED, EXPIRED, RESOLVED_EXTERNALLY, WITHDRAWN] }, reason: { type: string } } } } } }, default: { $ref: "#/components/responses/Error" } }
 
   /mcp/call:
     post:
@@ -486,6 +831,28 @@ paths:
       description: Runs one tool of the assistant. Needs a collector token and a conversation that runs on the machine of that token.
       requestBody: { required: true, content: { application/json: { schema: { type: object, required: [execution_id, tool], properties: { execution_id: { type: string, format: uuid }, tool: { type: string }, arguments: { type: object } } } } } }
       responses: { "200": { description: ok, content: { application/json: { schema: { type: object, required: [result], properties: { result: {} } } } } }, default: { $ref: "#/components/responses/Error" } }
+  # Setup profile: roles, workflows, workspaces and projects as one file
+  /profile/export:
+    post:
+      tags: [admin]
+      summary: The setup of this Mission Control as one file for another one
+      description: Never holds tokens, the Telegram configuration, environment values or sessions. Texts that look like secrets are hidden and listed in redacted.
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/ProfileExportInput" } } } }
+      responses: { "200": { description: ok, content: { application/json: { schema: { $ref: "#/components/schemas/ProfileExport" } } } }, default: { $ref: "#/components/responses/Error" } }
+  /profile/preview:
+    post:
+      tags: [admin]
+      summary: What the import of a file would do. Changes nothing
+      description: Also accepts the older files with only roles or only workflows. A newer format version is refused with 400.
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/ProfileInput" } } } }
+      responses: { "200": { description: ok, content: { application/json: { schema: { $ref: "#/components/schemas/ProfilePreview" } } } }, default: { $ref: "#/components/responses/Error" } }
+  /profile/import:
+    post:
+      tags: [admin]
+      summary: Import a file exactly as the preview showed it, all or nothing
+      description: 'Only a person may do this. Answers 409 with the code "changed" when the file, the paths, the choices or the setup here differ from the preview with this digest.'
+      requestBody: { required: true, content: { application/json: { schema: { allOf: [{ $ref: "#/components/schemas/ProfileInput" }, { type: object, required: [digest], properties: { digest: { type: string } } }] } } } }
+      responses: { "200": { description: ok, content: { application/json: { schema: { type: object, required: [results], properties: { results: { type: array, items: { $ref: "#/components/schemas/ProfileResult" } } } } } } }, default: { $ref: "#/components/responses/Error" } }
 
 components:
   securitySchemes:
@@ -506,7 +873,7 @@ components:
     cursor: { name: cursor, in: query, schema: { type: string } }
     limit: { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 500 } }
   schemas:
-    Error: { type: object, required: [error], properties: { error: { type: object, required: [code, message], properties: { code: { type: string }, message: { type: string }, fields: { type: object, additionalProperties: { type: string } } } } } }
+    Error: { type: object, required: [error], properties: { error: { type: object, required: [code, message], properties: { code: { type: string }, message: { type: string }, fields: { type: object, additionalProperties: { type: string } }, needed: { type: integer, description: "Bytes, with the code no_space" }, free: { type: integer } } } } }
     Me: { type: object, required: [role, name, login_required, max_upload_bytes], properties: { max_upload_bytes: { type: integer }, role: { type: string, enum: [admin, viewer] }, name: { type: string }, login_required: { type: boolean, description: False when the server runs with AMC_LOGIN=off on this machine } } }
     Basis: { type: string, enum: [reported, measured, inferred, user] }
     TaskStatus: { type: string, enum: [DRAFT, QUEUED, READY, PLANNING, RUNNING, WAITING_FOR_AGENT, WAITING_FOR_USER, WAITING_FOR_APPROVAL, BLOCKED, RETRYING, COMPLETED, FAILED, CANCELLED, INTERRUPTED, UNKNOWN] }
@@ -562,10 +929,14 @@ components:
       required: [id, workspace_id, name, description, created_at, machine_id, root, rules, knowledge, role_agents, workflow_id, model, subagent_model, machine_name, scan, scanned_at, updated_at, stats]
       properties: { id: { type: string, format: uuid }, workspace_id: { type: string, format: uuid }, created_at: { type: string, format: date-time }, name: { type: string }, description: { type: string }, machine_id: { type: [string, "null"], format: uuid }, root: { type: [string, "null"], description: The folder in which its agents work. Several projects may use one }, rules: { type: string }, knowledge: { type: array, items: { $ref: "#/components/schemas/KnowledgeSource" } }, role_agents: { type: object, additionalProperties: { type: string } }, workflow_id: { type: [string, "null"], format: uuid }, model: { type: string }, subagent_model: { type: string }, machine_name: { type: [string, "null"] }, scan: { oneOf: [{ $ref: "#/components/schemas/FolderScan" }, { type: "null" }] }, scanned_at: { type: [string, "null"], format: date-time }, updated_at: { type: string, format: date-time }, stats: { type: object, required: [tasks_active, sessions_active], properties: { tasks_active: { type: integer }, sessions_active: { type: integer } } } }
     Repository: { type: object, required: [id, workspace_id, project_id, name, kind, remote, locations, sessions_active, sessions_total, last_activity_at], properties: { id: { type: string, format: uuid }, workspace_id: { type: string, format: uuid }, project_id: { type: [string, "null"], format: uuid }, name: { type: string }, kind: { type: string, enum: [git, directory] }, remote: { type: [string, "null"] }, sessions_active: { type: integer }, sessions_total: { type: integer }, last_activity_at: { type: [string, "null"], format: date-time }, locations: { type: array, items: { type: object, required: [machine_id, machine_name, root, branch, commit, is_worktree, last_seen_at], properties: { machine_id: { type: string, format: uuid }, machine_name: { type: string }, root: { type: string }, branch: { type: [string, "null"] }, commit: { type: [string, "null"] }, is_worktree: { type: boolean }, last_seen_at: { type: string, format: date-time } } } } } }
-    Machine: { type: object, required: [id, hostname, display_name, os, arch, collector_version, connected, last_seen_at, created_at, health], properties: { id: { type: string, format: uuid }, hostname: { type: string }, display_name: { type: string }, os: { type: string }, arch: { type: string }, collector_version: { type: string }, connected: { type: boolean }, last_seen_at: { type: [string, "null"], format: date-time }, created_at: { type: string, format: date-time }, health: { $ref: "#/components/schemas/CollectorHealth" } } }
+    Machine: { type: object, required: [id, hostname, display_name, os, arch, collector_version, connected, last_seen_at, created_at, health, power], properties: { id: { type: string, format: uuid }, hostname: { type: string }, display_name: { type: string }, os: { type: string }, arch: { type: string }, collector_version: { type: string }, connected: { type: boolean }, last_seen_at: { type: [string, "null"], format: date-time }, created_at: { type: string, format: date-time }, health: { $ref: "#/components/schemas/CollectorHealth" }, power: { oneOf: [{ $ref: "#/components/schemas/PowerRequest" }, { type: "null" }], description: The open power request of this machine } } }
+    PowerAction: { type: string, enum: [sleep, shutdown, restart] }
+    PowerTask: { type: object, required: [execution_id, task_id, title, status], properties: { execution_id: { type: string, format: uuid }, task_id: { type: string, format: uuid }, title: { type: string }, status: { type: string } } }
+    PowerRequest: { type: object, required: [id, machine_id, machine_name, action, status, requested_by, via, requested_at, execute_at, resolved_at, error, tasks], properties: { id: { type: string, format: uuid }, machine_id: { type: string, format: uuid }, machine_name: { type: string }, action: { $ref: "#/components/schemas/PowerAction" }, status: { type: string, enum: [REQUESTED, COUNTDOWN, RUNNING, DONE, FAILED, UNKNOWN, CANCELLED, EXPIRED], description: "DONE: the operating system accepted the command, not that the machine is off" }, requested_by: { type: string }, via: { type: string, enum: [web, assistant, telegram, api] }, requested_at: { type: string, format: date-time }, execute_at: { type: string, format: date-time }, resolved_at: { type: [string, "null"], format: date-time }, error: { type: [string, "null"] }, tasks: { type: array, description: What ran when it was asked, items: { $ref: "#/components/schemas/PowerTask" } } } }
+    MachinePower: { type: object, required: [machine_id, machine_name, connected, actions, reason, delay_sec, tasks, sessions, active, recent], properties: { machine_id: { type: string, format: uuid }, machine_name: { type: string }, connected: { type: boolean }, actions: { type: array, description: What works now, items: { $ref: "#/components/schemas/PowerAction" } }, reason: { oneOf: [{ type: string, enum: [offline, unsupported, disabled, collector_outdated] }, { type: "null" }] }, delay_sec: { type: integer }, tasks: { type: array, items: { $ref: "#/components/schemas/PowerTask" } }, sessions: { type: array, description: Other sessions that work there now and were not started by Mission Control, items: { type: object, required: [id, title], properties: { id: { type: string, format: uuid }, title: { type: [string, "null"] } } } }, active: { oneOf: [{ $ref: "#/components/schemas/PowerRequest" }, { type: "null" }] }, recent: { type: array, description: "The last 10, newest first", items: { $ref: "#/components/schemas/PowerRequest" } } } }
     CollectorHealth:
       type: object
-      properties: { queued_events: { type: integer }, queued_bytes: { type: integer }, dropped_events: { type: integer }, sent_events: { type: integer }, rss_bytes: { type: integer }, uptime_sec: { type: integer }, running_executions: { type: integer }, max_executions: { type: integer }, execution_enabled: { type: boolean }, allowed_roots: { type: array, items: { type: string } }, capture: { type: string, enum: [metadata, standard] }, last_error: { type: string }, app_dir: { type: string }, update: { $ref: "#/components/schemas/AppUpdate" }, source: { $ref: "#/components/schemas/AppSource" }, plan_usage: { type: array, description: "The last reading of each provider that can report the limits of its plan", items: { type: object, required: [provider, checked_at, read_at, limits], properties: { provider: { type: string }, checked_at: { type: string, format: date-time }, read_at: { type: [string, "null"], format: date-time }, reason: { $ref: "#/components/schemas/PlanReason" }, limits: { type: array, items: { type: object, required: [kind, used_percent, resets_at], properties: { kind: { $ref: "#/components/schemas/PlanLimitKind" }, scope: { type: string }, used_percent: { type: [number, "null"] }, resets_at: { type: [string, "null"], format: date-time } } } } } } } }
+      properties: { queued_events: { type: integer }, queued_bytes: { type: integer }, dropped_events: { type: integer }, sent_events: { type: integer }, rss_bytes: { type: integer }, uptime_sec: { type: integer }, running_executions: { type: integer }, max_executions: { type: integer }, execution_enabled: { type: boolean }, allowed_roots: { type: array, items: { type: string } }, capture: { type: string, enum: [metadata, standard] }, power: { type: object, description: "Absent: the collector is too old", required: [actions, reason], properties: { actions: { type: array, items: { $ref: "#/components/schemas/PowerAction" } }, reason: { type: string, enum: ["", unsupported, disabled] } } }, last_error: { type: string }, app_dir: { type: string }, update: { $ref: "#/components/schemas/AppUpdate" }, source: { $ref: "#/components/schemas/AppSource" }, plan_usage: { type: array, description: "The last reading of each provider that can report the limits of its plan", items: { type: object, required: [provider, checked_at, read_at, limits], properties: { provider: { type: string }, checked_at: { type: string, format: date-time }, read_at: { type: [string, "null"], format: date-time }, reason: { $ref: "#/components/schemas/PlanReason" }, limits: { type: array, items: { type: object, required: [kind, used_percent, resets_at], properties: { kind: { $ref: "#/components/schemas/PlanLimitKind" }, scope: { type: string }, used_percent: { type: [number, "null"] }, resets_at: { type: [string, "null"], format: date-time } } } } } } } }
     PlanLimitKind: { type: string, enum: [session, weekly, weekly_model, other] }
     PlanReason: { type: string, enum: [not_installed, old_version, no_limits, failed], description: Why the last reading gave no limits }
     AccountUsage:
@@ -598,7 +969,7 @@ components:
       type: object
       required: [version, health, providers]
       properties: { version: { type: string }, health: { $ref: "#/components/schemas/CollectorHealth" }, providers: { type: array, items: { type: object, required: [descriptor, status], properties: { descriptor: { $ref: "#/components/schemas/ProviderDescriptor" }, status: { type: object, required: [installed], properties: { installed: { type: boolean }, version: { type: string }, logged_in: { type: [boolean, "null"] }, detail: { type: string } } } } } }, live_sessions: { type: array, description: "IDs of sessions known to be running. Absent if not known", items: { type: string, format: uuid } } }
-    ExecutionTarget: { type: object, required: [machine_id, machine_name, provider, provider_name, simulated, available, reason, allowed_roots, execution_modes, models, efforts], properties: { machine_id: { type: string, format: uuid }, machine_name: { type: string }, provider: { type: string }, provider_name: { type: string }, simulated: { type: boolean }, available: { type: boolean }, reason: { type: string }, allowed_roots: { type: array, items: { type: string } }, execution_modes: { type: array, items: { type: object, required: [id, name, description], properties: { id: { type: string }, name: { type: string }, description: { type: string } } } }, models: { type: array, items: { type: object, required: [id, name], properties: { id: { type: string }, name: { type: string }, tier: { type: string } } } }, efforts: { type: array, items: { type: string } } } }
+    ExecutionTarget: { type: object, required: [machine_id, machine_name, provider, provider_name, simulated, available, reason, allowed_roots, execution_modes, models, efforts, approvals, assistant, worktrees, agent_definitions], properties: { machine_id: { type: string, format: uuid }, machine_name: { type: string }, provider: { type: string }, provider_name: { type: string }, simulated: { type: boolean }, available: { type: boolean }, reason: { type: string }, allowed_roots: { type: array, items: { type: string } }, execution_modes: { type: array, items: { type: object, required: [id, name, description], properties: { id: { type: string }, name: { type: string }, description: { type: string } } } }, models: { type: array, items: { type: object, required: [id, name], properties: { id: { type: string }, name: { type: string }, tier: { type: string } } } }, efforts: { type: array, items: { type: string } }, approvals: { type: boolean, description: The provider can ask the person during a run }, assistant: { type: boolean, description: The provider can run the assistant }, worktrees: { type: boolean, description: A run can work in a new Git worktree }, agent_definitions: { type: boolean, description: A run takes sub-agent definitions, a sub-agent model and agents of the project } } }
     Usage: { type: object, required: [input_tokens, output_tokens, cache_read_tokens, cache_creation_tokens, estimated_cost_usd], properties: { input_tokens: { type: integer }, output_tokens: { type: integer }, cache_read_tokens: { type: integer }, cache_creation_tokens: { type: integer }, estimated_cost_usd: { type: [number, "null"] } } }
     Session:
       type: object
@@ -644,7 +1015,112 @@ components:
     KnowledgeSource:
       type: object
       required: [path, about]
-      properties: { path: { type: string, description: "Below the root, or a full path" }, about: { type: string } }
+      properties: { path: { type: string, description: "Below the root, or a full path" }, about: { type: string, description: What it holds and when to read it }, title: { type: string }, group: { type: string, description: Sources of one group stand together }, first: { type: boolean, description: Agents look here first } }
+    KnowledgeTarget:
+      type: object
+      required: [kind, id]
+      properties: { kind: { type: string, enum: [workspace, project] }, id: { type: string, format: uuid } }
+    KnowledgeExcluded:
+      type: object
+      required: [path, reason]
+      properties: { path: { type: string }, reason: { type: string, enum: [secret_name, secret_content, type, too_large, link, hidden, agent_instructions, outside, unreadable, unsafe_path, other_machine, unsearchable, too_deep] }, detail: { type: string, description: "The kind of the pattern and the line, never the secret" } }
+    KnowledgeFile:
+      type: object
+      required: [path, title, bytes]
+      properties: { path: { type: string }, title: { type: string }, bytes: { type: integer } }
+    KnowledgeCheck:
+      type: object
+      description: "The last look of a machine at a source"
+      required: [machine_id, machine_name, checked_at, status, kind, documents, bytes, index, outline, truncated, reason, unsearched, searching]
+      properties: { machine_id: { type: string, format: uuid }, machine_name: { type: string }, checked_at: { type: string, format: date-time }, status: { type: string, enum: [ok, missing, outside, empty, secret, unreadable] }, kind: { type: [string, "null"], enum: [directory, file, null] }, documents: { type: integer }, bytes: { type: integer }, index: { type: [string, "null"] }, outline: { type: array, items: { $ref: "#/components/schemas/KnowledgeFile" } }, truncated: { type: boolean }, reason: { type: [string, "null"] }, unsearched: { type: integer, description: "Documents that were not searched for secrets to their end, or not at all, as a PDF" }, searching: { type: boolean, description: "Some of them only wait for their turn. The source is looked at again" } }
+    KnowledgeEntry:
+      type: object
+      required: [path, about, title, group, first, full_path, check]
+      properties: { path: { type: string }, about: { type: string }, title: { type: string }, group: { type: string }, first: { type: boolean }, full_path: { type: [string, "null"] }, check: { oneOf: [{ $ref: "#/components/schemas/KnowledgeCheck" }, { type: "null" }] } }
+    KnowledgeScope:
+      type: object
+      required: [kind, id, workspace_id, name, root, machine_id, machine_name, entries]
+      properties: { kind: { type: string, enum: [workspace, project] }, id: { type: string, format: uuid }, workspace_id: { type: string, format: uuid }, name: { type: string }, root: { type: [string, "null"] }, machine_id: { type: [string, "null"], format: uuid }, machine_name: { type: [string, "null"] }, entries: { type: array, items: { $ref: "#/components/schemas/KnowledgeEntry" } } }
+    KnowledgePlace:
+      type: object
+      required: [scope_kind, scope_id, path]
+      properties: { scope_kind: { type: string, enum: [workspace, project] }, scope_id: { type: string, format: uuid }, path: { type: string } }
+    KnowledgeIssue:
+      type: object
+      required: [kind, severity, scope_kind, scope_id, path, other, detail]
+      properties: { kind: { type: string, enum: [missing, outside, empty, unreadable, secret, duplicate_path, duplicate_content, nested, no_about, no_index, unchecked] }, severity: { type: string, enum: [error, warning, hint] }, scope_kind: { type: string, enum: [workspace, project] }, scope_id: { type: string, format: uuid }, path: { type: string }, other: { oneOf: [{ $ref: "#/components/schemas/KnowledgePlace" }, { type: "null" }] }, detail: { type: [string, "null"] } }
+    KnowledgeOverview:
+      type: object
+      required: [scopes, issues]
+      properties: { scopes: { type: array, items: { $ref: "#/components/schemas/KnowledgeScope" } }, issues: { type: array, items: { $ref: "#/components/schemas/KnowledgeIssue" } } }
+    KnowledgeFolder:
+      type: object
+      required: [path, entries, truncated]
+      properties: { path: { type: string }, entries: { type: array, items: { type: object, required: [name, path, kind, bytes, title, excluded, unsearched, searching], properties: { name: { type: string }, path: { type: string }, kind: { type: string, enum: [directory, file] }, bytes: { type: integer }, title: { type: string }, excluded: { type: [string, "null"], description: Why it cannot be read here }, unsearched: { type: boolean, description: "It was not searched for secrets to its end, or not at all" }, searching: { type: boolean, description: "It waits for its turn to be searched" } } } }, truncated: { type: boolean }, next: { type: integer, description: "The offset of the next page. Not there: this is the last one" } }
+    KnowledgeDocument:
+      type: object
+      required: [path, name, bytes, sha256, mime, text, truncated, excluded]
+      properties: { path: { type: string }, name: { type: string }, bytes: { type: integer }, sha256: { type: [string, "null"] }, mime: { type: string }, text: { type: [string, "null"] }, truncated: { type: boolean, description: "There is more after this text" }, excluded: { oneOf: [{ $ref: "#/components/schemas/KnowledgeExcluded" }, { type: "null" }] }, from_line: { type: integer, description: "This and the next ones: only of a part" }, from_offset: { type: integer }, total_lines: { type: integer }, next_line: { type: [integer, "null"], description: "Go on here. null: the end" }, next_offset: { type: [integer, "null"], description: "Give it as from_offset together with next_line" } }
+    KnowledgeSearch:
+      type: object
+      required: [hits, complete, indexing, skipped, not_searchable, unavailable, matched, next]
+      properties:
+        hits: { type: array, items: { type: object, required: [machine_id, path, line, heading, snippet], properties: { machine_id: { type: string, format: uuid }, path: { type: string }, line: { type: integer }, offset: { type: integer, description: "Only in a very long line: give it as from_offset" }, heading: { type: string, description: "The nearest one above, or empty" }, snippet: { type: string }, more: { type: integer, description: "At the last hit of a document: how many other lines match" } } } }
+        complete: { type: boolean, description: "Everything was searched. false without next: files are not indexed yet, or a source is not there" }
+        indexing: { $ref: "#/components/schemas/KnowledgeIndexing" }
+        skipped: { type: integer, description: "Files that hold a secret, could not be checked, or are links" }
+        not_searchable: { type: integer, description: "Files without text, such as PDF and pictures" }
+        unavailable: { type: array, items: { type: object, required: [path, machine_id, machine_name, reason], properties: { path: { type: string }, machine_id: { type: [string, "null"], format: uuid }, machine_name: { type: [string, "null"] }, reason: { type: string, enum: [offline, no_answer, unreadable] } } } }
+        matched: { type: [string, "null"], enum: [without_accents, null], description: "without_accents: the words were found only without their accents" }
+        next: { type: [string, "null"], description: "Give it as cursor for more" }
+    KnowledgeIndexing:
+      type: object
+      description: "How many files are ready, on the machines that this page asked"
+      required: [done, total]
+      properties: { done: { type: integer }, total: { type: integer } }
+    KnowledgeToc:
+      type: object
+      required: [files, complete, indexing, skipped, next]
+      properties: { files: { type: array, items: { type: object, required: [path, title, size, lines, searchable, headings, headings_total], properties: { path: { type: string }, title: { type: string }, size: { type: integer }, lines: { type: integer, description: "0 if it has no text" }, searchable: { type: boolean }, headings: { type: array, items: { type: object, required: [level, text, line], properties: { level: { type: integer }, text: { type: string }, line: { type: integer } } } }, headings_total: { type: integer } } } }, complete: { type: boolean }, indexing: { $ref: "#/components/schemas/KnowledgeIndexing" }, skipped: { type: integer }, next: { type: [string, "null"] } }
+    KnowledgeBundleSource:
+      type: object
+      required: [key, kind, scope, project, title, about, group, first, files]
+      properties: { key: { type: string }, kind: { type: string, enum: [directory, file] }, scope: { type: string, enum: [workspace, project] }, project: { type: string }, title: { type: string }, about: { type: string }, group: { type: string }, first: { type: boolean }, files: { type: integer, description: Number of files } }
+    KnowledgeImport:
+      type: object
+      description: "files and excluded have the first 200; the rest is at /knowledge/imports/{id}/files"
+      required: [id, kind, name, bytes, expires_at, from, sources, files, excluded, files_total, state, done_files, done_bytes, total_bytes, error, excluded_total, unscanned_total]
+      properties: { id: { type: string, format: uuid }, kind: { type: string, enum: [bundle, files] }, name: { type: string }, bytes: { type: integer }, expires_at: { type: string, format: date-time, description: "A day after the work on it ended" }, from: { oneOf: [{ type: object, required: [workspace, exported_at], properties: { workspace: { type: string }, exported_at: { type: string, format: date-time } } }, { type: "null" }] }, sources: { type: array, items: { $ref: "#/components/schemas/KnowledgeBundleSource" } }, files: { type: array, items: { type: object, required: [path, bytes, unscanned], properties: { path: { type: string }, bytes: { type: integer }, unscanned: { type: boolean, description: "Its content could not be searched for secrets" } } } }, excluded: { type: array, items: { $ref: "#/components/schemas/KnowledgeExcluded" } }, files_total: { type: [integer, "null"] }, state: { type: string, enum: [WORKING, READY, FAILED], description: "Until READY only id, name, state, done_files, done_bytes, total_bytes, error and expires_at mean something" }, done_files: { type: integer }, done_bytes: { type: integer }, total_bytes: { type: [integer, "null"], description: "null: not known" }, error: { type: [string, "null"] }, excluded_total: { type: [integer, "null"] }, unscanned_total: { type: [integer, "null"] } }
+    KnowledgeFileRows:
+      type: object
+      required: [items, next, total]
+      properties: { items: { type: array, items: { type: object, required: [n, path, to, action, reason, detail, bytes, unscanned], properties: { n: { type: integer }, path: { type: string }, to: { type: [string, "null"] }, action: { type: [string, "null"], enum: [create, same, skip, replace, copy, refused, null] }, reason: { type: [string, "null"] }, detail: { type: [string, "null"] }, bytes: { type: [integer, "null"] }, unscanned: { type: [boolean, "null"] } } } }, next: { type: [integer, "null"], description: "Give it as after for more. null: this is the last page" }, total: { type: integer, description: "Of this part and filter" } }
+    KnowledgeImportInput:
+      type: object
+      required: [target, machine_id, folder, on_conflict]
+      properties: { target: { $ref: "#/components/schemas/KnowledgeTarget" }, machine_id: { type: string, format: uuid }, folder: { type: string, description: The full path of the folder that gets the files }, on_conflict: { type: string, enum: [skip, replace, copy] } }
+    KnowledgeImportPreview:
+      type: object
+      description: "Of more than 200 files, files has 200: the refused ones first, then those that are replaced. The rest is at /knowledge/imports/{id}/files with part plan"
+      required: [digest, folder, files, files_total, counts, sources, problems]
+      properties: { digest: { type: string }, folder: { type: string }, files: { type: array, items: { type: object, required: [path, to, action, reason, bytes], properties: { path: { type: string }, to: { type: string, description: Below the folder }, action: { type: string, enum: [create, same, skip, replace, copy, refused] }, reason: { type: [string, "null"] }, bytes: { type: integer } } } }, files_total: { type: integer }, counts: { type: object, description: "Number of files for each action that occurs", additionalProperties: { type: integer } }, sources: { type: array, items: { type: object, required: [path, title, about, group, first, action], properties: { path: { type: string }, title: { type: string }, about: { type: string }, group: { type: string }, first: { type: boolean }, action: { type: string, enum: [add, same, update] } } } }, problems: { type: array, items: { type: string } } }
+    KnowledgeExport:
+      type: object
+      description: "excluded and unscanned have the first 200; the rest is at /knowledge/exports/{id}/files"
+      required: [id, name, bytes, files, sources, excluded, unscanned, expires_at, state, done_files, done_bytes, total_bytes, error, excluded_total, unscanned_total]
+      properties: { id: { type: string, format: uuid }, name: { type: string }, bytes: { type: integer }, files: { type: integer }, sources: { type: array, items: { $ref: "#/components/schemas/KnowledgeBundleSource" } }, excluded: { type: array, items: { $ref: "#/components/schemas/KnowledgeExcluded" } }, unscanned: { type: array, items: { type: string } }, expires_at: { type: string, format: date-time, description: "A day after the work on it ended" }, state: { type: string, enum: [WORKING, READY, FAILED], description: "Until READY only id, name, state, done_files, done_bytes, total_bytes, error and expires_at mean something" }, done_files: { type: integer }, done_bytes: { type: integer }, total_bytes: { type: [integer, "null"], description: "null: not known" }, error: { type: [string, "null"] }, excluded_total: { type: [integer, "null"] }, unscanned_total: { type: [integer, "null"] } }
+    KnowledgeChange:
+      type: object
+      required: [id, kind, target, name, machine_id, folder, status, unsure, undoing, files, done_files, created, replaced, deleted, error, created_at, undone_at]
+      properties: { id: { type: string, format: uuid }, kind: { type: string, enum: [import, tidy] }, target: { $ref: "#/components/schemas/KnowledgeTarget" }, name: { type: string }, machine_id: { type: string, format: uuid }, folder: { type: string }, status: { type: string, enum: [APPLYING, APPLIED, UNDONE, FAILED] }, unsure: { type: boolean, description: "FAILED, but some files may have changed. Undo puts them back" }, undoing: { type: boolean, description: "Undo was asked and the machine did not answer yet. It is asked again" }, files: { type: [integer, "null"], description: "Files that it writes or removes. null: not known" }, done_files: { type: integer, description: "How many of them the machine has looked at while the change is APPLYING" }, created: { type: integer }, replaced: { type: integer }, deleted: { type: integer }, error: { type: [string, "null"] }, created_at: { type: string, format: date-time }, undone_at: { type: [string, "null"], format: date-time } }
+    KnowledgeProposal:
+      type: object
+      required: [summary, source, operations, documents, changes]
+      properties: { summary: { type: string }, source: { type: object, required: [title, about, group], properties: { title: { type: string }, about: { type: string }, group: { type: string } } }, operations: { type: array, items: { type: object, required: [kind, from, to, why], properties: { kind: { type: string, enum: [move, merge, split] }, from: { type: array, items: { type: string } }, to: { type: array, items: { type: string } }, why: { type: string } } } }, documents: { type: array, items: { type: object, required: [path, title, about, group], properties: { path: { type: string }, title: { type: string }, about: { type: string }, group: { type: string } } } }, changes: { type: array, items: { type: object, required: [path, before, action, diff, truncated], properties: { path: { type: string }, before: { type: [string, "null"], description: The path before a rename }, action: { type: string, enum: [create, modify, delete, rename] }, diff: { type: string }, truncated: { type: boolean } } } } }
+    KnowledgeTidy:
+      type: object
+      required: [id, status, target, path, machine_id, machine_name, folder, note, provider, model, files, bytes, excluded, error, unsure, task_id, change_id, digest, created_at, updated_at, proposal]
+      properties: { id: { type: string, format: uuid }, status: { type: string, enum: [PREPARED, RUNNING, READY, FAILED, APPLIED, UNDONE, DISCARDED] }, target: { $ref: "#/components/schemas/KnowledgeTarget" }, path: { type: string }, machine_id: { type: string, format: uuid }, machine_name: { type: string }, folder: { type: string }, note: { type: string }, provider: { type: [string, "null"] }, model: { type: [string, "null"] }, files: { type: array, items: { $ref: "#/components/schemas/KnowledgeFile" } }, bytes: { type: integer }, excluded: { type: array, items: { $ref: "#/components/schemas/KnowledgeExcluded" } }, error: { type: [string, "null"] }, unsure: { type: boolean, description: "FAILED while it was applied, and some files may have changed. Undo the change change_id" }, task_id: { type: [string, "null"], format: uuid }, change_id: { type: [string, "null"], format: uuid }, digest: { type: [string, "null"] }, created_at: { type: string, format: date-time }, updated_at: { type: string, format: date-time }, proposal: { oneOf: [{ $ref: "#/components/schemas/KnowledgeProposal" }, { type: "null" }] } }
     FolderScan:
       type: object
       required: [sources, agents, instructions, truncated]
@@ -670,7 +1146,7 @@ components:
     ActivityItem:
       type: object
       required: [id, kind, status, at, until, session_id, agent_id, agent_name, agent_is_main, task_id, task_title, workspace_id, count, failed, names, text, error, tool_call_ids]
-      properties: { id: { type: string }, kind: { type: string, enum: [edited, read, searched, tested, ran, delegated, tool, said, asked, agent_started, agent_completed, agent_failed, run_started, run_ended, artifact] }, status: { type: string, enum: [RUNNING, COMPLETED, FAILED, INFO] }, at: { type: string, format: date-time }, until: { type: [string, "null"], format: date-time }, session_id: { type: [string, "null"], format: uuid }, agent_id: { type: [string, "null"], format: uuid }, agent_name: { type: [string, "null"] }, agent_is_main: { type: boolean }, task_id: { type: [string, "null"], format: uuid }, task_title: { type: [string, "null"] }, workspace_id: { type: [string, "null"], format: uuid }, count: { type: integer }, failed: { type: integer }, names: { type: array, description: "At most 5 files, commands or tools", items: { type: string } }, text: { type: [string, "null"] }, error: { type: [string, "null"] }, tool_call_ids: { type: array, items: { type: string, format: uuid } } }
+      properties: { id: { type: string }, kind: { type: string, enum: [edited, read, searched, tested, ran, delegated, tool, said, asked, agent_started, agent_completed, agent_failed, run_started, run_ended, artifact, permission_changed] }, status: { type: string, enum: [RUNNING, COMPLETED, FAILED, INFO] }, at: { type: string, format: date-time }, until: { type: [string, "null"], format: date-time }, session_id: { type: [string, "null"], format: uuid }, agent_id: { type: [string, "null"], format: uuid }, agent_name: { type: [string, "null"] }, agent_is_main: { type: boolean }, task_id: { type: [string, "null"], format: uuid }, task_title: { type: [string, "null"] }, workspace_id: { type: [string, "null"], format: uuid }, count: { type: integer }, failed: { type: integer }, names: { type: array, description: "At most 5 files, commands or tools. For permission_changed the names of the mode before and the new one, or only the new one if the one before is not known", items: { type: string } }, text: { type: [string, "null"] }, error: { type: [string, "null"] }, tool_call_ids: { type: array, items: { type: string, format: uuid } } }
     Channel:
       type: object
       required: [mechanism, starts_run, reason, task_id, session_id, agent_id, agent_name, execution_id, attachments]
@@ -722,8 +1198,17 @@ components:
       allOf:
         - { $ref: "#/components/schemas/Task" }
         - type: object
-          required: [description, plan, acceptance_criteria, exec_config, result, error, depends_on, dependents, children, sessions, executions, messages, stages, attachments, revision_count]
-          properties: { description: { type: string }, plan: { type: [string, "null"] }, acceptance_criteria: { type: array, items: { $ref: "#/components/schemas/AcceptanceCriterion" } }, exec_config: { oneOf: [{ $ref: "#/components/schemas/ExecConfig" }, { type: "null" }] }, result: { type: [string, "null"] }, error: { type: [string, "null"] }, depends_on: { type: array, items: { $ref: "#/components/schemas/Task" } }, dependents: { type: array, items: { $ref: "#/components/schemas/Task" } }, children: { type: array, items: { $ref: "#/components/schemas/Task" } }, sessions: { type: array, items: { $ref: "#/components/schemas/Session" } }, executions: { type: array, items: { $ref: "#/components/schemas/Execution" } }, attachments: { type: array, items: { $ref: "#/components/schemas/Attachment" } }, revision_count: { type: integer }, messages: { type: array, description: What was written to the agents of this task in Mission Control, items: { $ref: "#/components/schemas/TaskMessage" } }, stages: { type: array, items: { $ref: "#/components/schemas/StageTask" } } }
+          required: [description, plan, acceptance_criteria, exec_config, result, error, depends_on, dependents, children, sessions, executions, messages, stages, attachments, revision_count, permission, permission_changes]
+          properties: { description: { type: string }, plan: { type: [string, "null"] }, acceptance_criteria: { type: array, items: { $ref: "#/components/schemas/AcceptanceCriterion" } }, exec_config: { oneOf: [{ $ref: "#/components/schemas/ExecConfig" }, { type: "null" }] }, result: { type: [string, "null"] }, error: { type: [string, "null"] }, depends_on: { type: array, items: { $ref: "#/components/schemas/Task" } }, dependents: { type: array, items: { $ref: "#/components/schemas/Task" } }, children: { type: array, items: { $ref: "#/components/schemas/Task" } }, sessions: { type: array, items: { $ref: "#/components/schemas/Session" } }, executions: { type: array, items: { $ref: "#/components/schemas/Execution" } }, attachments: { type: array, items: { $ref: "#/components/schemas/Attachment" } }, revision_count: { type: integer }, permission: { description: "null: a conversation with the assistant, or no provider or machine is chosen", oneOf: [{ $ref: "#/components/schemas/PermissionState" }, { type: "null" }] }, permission_changes: { type: array, description: "Newest first, at most 50. Also those of the stages of the task", items: { $ref: "#/components/schemas/PermissionChange" } }, messages: { type: array, description: What was written to the agents of this task in Mission Control, items: { $ref: "#/components/schemas/TaskMessage" } }, stages: { type: array, items: { $ref: "#/components/schemas/StageTask" } } }
+    PermissionChange:
+      type: object
+      description: "One change of the permission mode of a task: who asked for it, and what became of it"
+      required: [id, task_id, execution_id, from_mode, to_mode, requested_by, via, status, error, withdrawn, requested_at, resolved_at]
+      properties: { id: { type: string, format: uuid }, task_id: { type: string, format: uuid, description: The task that the person asked for }, execution_id: { type: [string, "null"], format: uuid, description: The run that it was meant for }, from_mode: { type: [string, "null"] }, to_mode: { type: string }, requested_by: { type: string }, via: { type: string, enum: [web, assistant, telegram, api] }, status: { type: string, enum: [PENDING, APPLIED, NEXT_RUN, FAILED], description: "PENDING: the provider has not confirmed it" }, error: { type: [string, "null"] }, one_run: { type: boolean, description: "It came with a message or a resume and counts for that run only. The task keeps its own mode" }, withdrawn: { type: integer, description: "Waiting requests for permission that were taken back, because the new mode decides about them" }, requested_at: { type: string, format: date-time }, resolved_at: { type: [string, "null"], format: date-time } }
+    PermissionState:
+      type: object
+      required: [mode, modes, effect, reason, pending]
+      properties: { mode: { type: [string, "null"], description: "The mode that counts now, or for the next run if none is active. null: not known" }, next_mode: { type: [string, "null"], description: "The mode of the next run, if the active run has another one" }, modes: { type: array, description: "What the provider offers, the most careful one first", items: { type: object, required: [id, name, description], properties: { id: { type: string }, name: { type: string }, description: { type: string } } } }, effect: { type: string, enum: [now, next_run], description: "now: a run is active and can take a change" }, reason: { type: string, description: "Why a change counts only from the next run. Empty for now" }, pending: { oneOf: [{ $ref: "#/components/schemas/PermissionChange" }, { type: "null" }] } }
     TaskDependency: { type: object, required: [task_id, depends_on_id], properties: { task_id: { type: string, format: uuid }, depends_on_id: { type: string, format: uuid } } }
     Execution:
       type: object
@@ -740,7 +1225,7 @@ components:
         - { type: object, required: [seq, workspace_id, received_at], properties: { seq: { type: integer, format: int64 }, workspace_id: { type: [string, "null"], format: uuid }, received_at: { type: string, format: date-time }, agent_name: { type: [string, "null"] }, session_title: { type: [string, "null"] } } }
     FileChange: { type: object, required: [id, session_id, agent_id, tool_call_id, task_id, path, relative_path, change, added, removed, patch, at], properties: { id: { type: string, format: uuid }, session_id: { type: string, format: uuid }, agent_id: { type: [string, "null"], format: uuid }, tool_call_id: { type: [string, "null"], format: uuid }, task_id: { type: [string, "null"], format: uuid }, path: { type: string }, relative_path: { type: string }, change: { type: string, enum: [read, created, modified, deleted] }, added: { type: [integer, "null"] }, removed: { type: [integer, "null"] }, patch: { type: [string, "null"] }, at: { type: string, format: date-time } } }
     Artifact: { type: object, required: [id, kind, title, mime, size, uri, truncated, task_id, session_id, agent_id, execution_id, created_at], properties: { id: { type: string, format: uuid }, kind: { type: string }, title: { type: string }, mime: { type: string }, size: { type: integer }, uri: { type: [string, "null"] }, truncated: { type: boolean }, content: { type: string }, task_id: { type: [string, "null"], format: uuid }, session_id: { type: [string, "null"], format: uuid }, agent_id: { type: [string, "null"], format: uuid }, execution_id: { type: [string, "null"], format: uuid }, created_at: { type: string, format: date-time } } }
-    Approval: { type: object, required: [id, session_id, agent_id, agent_name, task_id, task_title, execution_id, provider, tool_name, action, input, reason, risk, decidable, status, requested_at, expires_at, resolved_at, resolved_by, resolution_reason, simulated], properties: { id: { type: string, format: uuid }, session_id: { type: string, format: uuid }, agent_id: { type: [string, "null"], format: uuid }, agent_name: { type: [string, "null"] }, task_id: { type: [string, "null"], format: uuid }, task_title: { type: [string, "null"] }, execution_id: { type: [string, "null"], format: uuid }, provider: { type: string }, tool_name: { type: string }, action: { type: string }, input: { type: [object, "null"], additionalProperties: true }, reason: { type: [string, "null"] }, risk: { oneOf: [{ type: object, required: [level, reasons], properties: { level: { type: string, enum: [low, medium, high] }, reasons: { type: array, items: { type: string } } } }, { type: "null" }] }, decidable: { type: boolean, description: "False: answer in the provider's own client" }, status: { type: string, enum: [PENDING, APPROVED, REJECTED, EXPIRED, RESOLVED_EXTERNALLY] }, requested_at: { type: string, format: date-time }, expires_at: { type: [string, "null"], format: date-time }, resolved_at: { type: [string, "null"], format: date-time }, resolved_by: { type: [string, "null"] }, resolution_reason: { type: [string, "null"] }, simulated: { type: boolean } } }
+    Approval: { type: object, required: [id, session_id, agent_id, agent_name, task_id, task_title, execution_id, provider, tool_name, action, input, reason, risk, decidable, status, requested_at, expires_at, resolved_at, resolved_by, resolution_reason, simulated], properties: { id: { type: string, format: uuid }, session_id: { type: string, format: uuid }, agent_id: { type: [string, "null"], format: uuid }, agent_name: { type: [string, "null"] }, task_id: { type: [string, "null"], format: uuid }, task_title: { type: [string, "null"] }, execution_id: { type: [string, "null"], format: uuid }, provider: { type: string }, tool_name: { type: string }, action: { type: string }, input: { type: [object, "null"], additionalProperties: true }, reason: { type: [string, "null"] }, risk: { oneOf: [{ type: object, required: [level, reasons], properties: { level: { type: string, enum: [low, medium, high] }, reasons: { type: array, items: { type: string } } } }, { type: "null" }] }, decidable: { type: boolean, description: "False: answer in the provider's own client" }, status: { type: string, enum: [PENDING, APPROVED, REJECTED, EXPIRED, RESOLVED_EXTERNALLY, WITHDRAWN] }, requested_at: { type: string, format: date-time }, expires_at: { type: [string, "null"], format: date-time }, resolved_at: { type: [string, "null"], format: date-time }, resolved_by: { type: [string, "null"] }, resolution_reason: { type: [string, "null"] }, simulated: { type: boolean } } }
     Notification: { type: object, required: [id, kind, severity, title, body, link, created_at, read_at], properties: { id: { type: string, format: uuid }, kind: { type: string }, severity: { type: string, enum: [info, warn, error] }, title: { type: string }, body: { type: string }, link: { type: [string, "null"], description: A path in the web app }, created_at: { type: string, format: date-time }, read_at: { type: [string, "null"], format: date-time } } }
     Settings:
       type: object
@@ -777,4 +1262,102 @@ components:
     CollectorCommand:
       type: object
       required: [id, type]
-      properties: { id: { type: string, format: uuid }, type: { type: string, enum: [run, cancel, message, choose_directory, scan_directory, update, capture_page] }, page: { type: string, enum: [overview, inbox, tasks, activity, agents, analytics], description: "For capture_page" }, message: { type: object, description: "contracts.Message, for message", additionalProperties: true }, directory: { type: string, description: "For scan_directory" }, source: { type: string, format: uuid, description: "For update: the ID of the AppSource that the person agreed to. The collector refuses any other" }, language: { type: string }, execution_id: { type: string, format: uuid }, spec: { type: object, description: "contracts.ExecSpec, for run", additionalProperties: true } }
+      properties: { id: { type: string, format: uuid }, type: { type: string, enum: [run, cancel, message, choose_directory, scan_directory, update, capture_page, permission_mode, power, knowledge, plugin] }, knowledge: { type: object, description: "For knowledge: Request in internal/knowledge" }, plugin: { type: object, description: "For plugin: Command in internal/plugin. It can hold secrets and is never logged" }, action: { $ref: "#/components/schemas/PowerAction" }, delay_ms: { type: integer, description: "For power: what is left until the command may run" }, change: { type: object, description: "contracts.ModeChange, for permission_mode. The command comes again until it is acknowledged; the outcome comes as the event permission.changed", additionalProperties: true }, page: { type: string, enum: [overview, inbox, tasks, activity, agents, analytics], description: "For capture_page" }, message: { type: object, description: "contracts.Message, for message", additionalProperties: true }, directory: { type: string, description: "For scan_directory" }, source: { type: string, format: uuid, description: "For update: the ID of the AppSource that the person agreed to. The collector refuses any other" }, language: { type: string }, execution_id: { type: string, format: uuid }, spec: { type: object, description: "contracts.ExecSpec, for run", additionalProperties: true } }
+
+    # Plugins
+    PluginStatus: { type: string, enum: [NEEDS_CONFIG, PENDING, APPROVED, CHANGED], description: "NEEDS_CONFIG: a required value is missing. PENDING: waits for the person. CHANGED: the files on the machine are not the approved ones" }
+    PluginIssue:
+      type: object
+      required: [code, path, message]
+      properties:
+        code: { type: string, enum: [not_a_zip, too_large, too_many_files, zip_bomb, encrypted, unsafe_path, link, duplicate_name, secret_file, manifest_missing, manifest_invalid, field_invalid, tool_invalid, server_invalid, command_not_allowed, secret_in_args, secret_not_sensitive, unknown_config_key, unsupported_component] }
+        path: { type: string, description: "The file or field. Empty: the whole plugin" }
+        message: { type: string }
+    PluginConfigField:
+      type: object
+      required: [name, type, title, description, required, sensitive]
+      properties:
+        name: { type: string }
+        type: { type: string, enum: [string, number, boolean, directory, file] }
+        title: { type: string }
+        description: { type: string }
+        required: { type: boolean }
+        sensitive: { type: boolean, description: "A secret: it goes into secrets, not into config" }
+        default: { type: [string, number, boolean], description: "Absent: none" }
+        options: { type: array, items: { type: string } }
+        min: { type: number }
+        max: { type: number }
+    PluginTool: { type: object, required: [name, description, read_only], properties: { name: { type: string }, description: { type: string }, read_only: { type: boolean, description: "What the author says; not checked" } } }
+    PluginManifest:
+      type: object
+      description: What the author declares. It is information for the person and no sandbox
+      required: [name, version, description, hosts, user_config, tools, permissions, server]
+      properties:
+        name: { type: string }
+        display_name: { type: string }
+        version: { type: string }
+        description: { type: string }
+        author: { type: string }
+        homepage: { type: string }
+        license: { type: string }
+        hosts: { type: [array, "null"], description: "Null: the author does not say which hosts it reaches", items: { type: string } }
+        user_config: { type: array, items: { $ref: "#/components/schemas/PluginConfigField" } }
+        tools: { type: array, items: { $ref: "#/components/schemas/PluginTool" } }
+        permissions: { type: object, required: [files, commands, reason], properties: { files: { type: string, enum: [none, read, write] }, commands: { type: boolean }, reason: { type: string } } }
+        server: { type: object, required: [name, command, args, env, external], properties: { name: { type: string }, command: { type: string }, args: { type: array, items: { type: string } }, env: { type: object, additionalProperties: { type: string } }, external: { type: string, description: "The config field with a program outside the plugin that runs it. Empty: none" } } }
+    PluginScope: { type: object, required: [workspace_id, project_id, enabled, by, via, updated_at], description: "Both IDs null: everywhere", properties: { workspace_id: { type: [string, "null"], format: uuid }, project_id: { type: [string, "null"], format: uuid }, enabled: { type: boolean }, by: { type: string }, via: { type: string }, updated_at: { type: string, format: date-time } } }
+    PluginConfig: { type: object, description: Values by the name of the field. Never a secret, additionalProperties: { type: [string, number, boolean] } }
+    Plugin:
+      type: object
+      required: [id, machine_id, key, name, version, digest, manifest, approved_manifest, status, reason, config, secrets, allow, scopes, created_by, created_at, updated_at, approved_at]
+      properties:
+        id: { type: string, format: uuid }
+        machine_id: { type: string, format: uuid }
+        key: { type: string, description: The name of its tool server }
+        name: { type: string }
+        version: { type: string }
+        digest: { type: string }
+        manifest: { $ref: "#/components/schemas/PluginManifest" }
+        approved_manifest: { description: "What the person last approved. Null: never", oneOf: [{ $ref: "#/components/schemas/PluginManifest" }, { type: "null" }] }
+        status: { $ref: "#/components/schemas/PluginStatus" }
+        reason: { type: [string, "null"] }
+        config: { $ref: "#/components/schemas/PluginConfig" }
+        secrets: { type: array, description: Never a value, items: { type: object, required: [name, set], properties: { name: { type: string }, set: { type: boolean } } } }
+        allow: { type: array, description: Tools that run without a question, items: { type: string } }
+        scopes: { type: array, items: { $ref: "#/components/schemas/PluginScope" } }
+        created_by: { type: string }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+        approved_at: { type: [string, "null"], format: date-time }
+    PluginImport:
+      type: object
+      required: [plugin, issues, ignored]
+      properties:
+        plugin: { description: "Null: refused or cancelled", oneOf: [{ $ref: "#/components/schemas/Plugin" }, { type: "null" }] }
+        issues: { type: array, description: Everything that must be put right, items: { $ref: "#/components/schemas/PluginIssue" } }
+        ignored: { type: array, description: Files and fields that were left out, items: { type: string } }
+        cancelled: { type: boolean }
+    PluginPatch:
+      type: object
+      properties:
+        key: { type: string }
+        config: { $ref: "#/components/schemas/PluginConfig", description: Replaces the whole configuration }
+        secrets: { type: object, description: "Only those named here change. null removes one", additionalProperties: { type: [string, "null"], writeOnly: true } }
+    PluginApprove: { type: object, required: [digest, allow], properties: { digest: { type: string, description: The digest that the page showed }, allow: { type: array, items: { type: string } }, language: { type: string } } }
+    PluginScopeInput: { type: object, required: [enabled], properties: { workspace_id: { type: [string, "null"], format: uuid }, project_id: { type: [string, "null"], format: uuid }, enabled: { type: [boolean, "null"] } } }
+    PluginTest: { type: object, required: [tools, undeclared, missing], properties: { tools: { type: array, items: { type: string } }, undeclared: { type: array, description: "Offered by the server, but not declared", items: { type: string } }, missing: { type: array, description: "Declared, but not offered", items: { type: string } }, error: { type: string } } }
+
+    # Setup profile
+    ProfileExportInput: { type: object, required: [include], properties: { workspace_ids: { type: [array, "null"], description: "Null: all. The projects of other workspaces stay out", items: { type: string, format: uuid } }, include: { type: object, properties: { roles: { type: boolean }, workflows: { type: boolean }, workspaces: { type: boolean }, projects: { type: boolean }, settings: { type: boolean } } } } }
+    ProfileExport: { type: object, required: [file, redacted], properties: { file: { $ref: "#/components/schemas/Profile" }, redacted: { type: array, items: { type: object, required: [where, detail], properties: { where: { type: string }, detail: { type: string } } } } } }
+    Profile: { type: object, required: [format, version, exported_at, machines, roles, workflows, workspaces, projects, settings], properties: { format: { type: string, enum: [agent-mission-control-profile] }, version: { type: integer }, exported_at: { type: string, format: date-time }, machines: { type: array, items: { type: object, required: [key, name, os], properties: { key: { type: string }, name: { type: string }, os: { type: string } } } }, roles: { type: array, items: { $ref: "#/components/schemas/ProfileRole" } }, workflows: { type: array, items: { $ref: "#/components/schemas/ProfileWorkflow" } }, workspaces: { type: array, items: { $ref: "#/components/schemas/ProfileWorkspace" } }, projects: { type: array, items: { $ref: "#/components/schemas/ProfileProject" } }, settings: { oneOf: [{ $ref: "#/components/schemas/ProfileSettings" }, { type: "null" }] } } }
+    ProfileRole: { type: object, required: [origin_id, key, name, description, instructions, model, effort, read_only, subagent, tools, skills, builtin], properties: { origin_id: { type: string, format: uuid }, key: { type: string }, name: { type: string }, description: { type: string }, instructions: { type: string }, model: { type: string }, effort: { type: string }, read_only: { type: boolean }, subagent: { type: boolean }, tools: { type: array, items: { type: string } }, skills: { type: array, items: { type: string } }, builtin: { type: boolean } } }
+    ProfileWorkflow: { type: object, required: [origin_id, name, description, stages, builtin], properties: { origin_id: { type: string, format: uuid }, name: { type: string }, description: { type: string }, stages: { type: array, items: { $ref: "#/components/schemas/WorkflowStage" } }, builtin: { type: boolean } } }
+    ProfileWorkspace: { type: object, required: [origin_id, name, description, rules, knowledge, settings], properties: { origin_id: { type: string, format: uuid }, name: { type: string }, description: { type: string }, rules: { type: string }, knowledge: { type: array, items: { $ref: "#/components/schemas/KnowledgeSource" } }, settings: { $ref: "#/components/schemas/WorkspaceSettings" } } }
+    ProfileProject: { type: object, required: [origin_id, workspace_id, workspace_name, name, description, machine, root, rules, knowledge, role_agents, workflow, model, subagent_model], properties: { origin_id: { type: string, format: uuid }, workspace_id: { type: string, format: uuid, description: The origin_id of its workspace }, workspace_name: { type: string }, name: { type: string }, description: { type: string }, machine: { type: [string, "null"], description: A key of machines }, root: { type: [string, "null"] }, rules: { type: string }, knowledge: { type: array, items: { $ref: "#/components/schemas/KnowledgeSource" } }, role_agents: { type: object, additionalProperties: { type: string } }, workflow: { oneOf: [{ type: object, required: [origin_id, name], properties: { origin_id: { type: string, format: uuid }, name: { type: string } } }, { type: "null" }] }, model: { type: string }, subagent_model: { type: string } } }
+    ProfileSettings: { type: object, description: "Without the retention of data, because an import must not delete anything", properties: { max_concurrent_executions: { type: integer }, approval_timeout_sec: { type: integer }, stale_after_min: { type: integer }, notify: { type: object, additionalProperties: { type: boolean } } } }
+    ProfileChoice: { type: string, enum: [add, skip, replace, copy] }
+    ProfileInput: { type: object, required: [file], properties: { file: { type: object, description: The parsed content of the file. It is not trusted and every entry is checked, additionalProperties: true }, paths: { type: array, description: "The longest from that is a folder around a path wins", items: { type: object, required: [from, to], properties: { from: { type: string }, to: { type: [string, "null"], description: "A full path. Null: leave this folder out, also when one is proposed" }, machine_id: { type: [string, "null"], format: uuid, description: Needed for the root of a project } } } }, choices: { type: object, description: "By the key of an item. What is absent, or not possible for this item, gets the usual choice", additionalProperties: { $ref: "#/components/schemas/ProfileChoice" } } } }
+    ProfileItem: { type: object, required: [key, kind, name, state, existing, saved_as, choice, choices, changes, problems], properties: { key: { type: string, description: Stable for this file }, kind: { type: string, enum: [role, workflow, workspace, project, settings] }, name: { type: string }, state: { type: string, enum: [new, same, different, invalid] }, existing: { oneOf: [{ type: object, required: [id, name, builtin], properties: { id: { type: string, description: "A UUID, or settings" }, name: { type: string }, builtin: { type: boolean } } }, { type: "null" }] }, saved_as: { type: [string, "null"], description: "The name that it gets here, when that is not the name in the file" }, choice: { $ref: "#/components/schemas/ProfileChoice" }, choices: { type: array, items: { $ref: "#/components/schemas/ProfileChoice" } }, changes: { type: array, description: "What replacing would change. For a new entry all that it brings, with before null", items: { type: object, required: [field, before, after], properties: { field: { type: string }, before: { type: [string, "null"] }, after: { type: [string, "null"] } } } }, problems: { type: array, items: { type: string } } } }
+    ProfilePreview: { type: object, required: [digest, format_version, exported_at, items, paths, permissions, warnings], properties: { digest: { type: string }, format_version: { type: integer }, exported_at: { type: [string, "null"], format: date-time }, items: { type: array, items: { $ref: "#/components/schemas/ProfileItem" } }, paths: { type: array, items: { type: object, required: [from, kind, machine_name, used_by, to, machine_id, allowed], properties: { from: { type: string }, kind: { type: string, enum: [root, knowledge] }, machine_name: { type: [string, "null"] }, used_by: { type: array, description: Names of the entries, items: { type: string } }, to: { type: [string, "null"], description: "Null: not mapped. The project then has no folder, and the source is left out" }, machine_id: { type: [string, "null"], format: uuid }, allowed: { type: [boolean, "null"], description: "Whether the machine lets agents work there. Null: not known" } } } }, permissions: { type: array, description: "What the chosen entries let agents do or tell them, in full. Also what a replacement takes away", items: { type: object, required: [item, what, detail, value], properties: { item: { type: string, description: The key of the item }, what: { type: string, enum: [description, instructions, stages, stage_instructions, tools, skills, edits_files, subagent, model, subagent_model, effort, rules, knowledge, root, role_agents, workflow, execution_enabled, default_permission_mode, max_concurrent_executions, approval_timeout_sec] }, detail: { type: [string, "null"], description: The name of the stage }, value: { type: string } } } }, warnings: { type: array, items: { type: string } } } }
+    ProfileResult: { type: object, required: [key, name, choice, id, state], properties: { key: { type: string }, name: { type: string }, choice: { $ref: "#/components/schemas/ProfileChoice" }, id: { type: [string, "null"], format: uuid }, state: { type: string, enum: [created, replaced, same, skipped] } } }

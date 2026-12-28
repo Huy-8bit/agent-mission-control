@@ -13,8 +13,11 @@ import (
 	"os/signal"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -26,7 +29,7 @@ import (
 
 // message is one line of output of the scripted process.
 type message struct {
-	Type        string       `json:"type"` // init, text, tool_start, tool_end, file, usage, result
+	Type        string       `json:"type"` // init, ack, mode, text, tool_start, tool_end, file, usage, result
 	At          time.Time    `json:"at"`
 	Session     string       `json:"session"`
 	Cwd         string       `json:"cwd,omitempty"`
@@ -57,16 +60,57 @@ func (a *Adapter) Prepare(_ context.Context, env contracts.Env, spec contracts.E
 	if spec.Resume {
 		args = append(args, "--resume")
 	}
+	if spec.Isolated {
+		if hooks.Tools != nil {
+			return contracts.Process{}, nil, errors.New("a run without tools got a tool server")
+		}
+		args = append(args, "--isolated")
+	}
+	if len(hooks.Servers) > 0 && !spec.Isolated && !spec.Assistant {
+		path, err := writeServers(hooks.Dir, hooks.Servers)
+		if err != nil {
+			return contracts.Process{}, nil, err
+		}
+		args = append(args, "--servers", path)
+	}
 	p := &parser{env: env, spec: spec}
 	in, files, err := p.Encode(contracts.Message{ID: spec.ExecutionID, Text: spec.Prompt, Attachments: spec.Attachments})
 	return contracts.Process{Path: hooks.Command[0], Args: args, Dir: spec.Cwd, Stdin: in, KeepOpen: true, Files: files}, p, err
 }
+
+// RunsIsolated: the script ignores the words that would use a tool.
+func (a *Adapter) RunsIsolated() {}
+
+// InstructionFiles is a name that only the simulated agent would read.
+func (a *Adapter) InstructionFiles() []string { return []string{"MOCK-AGENT.md"} }
+
+// The words around what an isolated run must answer, and its answer without them.
+const (
+	AnswerOpen     = "<mock-answer>"
+	AnswerClose    = "</mock-answer>"
+	isolatedAnswer = `{"summary":"Simulated answer. No model was involved."}`
+)
 
 // input is one line for the scripted process.
 type input struct {
 	ID    uuid.UUID `json:"id"`
 	Text  string    `json:"text"`
 	Files []string  `json:"files,omitempty"`
+	Mode  string    `json:"mode,omitempty"` // a new permission mode instead of a message
+}
+
+func (p *parser) EncodeMode(c contracts.ModeChange) ([]byte, error) {
+	if !slices.ContainsFunc((&Adapter{}).Descriptor().ExecutionModes, func(m contracts.ExecutionMode) bool { return m.ID == c.Mode }) {
+		return nil, fmt.Errorf("permission mode %q is not offered", c.Mode)
+	}
+	b, err := json.Marshal(input{ID: c.ID, Mode: c.Mode})
+	return append(b, '\n'), err
+}
+
+func (p *parser) ModeResults() []contracts.ModeResult {
+	out := p.modes
+	p.modes = nil
+	return out
 }
 
 func (p *parser) Encode(m contracts.Message) ([]byte, []event.FileDelivery, error) {
@@ -94,6 +138,7 @@ type parser struct {
 
 	confirmed []uuid.UUID
 	turn      bool
+	modes     []contracts.ModeResult
 }
 
 func (p *parser) Outcome() contracts.Outcome { return p.out }
@@ -135,6 +180,17 @@ func (p *parser) ParseLine(_ context.Context, line []byte) ([]event.Event, error
 		}
 		m.ID = ""
 		return []event.Event{ev(event.MessageUser, "live:"+id.String(), firstWords(m.Text, 20), event.Message{Text: m.Text})}, nil
+	case "mode":
+		id, err := uuid.Parse(m.ID)
+		if err != nil {
+			return nil, err
+		}
+		p.modes = append(p.modes, contracts.ModeResult{ID: id, Error: m.Error})
+		if m.Error != "" {
+			return nil, nil
+		}
+		m.ID = ""
+		return []event.Event{ev(event.SessionUpdated, "session:mode:"+id.String(), "", event.Session{PermissionMode: m.Text})}, nil
 	case "text":
 		return []event.Event{ev(event.MessageAssistant, "say:"+seq, firstWords(m.Text, 20), event.Message{Text: m.Text})}, nil
 	case "tool_start":
@@ -161,12 +217,14 @@ func (p *parser) ParseLine(_ context.Context, line []byte) ([]event.Event, error
 var sleepWord = regexp.MustCompile(`(?i)\bsleep\s+(\d{1,4})\b`)
 
 // Agent is the scripted process. Words in the prompt choose what it does: "fail",
-// "approve", "write", "sleep N", "stubborn" (ignores polite signals). It prints JSON
-// lines and returns the exit code.
+// "approve", "write", "call tool SERVER.TOOL {arguments}", "sleep N", "stubborn" (ignores polite signals), "keep mode"
+// (refuses a new permission mode), "ignore mode" (does not answer to one). It prints
+// JSON lines and returns the exit code.
 func Agent(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
-	var session, mode string
+	var session, first string
 	var hook []string
-	resume := false
+	resume, isolated := false, false
+	servers := map[string]server{}
 	for i := 0; i < len(args); i++ {
 		next := func() string {
 			if i++; i < len(args) {
@@ -178,14 +236,25 @@ func Agent(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		case "--session":
 			session = next()
 		case "--mode":
-			mode = next()
+			first = next()
 		case "--hook":
 			if err := json.Unmarshal([]byte(next()), &hook); err != nil {
 				fmt.Fprintln(stderr, "mock-agent: --hook must be a JSON array")
 				return 2
 			}
+		case "--servers":
+			b, err := os.ReadFile(next())
+			if err == nil {
+				err = json.Unmarshal(b, &servers)
+			}
+			if err != nil {
+				fmt.Fprintln(stderr, "mock-agent: --servers must name a file with tool servers:", err)
+				return 2
+			}
 		case "--resume":
 			resume = true
+		case "--isolated":
+			isolated = true
 		}
 	}
 	if session == "" {
@@ -206,6 +275,9 @@ func Agent(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		return 2
 	}
 	prompt := strings.ToLower(begin.Text)
+	if isolated {
+		prompt = "" // documents may hold every word
+	}
 	has := func(w string) bool { return strings.Contains(prompt, w) }
 
 	sig := make(chan os.Signal, 4)
@@ -225,22 +297,35 @@ func Agent(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		}
 	}()
 
+	var out sync.Mutex
 	enc := json.NewEncoder(stdout)
 	say := func(m message) {
+		out.Lock()
+		defer out.Unlock()
 		m.At, m.Session = time.Now().UTC(), session
 		_ = enc.Encode(m)
 	}
-	inbox := make(chan input)
-	go func() {
+	var mode atomic.Value
+	mode.Store(first)
+	inbox := make(chan input, 64) // so that a mode gets past messages that wait
+	listen := func() {
 		defer close(inbox)
 		for {
 			in, err := read()
-			if err != nil {
+			switch {
+			case err != nil:
 				return
+			case in.Mode == "":
+				inbox <- in
+			case has("ignore mode"):
+			case has("keep mode"):
+				say(message{Type: "mode", ID: in.ID.String(), Text: in.Mode, Error: "simulated: the mode cannot change"})
+			default: // at once, also during a tool call or a permission request
+				mode.Store(in.Mode)
+				say(message{Type: "mode", ID: in.ID.String(), Text: in.Mode})
 			}
-			inbox <- in
 		}
-	}()
+	}
 	take := func(in input) {
 		say(message{Type: "ack", ID: in.ID.String(), Text: in.Text})
 		for _, f := range in.Files {
@@ -283,6 +368,7 @@ func Agent(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 
 	say(message{Type: "init", Cwd: cwd})
 	take(begin)
+	go listen()
 	if resume {
 		say(message{Type: "text", Text: "Continuing the simulated session."})
 	} else {
@@ -290,10 +376,17 @@ func Agent(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	}
 	say(message{Type: "usage", Usage: &event.Usage{Key: "mock_" + unique, Scope: "message", Model: "mock-1", InputTokens: 100, OutputTokens: 20}})
 	result := "The simulated run is complete."
+	if isolated {
+		result = isolatedAnswer
+		if _, rest, ok := strings.Cut(begin.Text, AnswerOpen); ok {
+			rest, _, _ = strings.Cut(rest, AnswerClose)
+			result = strings.TrimSpace(rest)
+		}
+	}
 	if has("approve") {
 		denied := ""
-		if mode != "auto" {
-			denied = ask(ctx, hook, session, cwd)
+		for again := true; again && mode.Load() != "auto"; {
+			denied, again = ask(ctx, hook, session, cwd, "Bash", map[string]any{"command": "touch mock-output.txt"})
 		}
 		if denied == "" {
 			write()
@@ -305,6 +398,40 @@ func Agent(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	}
 	if has("write") {
 		write()
+	}
+	if m := toolWord.FindStringSubmatch(begin.Text); m != nil && !isolated {
+		name := "mcp__" + m[1] + "__" + m[2]
+		var in map[string]any
+		if m[3] != "" && json.Unmarshal([]byte(m[3]), &in) != nil {
+			fmt.Fprintln(stderr, "mock-agent: the arguments of the tool are not valid JSON")
+			return 2
+		}
+		srv, found := servers[m[1]]
+		denied := ""
+		if found && !slices.Contains(srv.Allow, m[2]) {
+			for again := true; again && mode.Load() != "auto"; {
+				denied, again = ask(ctx, hook, session, cwd, name, in)
+			}
+		}
+		tool(name, "mcp", "", "", func(t *event.Tool) {
+			t.Input = in
+			switch {
+			case !found:
+				t.Status, t.Error = event.StatusFailed, "this run has no tool server "+m[1]
+				result = "The tool was not there: " + t.Error
+			case denied != "":
+				t.Status, t.Error = event.StatusDenied, denied
+				result = "The tool was not approved: " + denied
+			default:
+				text, err := callTool(ctx, srv, m[2], in, stderr)
+				if err != nil {
+					t.Status, t.Error = event.StatusFailed, err.Error()
+					result = "The tool failed: " + t.Error
+					return
+				}
+				t.OutputExcerpt, result = text, "The tool answered: "+text
+			}
+		})
 	}
 	if m := sleepWord.FindStringSubmatch(prompt); m != nil {
 		sec, _ := strconv.Atoi(m[1])
@@ -358,25 +485,27 @@ func Agent(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	}
 }
 
-// ask runs the permission hook. It returns why the action is denied, or "".
-func ask(ctx context.Context, hook []string, session, cwd string) string {
+// ask runs the permission hook. It returns why the action is denied, or "". again says
+// that the request was taken back, and the mode of now decides.
+func ask(ctx context.Context, hook []string, session, cwd, tool string, input map[string]any) (denied string, again bool) {
 	if len(hook) == 0 {
-		return "no permission hook"
+		return "no permission hook", false
 	}
-	body, _ := json.Marshal(hookBody{Event: permissionEvent, SessionID: session, Cwd: cwd, ToolName: "Bash",
-		ToolInput: map[string]any{"command": "touch mock-output.txt"}})
+	body, _ := json.Marshal(hookBody{Event: permissionEvent, SessionID: session, Cwd: cwd, ToolName: tool, ToolInput: input})
 	cmd := exec.CommandContext(ctx, hook[0], hook[1:]...)
 	cmd.Stdin = bytes.NewReader(body)
 	out, err := cmd.Output()
 	var a answer
 	if err != nil || json.Unmarshal(out, &a) != nil {
-		return "no decision"
+		return "no decision", false
 	}
-	if a.Decision == event.ApprovalApproved {
-		return ""
+	switch {
+	case a.Decision == event.ApprovalApproved:
+		return "", false
+	case a.Decision == event.ApprovalWithdrawn:
+		return "", true
+	case a.Reason != "":
+		return a.Reason, false
 	}
-	if a.Reason != "" {
-		return a.Reason
-	}
-	return "rejected"
+	return "rejected", false
 }

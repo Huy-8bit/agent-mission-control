@@ -25,7 +25,7 @@ export const team: Record<string, string> = {
   "Supervisor + workers": "Agent điều phối + worker",
   "A supervisor splits the task, workers do the parts at the same time, and the result is checked.": "Agent điều phối chia task, các worker làm từng phần song song, rồi kết quả được kiểm tra.",
   "Use the team even for one short question": "Dùng cả đội kể cả với một câu hỏi ngắn",
-  "This AI tool reports no sub-agents, so a supervisor with workers is not offered.": "Công cụ AI này không báo agent phụ, nên không chọn được agent điều phối + worker.",
+  "This AI tool takes no sub-agents from Mission Control, so a supervisor with workers is not offered.": "Công cụ AI này không nhận agent phụ từ Mission Control, nên không chọn được agent điều phối + worker.",
   "Searches files and documents": "Tìm trong tệp và tài liệu",
   "Clarifies the request": "Làm rõ yêu cầu",
   "Plans the steps": "Lập kế hoạch các bước",

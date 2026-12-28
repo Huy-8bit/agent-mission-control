@@ -53,8 +53,7 @@ describe("agent library", () => {
   it("clones an agent under a free key and shows what it is told", async () => {
     const user = userEvent.setup();
     renderApp("/library");
-    await user.click(await screen.findByRole("button", { name: "More for Reviewer" }));
-    await user.click(await screen.findByRole("menuitem", { name: "Clone" }));
+    await user.click(await screen.findByRole("button", { name: "Clone Reviewer" }));
     const dialog = await screen.findByRole("dialog");
     expect(within(dialog).getByRole("textbox", { name: /Key/ })).toHaveValue("reviewer-2");
     expect(within(dialog).getByRole("complementary", { name: "What the agent is told" })).toHaveTextContent("- reviewer-2:");
@@ -85,8 +84,7 @@ describe("agent library", () => {
     const user = userEvent.setup();
     const { router } = renderApp("/library");
     const role = db.factory.roles.find((r) => r.subagent);
-    await user.click(await screen.findByRole("button", { name: `More for ${role?.name}` }));
-    await user.click(await screen.findByRole("menuitem", { name: "Test with a task" }));
+    await user.click(await screen.findByRole("button", { name: `Test ${role?.name} with a task` }));
     await user.type(within(await screen.findByRole("dialog")).getByRole("textbox"), "Look at the cart");
     await user.click(screen.getByRole("button", { name: "Create draft" }));
     await waitFor(() => expect(router.state.location.pathname).toMatch(/^\/tasks\//));
@@ -204,5 +202,6 @@ describe("projects and knowledge", () => {
     renderApp("/integrations");
     expect(await screen.findByText("No API key is needed.")).toBeInTheDocument();
     expect((await screen.findAllByText("Capabilities")).length).toBeGreaterThan(0);
+    expect(screen.getByText(/Codex cannot ask you during a run/)).toBeInTheDocument();
   });
 });

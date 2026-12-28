@@ -9,19 +9,19 @@ import { Checkbox, Segmented, Select, SwitchRow, type Option } from "@/component
 import { Field, Input } from "@/components/ui/input";
 import { EffortSelect, ModelSelect, projectsAt } from "@/features/factory/models";
 import { cn } from "@/lib/cn";
-import { defaultCwd, defaultModeOf, emptyExec, findTarget, targetKey, underRoot, type Errors, type ExecForm } from "./form";
+import { defaultCwd, dropForeignModels, emptyExec, findTarget, onTarget, targetKey, underRoot, type Errors, type ExecForm } from "./form";
 import { useMachineWords } from "@/features/shell/machines";
 import { tr, tx } from "@/lib/i18n";
 
-export function ModePicker({ modes, value, onChange, error }: { modes: ExecutionTarget["execution_modes"]; value: string; onChange: (v: string) => void; error?: string }) {
+export function ModePicker({ modes, value, onChange, error, current, autoFocus }: { modes: ExecutionTarget["execution_modes"]; value: string; onChange: (v: string) => void; error?: string; /** The mode that a task has now. Marked, and the choice is not a required field of a form then. */ current?: string | null; autoFocus?: boolean }) {
   return (
     <fieldset>
-      <legend className="mb-1 text-sm font-medium text-ink-2">{tx("Permission mode")}<span className="text-err" aria-hidden> *</span></legend>
+      <legend className="mb-1 text-sm font-medium text-ink-2">{tx("Permission mode")}{current === undefined && <span className="text-err" aria-hidden> *</span>}</legend>
       <div className={cn("divide-y overflow-hidden rounded-md border border-line-strong", error && "border-err")}>
         {modes.map((m) => (
           <label key={m.id} className={cn("flex cursor-pointer items-start gap-2.5 px-2.5 py-1.5 hover:bg-hover", value === m.id && "bg-selected")}>
-            <input type="radio" name="permission_mode" className="mt-1 accent-(--accent)" checked={value === m.id} onChange={() => onChange(m.id)} />
-            <span className="min-w-0"><span className="font-medium">{tr(m.name)}</span><span className="block text-sm text-ink-3">{tr(m.description)}</span></span>
+            <input type="radio" name="permission_mode" className="mt-1 accent-(--accent)" checked={value === m.id} onChange={() => onChange(m.id)} autoFocus={autoFocus && value === m.id} />
+            <span className="min-w-0 [overflow-wrap:anywhere]"><span className="font-medium">{tr(m.name)}</span>{m.id === current && <span className="ml-1.5 rounded-sm border border-line-strong px-1 text-2xs text-ink-2">{tx("Current")}</span>}<span className="block text-sm text-ink-3">{tr(m.description)}</span></span>
           </label>
         ))}
         {!modes.length && <p className="px-2.5 py-2 text-sm text-ink-3">{tx("This provider declares no execution modes.")}</p>}
@@ -138,12 +138,12 @@ export function ExecFields({
   const pickTarget = (key: string | undefined) => {
     const t = findTarget(targets, key ?? "");
     if (!t) return onChange(emptyExec);
-    onChange({ ...value, target: targetKey(t), permission_mode: defaultModeOf(t, value.permission_mode || defaultMode), cwd: value.cwd || defaultCwd(t, repositories, repositoryId) });
+    onChange({ ...onTarget(value, t, defaultMode), cwd: value.cwd || defaultCwd(t, repositories, repositoryId) });
   };
   return (
     <div className="space-y-3">
       {!targets.some((t) => t.available) && <CannotRun targets={targets} directory={repositories.find((r) => r.id === repositoryId)?.locations[0]?.root}
-        onChosen={(t, cwd) => onChange({ ...value, target: targetKey(t), cwd, permission_mode: defaultModeOf(t, value.permission_mode || defaultMode) })} />}
+        onChosen={(t, cwd) => onChange({ ...onTarget(value, t, defaultMode), cwd })} />}
       <Field label={tx("Runs on")} error={errors.target} help={targets.length ? tx("The machine and the tool that do the work. Leave empty to only write the task down.") : undefined}>
         {(p) => <Select {...p} clearable placeholder={tx("Do not run, only write it down")} value={value.target || undefined} onChange={pickTarget} options={options} />}
       </Field>
@@ -167,20 +167,27 @@ export function ExecFields({
             )}
           </Field>
           <ModePicker modes={target.execution_modes} value={value.permission_mode} onChange={(permission_mode) => set({ permission_mode })} error={errors.permission_mode} />
+          {!target.approvals && <p className="text-sm text-ink-2">{tx("{0} does not ask you during a run. What the permission mode does not allow is refused.", target.provider_name)}</p>}
+          {errors.model && (
+            <p role="alert" className="flex flex-wrap items-center gap-2 text-sm text-err">
+              <span className="min-w-0">{errors.model}</span>
+              <Button size="sm" onClick={() => onChange(dropForeignModels(value, target, targets))}>{tx("Use the usual model")}</Button>
+            </p>
+          )}
           <KnowledgeChoice value={value.knowledge_projects} onChange={(knowledge_projects) => set({ knowledge_projects })} workspaceId={workspaceId} projectId={projectId}>
             <KnowledgeLine machineId={target.machine_id} cwd={value.cwd} workspaceId={workspaceId} projectId={projectId} />
           </KnowledgeChoice>
           {(target.models.length > 0 || target.efforts.length > 0) && <div className="grid grid-cols-2 gap-3">
             {!crew && <Field label={tx("Model")} help={staged ? tx("For stages without their own") : undefined}>{(p) => <ModelSelect {...p} models={target.models} value={value.model} onChange={(model) => set({ model })} />}</Field>}
             <Field label={tx("Effort")}>{(p) => <EffortSelect {...p} efforts={target.efforts} value={value.effort} onChange={(effort) => set({ effort })} />}</Field>
-            <Field label={tx("One model for all workers")}>{(p) => <ModelSelect {...p} empty={tx("As their roles say")} models={target.models} value={value.subagent_model} onChange={(subagent_model) => set({ subagent_model })} />}</Field>
+            {target.agent_definitions && <Field label={tx("One model for all workers")}>{(p) => <ModelSelect {...p} empty={tx("As their roles say")} models={target.models} value={value.subagent_model} onChange={(subagent_model) => set({ subagent_model })} />}</Field>}
           </div>}
           <Disclosure defaultOpen={!!(errors.max_minutes || value.max_minutes || value.use_worktree || value.accept_provider_result)} summary={tx("More run settings")}><div className="space-y-3"><div className="grid grid-cols-2 gap-3">
             <Field label={tx("Full model name")} help={tx("Only for a model that is not in the list above")}>{(p) => <Input {...p} className="mono" value={value.model} onChange={(e) => set({ model: e.target.value })} spellCheck={false} autoComplete="off" />}</Field>
             <Field label={tx("Max duration, minutes")} error={errors.max_minutes} help={tx("Empty: no limit")}>{(p) => <Input {...p} inputMode="numeric" value={value.max_minutes} onChange={(e) => set({ max_minutes: e.target.value })} />}</Field>
           </div>
           {!staged && <div className="divide-y border-t">
-            <SwitchRow label={tx("Work in a new Git worktree")} help={tx("Keeps the agent's changes apart from your working copy.")} checked={value.use_worktree} onCheckedChange={(use_worktree) => set({ use_worktree })} />
+            {(target.worktrees || value.use_worktree) && <SwitchRow label={tx("Work in a new Git worktree")} help={tx("Keeps the agent's changes apart from your working copy.")} checked={value.use_worktree} onCheckedChange={(use_worktree) => set({ use_worktree })} />}
             <SwitchRow label={tx("Complete automatically when the provider reports success")} help={tx("Off: the task waits for your review when the run ends.")} checked={value.accept_provider_result} onCheckedChange={(accept_provider_result) => set({ accept_provider_result })} />
           </div>}</div></Disclosure>
         </>

@@ -188,6 +188,24 @@ type Picture struct {
 	ExecutionID *uuid.UUID `json:"execution_id,omitempty"` // of the run that asks
 }
 
+// PluginRun asks for the start of a plugin in a run. The answer is a plugin.Launch.
+type PluginRun struct {
+	ExecutionID uuid.UUID `json:"execution_id"`
+	PluginID    uuid.UUID `json:"plugin_id"`
+	PID         int       `json:"pid"` // of the process that becomes the tool server
+}
+
+// KnowledgeCall is one call of a knowledge tool from a run. The answer is a KnowledgeReply.
+type KnowledgeCall struct {
+	ExecutionID uuid.UUID       `json:"execution_id"`
+	Tool        string          `json:"tool"`
+	Arguments   json.RawMessage `json:"arguments,omitempty"`
+}
+
+type KnowledgeReply struct {
+	Result json.RawMessage `json:"result"`
+}
+
 // Send delivers a message over the socket.
 func Send(ctx context.Context, state string, m Message) (Reply, error) {
 	var r Reply

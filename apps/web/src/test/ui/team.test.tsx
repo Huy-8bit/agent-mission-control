@@ -167,10 +167,15 @@ describe("who does a new task", () => {
     await waitFor(() => expect(db.tasks[0]?.title).toBe("Round the prices"));
   });
   it("offers no workers where the tool reports no sub-agents", async () => {
-    for (const p of db.providers) if (p.descriptor.id === "claude-code") delete p.descriptor.capabilities.subagent_observation;
+    for (const p of db.providers) if (p.descriptor.id === "claude-code") p.descriptor.capabilities.agent_definitions = { level: "unsupported" };
     const { dialog } = await open();
     await waitFor(() => expect(dialog.queryByRole("radio", { name: "Supervisor + workers" })).not.toBeInTheDocument());
     expect(dialog.getByRole("radio", { name: "One agent" })).toBeChecked();
     expect(dialog.queryByRole("list", { name: "Workers it can call on" })).not.toBeInTheDocument();
+  });
+  it("keeps the workers of a collector that does not name agent definitions yet", async () => {
+    for (const p of db.providers) if (p.descriptor.id === "claude-code") delete p.descriptor.capabilities.agent_definitions;
+    const { dialog } = await open();
+    expect(await dialog.findByRole("radio", { name: /Supervisor \+ workers/ })).toBeChecked();
   });
 });

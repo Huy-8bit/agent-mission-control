@@ -4,7 +4,7 @@ import { Bar, BarChart, CartesianGrid, Line, LineChart, ResponsiveContainer, Too
 import type { Analytics } from "@/api/types";
 import { useAnalytics } from "@/api/queries";
 import { axis, ChartTip, Legend } from "@/components/chart";
-import { Body, Page, PageHeader, Section } from "@/components/layout";
+import { Body, CARD, Page, PageHeader, Section } from "@/components/layout";
 import { Problem } from "@/components/problem";
 import { Empty, Gate, Skeleton } from "@/components/states";
 import { MetricValue, StatusIcon, Unknown, type MetricKind } from "@/components/status";
@@ -31,22 +31,24 @@ export default function AnalyticsPage() {
   const q = useAnalytics({ ...useWhere(), provider: get("provider"), machine_id: get("machine"), repository_id: get("repository"), range: get("range") ?? "7d" });
   return (
     <Page>
-      <PageHeader title={tx("Analytics")} intro={tx("Results, time and cost over a period.")} actions={<><RepositoryFilter /><ProviderFilter /><MachineFilter /><RangeFilter fallback="7d" /><ClearFilters params={["provider", "machine", "repository"]} /></>} />
-      <Body width="table">
+      <PageHeader title={tx("Analytics")} intro={tx("Results, time and cost over a period.")} >
+        <RepositoryFilter /><ProviderFilter /><MachineFilter /><RangeFilter fallback="7d" /><ClearFilters params={["provider", "machine", "repository"]} />
+      </PageHeader>
+      <Body>
         <PlanUsage />
         <Gate q={q} skeleton={<div className="space-y-4" role="status" aria-label={tx("Loading")}><Skeleton className="h-28 w-full" /><Skeleton className="h-60 w-full" /></div>}>
           {(a) => (
             <div className={cn("space-y-4", q.isPlaceholderData && "opacity-60")}>
               <Summary s={a.summary} />
               <Daily rows={a.daily} />
-              <div className="grid items-start gap-4 lg:grid-cols-2">
+              <div className="grid items-start gap-4 @min-[1000px]:grid-cols-2 @min-[1900px]:grid-cols-3">
                 <TasksByStatus rows={a.tasks_by_status} />
                 <Tokens rows={a.tokens} />
-              </div>
-              <Tools rows={a.tools} />
-              <div className="grid items-start gap-4 lg:grid-cols-2">
-                <Errors rows={a.errors} />
                 <Providers rows={a.providers} />
+              </div>
+              <div className="grid items-start gap-4 @min-[1500px]:grid-cols-2">
+                <Tools rows={a.tools} />
+                <Errors rows={a.errors} />
               </div>
             </div>
           )}
@@ -58,10 +60,10 @@ export default function AnalyticsPage() {
 
 function Summary({ s }: { s: Analytics["summary"] }) {
   return (
-    <div className="rounded-lg border bg-surface">
+    <div className={cn(CARD, "grid @min-[1800px]:grid-cols-3 @min-[1800px]:divide-x")}>
       {METRICS.map((g) => (
-        <div key={g.title} className="grid grid-cols-2 border-b last:border-0 sm:grid-cols-[110px_repeat(4,minmax(0,1fr))]">
-          <h2 className="px-3 py-2 text-sm font-semibold text-ink-2 max-sm:col-span-2 max-sm:pb-0">{g.title}</h2>
+        <div key={g.title} className="grid grid-cols-2 content-start border-b last:border-0 @min-[640px]:grid-cols-[110px_repeat(4,minmax(0,1fr))] @min-[1800px]:border-b-0">
+          <h2 className="px-3 py-2 text-sm font-semibold text-ink-2 @max-[640px]:col-span-2 @max-[640px]:pb-0">{g.title}</h2>
           {g.items.map((i) => (
             <div key={i.key} className="px-3 py-2"><p className="text-xs text-ink-3">{i.label}</p><p className="mt-0.5"><MetricValue metric={s[i.key]} kind={i.kind} className="text-lg font-semibold tracking-[-0.01em]" /></p>{SCOPED.has(i.key) && s[i.key].note && <p className="text-xs text-ink-3">{tr(s[i.key].note)}</p>}</div>
           ))}
@@ -71,7 +73,7 @@ function Summary({ s }: { s: Analytics["summary"] }) {
   );
 }
 
-const Frame = ({ children }: { children: React.ReactElement }) => <div className="h-48"><ResponsiveContainer width="100%" height="100%">{children}</ResponsiveContainer></div>;
+const Frame = ({ children }: { children: React.ReactElement }) => <div className="h-56"><ResponsiveContainer width="100%" height="100%">{children}</ResponsiveContainer></div>;
 const margin = { top: 4, right: 8, bottom: 0, left: -10 };
 const Head = ({ children }: { children: ReactNode }) => <thead><tr className="h-7 border-b text-left text-xs text-ink-3 [&_th]:px-3 [&_th]:font-normal">{children}</tr></thead>;
 const R = "tnum px-3 text-right";
@@ -110,7 +112,7 @@ function TasksByStatus({ rows }: { rows: Analytics["tasks_by_status"] }) {
   const max = Math.max(1, ...sorted.map((r) => r.count));
   return (
     <Section title={tx("Tasks by status")}>
-      {sorted.length ? <ul className="space-y-1.5">{sorted.map((r) => <li key={r.id} className="flex items-center gap-2"><StatusIcon status={r.id === "running" ? "RUNNING" : r.status} /><span className="w-56 truncate">{r.label}</span><span className="h-2 flex-1"><span className="block h-full rounded-r-sm" style={{ width: `${(r.count / max) * 100}%`, background: TONE_VAR[statusMeta(r.status).tone] }} /></span><span className="tnum w-12 text-right">{formatInt(r.count)}</span></li>)}</ul> : <Empty title={tx("No tasks in this time range.")} />}
+      {sorted.length ? <ul className="space-y-1.5">{sorted.map((r) => <li key={r.id} className="flex items-center gap-2"><StatusIcon status={r.id === "running" ? "RUNNING" : r.status} /><span className="w-44 shrink-0 [overflow-wrap:anywhere]">{r.label}</span><span className="h-2 flex-1"><span className="block h-full rounded-r-sm" style={{ width: `${(r.count / max) * 100}%`, background: TONE_VAR[statusMeta(r.status).tone] }} /></span><span className="tnum w-12 text-right">{formatInt(r.count)}</span></li>)}</ul> : <Empty title={tx("No tasks in this time range.")} />}
     </Section>
   );
 }
@@ -120,13 +122,13 @@ function Tools({ rows }: { rows: Analytics["tools"] }) {
   return (
     <Section title={tx("Tools")} count={rows.length} flush>
       {rows.length ? (
-        <div className="max-h-100 overflow-auto">
+        <div className="overflow-x-auto">
           <table className="w-full min-w-140">
             <Head><th>{tx("Tool")}</th><th className="w-1/3">{tx("Calls")}</th><th className="text-right">{tx("Errors")}</th><th className="text-right">{tx("Average")}</th><th className="text-right">{tx("95th percentile")}</th></Head>
             <tbody>
               {[...rows].sort((a, b) => b.calls - a.calls).map((t) => (
                 <tr key={t.name} className="h-8 border-b last:border-0 hover:bg-hover">
-                  <td className="mono max-w-70 truncate px-3" title={t.name}>{t.name}</td>
+                  <td className="mono px-3 [overflow-wrap:anywhere]">{t.name}</td>
                   <td className="px-3"><span className="flex items-center gap-2"><span className="tnum w-14 text-right">{formatInt(t.calls)}</span><span className="h-2 flex-1"><span className="block h-full min-w-px rounded-r-sm" style={{ width: `${(t.calls / max) * 100}%`, background: "var(--series-1)" }} /></span></span></td>
                   <td className={cn(R, t.errors ? "text-err" : "text-ink-3")}>{formatInt(t.errors)}{t.errors > 0 && <span className="ml-1 text-xs text-ink-3">{formatPercent(t.errors / Math.max(1, t.calls))}</span>}</td>
                   <td className={R}>{formatDuration(t.avg_ms) ?? <Unknown why={tx("No duration was observed.")} />}</td>
@@ -144,7 +146,7 @@ function Tools({ rows }: { rows: Analytics["tools"] }) {
 function Errors({ rows }: { rows: Analytics["errors"] }) {
   return (
     <Section title={tx("Most frequent errors")} count={rows.length} flush>
-      {rows.length ? <ul className="max-h-90 overflow-y-auto">{rows.map((e, i) => <li key={i} className="flex items-start gap-3 border-b px-3 py-1.5 last:border-0"><span className="tnum w-8 shrink-0 text-right font-medium">{formatInt(e.count)}</span><span className="min-w-0 flex-1"><Problem text={e.message} />{e.tool && <span className="text-xs text-ink-3">{e.tool}</span>}</span></li>)}</ul> : <p className="px-3 py-2.5 text-ink-3">{tx("No errors in this time range.")}</p>}
+      {rows.length ? <ul>{rows.map((e, i) => <li key={i} className="flex items-start gap-3 border-b px-3 py-1.5 last:border-0"><span className="tnum w-8 shrink-0 text-right font-medium">{formatInt(e.count)}</span><span className="min-w-0 flex-1"><Problem text={e.message} />{e.tool && <span className="text-xs text-ink-3">{e.tool}</span>}</span></li>)}</ul> : <p className="px-3 py-2.5 text-ink-3">{tx("No errors in this time range.")}</p>}
     </Section>
   );
 }
@@ -166,7 +168,7 @@ function Tokens({ rows }: { rows: Analytics["tokens"] }) {
     <Section title={tx("Tokens by model")} flush>
       {rows.length ? (
         <div className="overflow-x-auto"><table className="w-full"><Head><th>{tx("Model")}</th><th className="text-right">{tx("Input")}</th><th className="text-right">{tx("Output")}</th><th className="text-right">{tx("Cache read")}</th><th className="text-right">{tx("Cache written")}</th></Head>
-          <tbody>{rows.map((m) => <tr key={m.model} className="h-8 border-b last:border-0"><td className="mono max-w-60 truncate px-3">{m.model || tx("Unknown model")}</td>{[m.input_tokens, m.output_tokens, m.cache_read_tokens, m.cache_creation_tokens].map((n, i) => <td key={i} className={R} title={formatInt(n)}>{formatCompact(n)}</td>)}</tr>)}</tbody></table></div>
+          <tbody>{rows.map((m) => <tr key={m.model} className="h-8 border-b last:border-0"><td className="mono px-3 [overflow-wrap:anywhere]">{m.model || tx("Unknown model")}</td>{[m.input_tokens, m.output_tokens, m.cache_read_tokens, m.cache_creation_tokens].map((n, i) => <td key={i} className={R}>{formatInt(n)}</td>)}</tr>)}</tbody></table></div>
       ) : <p className="px-3 py-2.5 text-ink-3">{tx("Not available. No provider reported token usage in this time range.")}</p>}
     </Section>
   );

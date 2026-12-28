@@ -1,0 +1,20 @@
+{
+  "mcpServers": {
+    "oracle": {
+      "command": "${user_config.python_path}",
+      "args": ["${CLAUDE_PLUGIN_ROOT}/server.py"],
+      "env": {
+        "ORACLE_READER_USER": "${user_config.user}",
+        "ORACLE_READER_HOST": "${user_config.host}",
+        "ORACLE_READER_PORT": "${user_config.port}",
+        "ORACLE_READER_SERVICE_NAME": "${user_config.service_name}",
+        "ORACLE_READER_SID": "${user_config.sid}",
+        "ORACLE_READER_DSN": "${user_config.dsn}",
+        "ORACLE_READER_SCHEMA": "${user_config.schema}",
+        "ORACLE_READER_MAX_ROWS": "${user_config.max_rows}",
+        "ORACLE_READER_TIMEOUT": "${user_config.timeout_seconds}",
+        "ORACLE_READER_PASSWORD": "${user_config.password}"
+      }
+    }
+  }
+}

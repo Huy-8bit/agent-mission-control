@@ -17,7 +17,7 @@ import { useFilters, useListKeys } from "@/lib/hooks";
 import { useTo, useWhere } from "@/lib/nav";
 import { tx } from "@/lib/i18n";
 
-const RESOLVED = "APPROVED,REJECTED,EXPIRED,RESOLVED_EXTERNALLY";
+const RESOLVED = "APPROVED,REJECTED,EXPIRED,RESOLVED_EXTERNALLY,WITHDRAWN";
 const RANK = { high: 0, medium: 1, low: 2 } as const;
 
 export default function ApprovalsPage() {
@@ -42,7 +42,7 @@ export default function ApprovalsPage() {
         <span className={cn("flex size-9 shrink-0 items-center justify-center rounded-lg", TONE_SOFT[statusMeta(a.status).tone])}><StatusIcon status={a.status} className="size-4.5" /></span>
         <span className="min-w-0 flex-1">
           <span className="flex flex-wrap items-center gap-x-1.5"><span className="font-medium">{wish(a.tool_name)}</span>{a.risk && a.status === "PENDING" && <RiskTag level={a.risk.level} />}{a.simulated && <SimulatedBadge />}{a.status !== "PENDING" && <span className="text-xs text-ink-2">{statusMeta(a.status).exact}</span>}</span>
-          <span className="flex items-center gap-2 text-xs text-ink-3"><span className="truncate">{a.agent_name ?? a.task_title ?? tx("Unknown agent")}</span>{a.status === "PENDING" && !a.decidable && <span className="shrink-0">{tx("· answer in client")}</span>}</span>
+          <span className="flex items-center gap-2 text-xs text-ink-3"><span className="min-w-0 [overflow-wrap:anywhere]">{a.agent_name ?? a.task_title ?? tx("Unknown agent")}</span>{a.status === "PENDING" && !a.decidable && <span className="shrink-0">{tx("· answer in client")}</span>}</span>
         </span>
         <span className="shrink-0 text-right text-xs">{a.status === "PENDING" && a.expires_at ? <Countdown at={a.expires_at} /> : <RelTime at={a.resolved_at ?? a.requested_at} className="tnum text-ink-3" />}</span>
       </button>
@@ -55,7 +55,7 @@ export default function ApprovalsPage() {
         <p className="text-sm text-ink-3">{tx("Open requests are in the inbox too, next to everything else that waits for you.")} <Link to={to("/inbox")} className="text-accent hover:underline">{tx("Open inbox")}</Link></p>
       </PageHeader>
       <PanelGroup direction="horizontal" autoSaveId="amc.approvals" className="min-h-0 flex-1 bg-surface">
-        <Panel id="list" order={1} defaultSize={38} minSize={24} className={cn(id && "max-lg:hidden")}>
+        <Panel id="list" order={1} defaultSize={32} minSize={22} maxSize={60} className={cn(id && "max-lg:hidden")}>
           <div className="h-full overflow-y-auto">
             {head(tx("Waiting for your answer"), pending.rows.length)}
             {!pending.data ? (pending.error ? <ErrorState error={pending.error} retry={() => void pending.refetch()} /> : <RowSkeleton rows={3} />) : open.length ? <ul>{open.map((a, i) => row(a, i))}</ul> : <Empty icon={ShieldCheck} title={tx("Nothing is waiting")} className="border-b py-7">{tx("New requests appear here at once.")}</Empty>}
@@ -68,7 +68,7 @@ export default function ApprovalsPage() {
         <Panel id="detail" order={2} minSize={35} className={cn(!id && "max-lg:hidden")}>
           <div className="h-full overflow-y-auto bg-bg p-4">
             <Button variant="ghost" size="sm" className="mb-2 lg:hidden" onClick={() => set({ id: undefined })}><ArrowLeft />{tx("Back to the list")}</Button>
-            {current && <div className="max-w-240"><ApprovalCard key={current.id} a={current} /></div>}
+            {current && <ApprovalCard key={current.id} a={current} />}
           </div>
         </Panel>
       </PanelGroup>

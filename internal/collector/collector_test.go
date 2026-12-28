@@ -157,9 +157,12 @@ func TestPipeline(t *testing.T) {
 	tool := testEvent("in", "tool")
 	tool.Type = event.ToolStarted
 	tool.SetPayload(event.Tool{Name: "Read", Kind: "file_read", Input: map[string]any{"file_path": secret + "/x"}, InputSummary: secret + "/x"})
+	patch := testEvent("in", "patch")
+	patch.Type, patch.Summary = event.ToolStarted, "apply_patch "+secret+"/b"
+	patch.SetPayload(event.Tool{Name: "apply_patch", Kind: "file_write", InputSummary: in + "/a " + secret + "/b", Input: map[string]any{"files": []string{in + "/a", secret + "/b"}}})
 	if err := p.emit(ctx,
 		testEvent("unknown", "no directory yet"),
-		sessionEvent("in", in), testEvent("in", "kept"), testEvent("in", "kept"), file("in", in+"/a"), file("in", secret+"/a"), tool,
+		sessionEvent("in", in), testEvent("in", "kept"), testEvent("in", "kept"), file("in", in+"/a"), file("in", secret+"/a"), tool, patch,
 		sessionEvent("out", out), testEvent("out", "outside"),
 		sessionEvent("linked", link), testEvent("linked", "through a link"),
 	); err != nil {
@@ -167,7 +170,7 @@ func TestPipeline(t *testing.T) {
 	}
 	b, _ := p.spool.Read(100, 1<<20)
 	all := string(bytes.Join(b.Lines, []byte("\n")))
-	if len(b.Lines) != 4 || !strings.Contains(all, `"kept"`) || strings.Contains(all, "secret/") {
+	if len(b.Lines) != 5 || !strings.Contains(all, `"kept"`) || strings.Contains(all, "secret/") {
 		t.Errorf("%d lines:\n%s", len(b.Lines), all)
 	}
 	exec, task := uuid.New(), uuid.New()
@@ -281,6 +284,13 @@ func TestAssistantRuns(t *testing.T) {
 	}
 	if _, err := r.admit(spec()); err == nil {
 		t.Error("too many conversations")
+	}
+	tidy := func() contracts.ExecSpec { s := spec(); s.Isolated = true; return s }
+	if _, err := r.admit(tidy()); err != nil {
+		t.Errorf("conversations took the place of a run without tools: %v", err)
+	}
+	if _, err := r.admit(tidy()); err == nil {
+		t.Error("too many runs without tools")
 	}
 	work := spec()
 	work.Assistant, work.AllowedTools, work.AddDirs, work.PermissionMode = false, nil, nil, a.Descriptor().ExecutionModes[0].ID

@@ -90,6 +90,13 @@ func (p *updateRequests) close(machine uuid.UUID) {
 	delete(p.m, machine)
 }
 
+// has says whether a request for this machine waits for its answer.
+func (p *updateRequests) has(machine uuid.UUID) bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.m[machine] != nil
+}
+
 func (p *updateRequests) take(machine uuid.UUID) *updateRequest {
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -209,9 +216,9 @@ func (s *Server) startUpdate(ctx context.Context, taskID uuid.UUID, source *uuid
 			source = nil // the collector cannot compare it either
 		}
 	}
-	x := s.updating.open(h.Machine, source)
-	if x == nil {
-		return conflict("An update is running already.")
+	x, err := s.openUpdate(ctx, h.Machine, source)
+	if err != nil {
+		return err
 	}
 	defer s.updating.close(h.Machine)
 	s.hub.Wake("commands")
@@ -236,6 +243,32 @@ func (s *Server) startUpdate(ctx context.Context, taskID uuid.UUID, source *uuid
 	s.log.Info("an update of the app was started", "by", name, "machine", h.Name)
 	s.changed("machines")
 	return nil
+}
+
+// openUpdate notes the request unless the machine is about to go down. requestPower looks for
+// the note under the same lock, so one of the two always comes second and is refused.
+func (s *Server) openUpdate(ctx context.Context, machine uuid.UUID, source *uuid.UUID) (x *updateRequest, err error) {
+	if err := s.settlePower(ctx); err != nil { // one that is over must not stand in the way
+		return nil, err
+	}
+	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		if err := lockPower(ctx, tx); err != nil {
+			return err
+		}
+		if open, err := powerIsOpen(ctx, tx, machine); err != nil {
+			return err
+		} else if open {
+			return errPowerOpen
+		}
+		if x = s.updating.open(machine, source); x == nil {
+			return conflict("An update is running already.")
+		}
+		return nil
+	})
+	if err != nil && x != nil { // the end of the transaction failed
+		s.updating.close(machine)
+	}
+	return x, err
 }
 
 const improveRules = `
@@ -268,7 +301,8 @@ func (s *Server) improveApp(ctx context.Context, by, text string) (uuid.UUID, er
 	}
 	// The same choices as the last task here; the server never picks a freer mode itself.
 	var provider, mode, model string
-	err = s.pool.QueryRow(ctx, `SELECT e.provider, coalesce(e.config ->> 'permission_mode', ''), coalesce(t.exec_config ->> 'model', '') FROM executions e JOIN tasks t ON t.id = e.task_id
+	err = s.pool.QueryRow(ctx, `SELECT e.provider, coalesce(CASE WHEN t.exec_config ->> 'provider' = e.provider AND EXISTS (SELECT 1 FROM permission_changes c WHERE c.status IN ('APPLIED', 'NEXT_RUN') AND NOT c.one_run AND c.requested_at > e.requested_at
+  AND (c.task_id = t.id OR t.stage IS NOT NULL AND c.task_id = t.parent_task_id)) THEN t.exec_config ->> 'permission_mode' ELSE e.config ->> 'permission_mode' END, ''), coalesce(t.exec_config ->> 'model', '') FROM executions e JOIN tasks t ON t.id = e.task_id
  WHERE e.machine_id = $1 AND e.spec ->> 'cwd' = $2 AND NOT t.assistant ORDER BY e.requested_at DESC LIMIT 1`, h.Machine, h.Directory).Scan(&provider, &mode, &model)
 	if errors.Is(err, pgx.ErrNoRows) {
 		t, terr := s.pickTarget(ctx, h.Directory, &h.Machine, "")

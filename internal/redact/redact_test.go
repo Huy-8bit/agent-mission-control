@@ -1,7 +1,9 @@
 package redact
 
 import (
+	"encoding/base64"
 	"encoding/json"
+	"net/url"
 	"strings"
 	"testing"
 	"time"
@@ -182,5 +184,41 @@ func TestSpeed(t *testing.T) {
 	}
 	if d := time.Since(began); d > 10*time.Second {
 		t.Errorf("took %v", d)
+	}
+}
+
+func TestFindAndCustom(t *testing.T) {
+	t.Parallel()
+	m := Find("a\npassword=hunter22 b")
+	if len(m) != 1 || m[0].Kind != "secret" || m[0].Name != "password=" || m[0].Value != "hunter22" {
+		t.Errorf("%+v", m)
+	}
+	r, err := New("standard", []string{`INTERNAL-\d+`})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if i := r.Custom("x INTERNAL-7"); i != 2 {
+		t.Errorf("at %d", i)
+	}
+	if i := r.Custom("password=hunter22"); i != -1 {
+		t.Errorf("a built-in pattern counts as an own one: %d", i)
+	}
+}
+
+func TestHide(t *testing.T) {
+	r, err := New("standard", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	v := `a"b<c>/é+9`
+	r.Hide(v, "abc", "", "a\"b<c>")
+	j, _ := json.Marshal(map[string]string{"x": v})
+	for _, s := range []string{v, "x" + v + "y", string(j), url.QueryEscape(v), url.PathEscape(v), base64.StdEncoding.EncodeToString([]byte(v)), base64.URLEncoding.EncodeToString([]byte(v))} {
+		if got := r.Text(s); !strings.Contains(got, "[REDACTED:plugin-secret]") || strings.Contains(got, "+9") {
+			t.Errorf("%q gave %q", s, got)
+		}
+	}
+	if got := r.Text("abc"); got != "abc" {
+		t.Errorf("a very short value blanks out text: %q", got)
 	}
 }

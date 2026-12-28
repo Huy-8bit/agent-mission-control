@@ -16,6 +16,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 
 	"missioncontrol/internal/event"
 	"missioncontrol/providers/contracts"
@@ -104,15 +105,12 @@ func checkModel(field, model, effort string) error {
 	return nil
 }
 
-func (s *Server) putRole(w http.ResponseWriter, r *http.Request) error {
-	id, err := pathID(r, "id")
-	if err != nil {
-		return err
-	}
-	var x role
-	if err := readJSON(r, smallBody, &x); err != nil {
-		return err
-	}
+// execer is the pool or a transaction.
+type execer interface {
+	Exec(ctx context.Context, sql string, args ...any) (pgconn.CommandTag, error)
+}
+
+func (x *role) check() error {
 	if !roleKey.MatchString(x.Key) {
 		return invalidField("key", "Use small letters, digits and -, at most 40, starting with a letter")
 	}
@@ -124,10 +122,32 @@ func (s *Server) putRole(w http.ResponseWriter, r *http.Request) error {
 	if len(x.Tools) > 100 || len(x.Skills) > 50 || slices.ContainsFunc(append(slices.Clone(x.Tools), x.Skills...), func(t string) bool { return !toolName.MatchString(t) }) {
 		return invalidField("tools", "Use one tool or skill name per line, such as Read or mcp__server__tool")
 	}
-	if _, err := s.pool.Exec(r.Context(), `INSERT INTO agent_roles (id, key, name, description, instructions, model, effort, read_only, subagent, tools, skills) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+	x.Name = strings.TrimSpace(x.Name)
+	return nil
+}
+
+func saveRole(ctx context.Context, q execer, x *role) error {
+	_, err := q.Exec(ctx, `INSERT INTO agent_roles (id, key, name, description, instructions, model, effort, read_only, subagent, tools, skills) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
 ON CONFLICT (id) DO UPDATE SET key = CASE WHEN agent_roles.builtin THEN agent_roles.key ELSE excluded.key END, name = excluded.name, description = excluded.description,
  instructions = excluded.instructions, model = excluded.model, effort = excluded.effort, read_only = excluded.read_only, subagent = excluded.subagent, tools = excluded.tools, skills = excluded.skills, updated_at = now()`,
-		id, x.Key, strings.TrimSpace(x.Name), x.Description, x.Instructions, x.Model, x.Effort, x.ReadOnly, x.Subagent, x.Tools, x.Skills); err != nil {
+		x.ID, x.Key, x.Name, x.Description, x.Instructions, x.Model, x.Effort, x.ReadOnly, x.Subagent, x.Tools, x.Skills)
+	return err
+}
+
+func (s *Server) putRole(w http.ResponseWriter, r *http.Request) error {
+	id, err := pathID(r, "id")
+	if err != nil {
+		return err
+	}
+	var x role
+	if err := readJSON(r, smallBody, &x); err != nil {
+		return err
+	}
+	x.ID = id
+	if err := x.check(); err != nil {
+		return err
+	}
+	if err := saveRole(r.Context(), s.pool, &x); err != nil {
 		if isUnique(err) {
 			return invalidField("key", "Another role has this key")
 		}
@@ -165,28 +185,19 @@ func (s *Server) deleteFactory(w http.ResponseWriter, r *http.Request, kind, q, 
 	return nil
 }
 
-func (s *Server) putWorkflow(w http.ResponseWriter, r *http.Request) error {
-	id, err := pathID(r, "id")
-	if err != nil {
-		return err
-	}
-	var x struct {
-		Name        string  `json:"name"`
-		Description string  `json:"description"`
-		Stages      []stage `json:"stages"`
-	}
-	if err := readJSON(r, smallBody, &x); err != nil {
-		return err
-	}
+type workflowInput struct {
+	Name        string  `json:"name"`
+	Description string  `json:"description"`
+	Stages      []stage `json:"stages"`
+}
+
+// check needs the roles that exist, by key.
+func (x *workflowInput) check(roles map[string]*role) error {
 	if err := errors.Join(short("name", x.Name, 80, true), short("description", x.Description, 1000, false)); err != nil {
 		return err
 	}
 	if len(x.Stages) == 0 || len(x.Stages) > 20 {
 		return invalidField("stages", "A workflow needs 1 to 20 stages")
-	}
-	roles, err := s.roles(r.Context(), s.pool)
-	if err != nil {
-		return err
 	}
 	seen := map[string]bool{}
 	for i := range x.Stages {
@@ -208,8 +219,33 @@ func (s *Server) putWorkflow(w http.ResponseWriter, r *http.Request) error {
 			return invalidField("stages", fmt.Sprintf("Stage %d needs a role that exists", i+1))
 		}
 	}
-	if _, err := s.pool.Exec(r.Context(), `INSERT INTO workflows (id, name, description, stages) VALUES ($1, $2, $3, $4)
-ON CONFLICT (id) DO UPDATE SET name = excluded.name, description = excluded.description, stages = excluded.stages, updated_at = now()`, id, strings.TrimSpace(x.Name), x.Description, x.Stages); err != nil {
+	x.Name = strings.TrimSpace(x.Name)
+	return nil
+}
+
+func saveWorkflow(ctx context.Context, q execer, id uuid.UUID, x *workflowInput) error {
+	_, err := q.Exec(ctx, `INSERT INTO workflows (id, name, description, stages) VALUES ($1, $2, $3, $4)
+ON CONFLICT (id) DO UPDATE SET name = excluded.name, description = excluded.description, stages = excluded.stages, updated_at = now()`, id, x.Name, x.Description, x.Stages)
+	return err
+}
+
+func (s *Server) putWorkflow(w http.ResponseWriter, r *http.Request) error {
+	id, err := pathID(r, "id")
+	if err != nil {
+		return err
+	}
+	var x workflowInput
+	if err := readJSON(r, smallBody, &x); err != nil {
+		return err
+	}
+	roles, err := s.roles(r.Context(), s.pool)
+	if err != nil {
+		return err
+	}
+	if err := x.check(roles); err != nil {
+		return err
+	}
+	if err := saveWorkflow(r.Context(), s.pool, id, &x); err != nil {
 		if isUnique(err) {
 			return invalidField("name", "Another workflow has this name")
 		}
@@ -266,6 +302,50 @@ func modelFor(d contracts.Descriptor, want string) string {
 	return ""
 }
 
+// foreignModels gives the tier of every model that another provider offers and this one does
+// not. A role or a project can name such a model, and the run then takes its own of that tier.
+// A name that no provider lists is passed on as it is.
+func foreignModels(ctx context.Context, q querier, d contracts.Descriptor) (map[string]string, error) {
+	rows, err := q.Query(ctx, `SELECT m ->> 'id', coalesce(m ->> 'tier', '') FROM machine_providers p,
+ jsonb_array_elements(CASE jsonb_typeof(p.descriptor -> 'models') WHEN 'array' THEN p.descriptor -> 'models' ELSE '[]' END) m WHERE p.provider <> $1`, d.ID)
+	if err != nil {
+		return nil, err
+	}
+	out := map[string]string{}
+	var id, tier string
+	_, err = pgx.ForEachRow(rows, []any{&id, &tier}, func() error {
+		if !slices.ContainsFunc(d.Models, func(m contracts.Model) bool { return m.ID == id }) {
+			out[id] = tier
+		}
+		return nil
+	})
+	return out, err
+}
+
+// modelPicker is modelFor for a choice that may have been made with another provider in mind.
+func modelPicker(ctx context.Context, q querier, d contracts.Descriptor) (func(string) string, error) {
+	foreign, err := foreignModels(ctx, q, d)
+	return func(want string) string {
+		if tier, ok := foreign[want]; ok {
+			if tier == "" {
+				return ""
+			}
+			want = "@" + tier
+		}
+		return modelFor(d, want)
+	}, err
+}
+
+// runModel is the model that a run asks for: the chosen one, else the project's. The main
+// agent of a new team plans and judges, so it gets the strong model unless somebody chose.
+func runModel(chosen, projects string, newLead bool) string {
+	model := first(chosen, projects)
+	if newLead {
+		model = first(model, "@strong")
+	}
+	return model
+}
+
 func first(v ...string) string {
 	for _, x := range v {
 		if x != "" {
@@ -288,6 +368,12 @@ func (s *Server) equip(ctx context.Context, tx querier, spec *contracts.ExecSpec
 	if f == nil {
 		f = &project{}
 	}
+	pickModel, err := modelPicker(ctx, tx, d)
+	if err != nil {
+		return nil, err
+	}
+	// Without it the run gets no agent definitions, and the role brings all its instructions.
+	defines := unlessDenied(d, contracts.AgentDefinitions)
 	var own *role
 	model, effort := cfg.Model, cfg.Effort
 	if st != nil {
@@ -298,14 +384,12 @@ func (s *Server) equip(ctx context.Context, tx querier, spec *contracts.ExecSpec
 		model, effort = first(st.Model, cfg.RoleModels[own.Key], own.Model, cfg.Model), first(st.Effort, own.Effort, cfg.Effort)
 		spec.ReadOnly = own.ReadOnly
 		// An agent of the project brings its own instructions.
-		spec.Agent = f.RoleAgents[own.Key]
+		if defines {
+			spec.Agent = f.RoleAgents[own.Key]
+		}
 	}
-	model = first(model, f.Model)
 	lead := cfg.Team == teamLead
-	// The main agent of a team plans and judges, so it gets the strong model unless somebody chose.
-	if lead && res == nil {
-		model = first(model, "@strong")
-	}
+	model = runModel(model, f.Model, lead && res == nil)
 	if res != nil {
 		// A conversation keeps the model that it worked with, also none, unless the message names
 		// one. An attempt that failed or never started says nothing: its model may be the fault.
@@ -322,15 +406,17 @@ func (s *Server) equip(ctx context.Context, tx querier, spec *contracts.ExecSpec
 		}
 		model, effort = first(res.model, model), first(res.effort, effort)
 	}
-	cfg.Model, cfg.Effort = modelFor(d, model), effort
+	cfg.Model, cfg.Effort = pickModel(model), effort
 	// One model for all workers is the task's choice, else the project's. The provider puts it
 	// over every worker, so when the task chose models for single roles, the project's is
 	// written into the other roles instead.
 	projects := ""
-	if cfg.SubagentModel == "" && choosesRoles(cfg.RoleModels, roles, f.RoleAgents) {
-		projects = modelFor(d, f.SubagentModel)
+	if !defines {
+		cfg.SubagentModel = ""
+	} else if cfg.SubagentModel == "" && choosesRoles(cfg.RoleModels, roles, f.RoleAgents) {
+		projects = pickModel(f.SubagentModel)
 	} else {
-		cfg.SubagentModel = modelFor(d, first(cfg.SubagentModel, f.SubagentModel))
+		cfg.SubagentModel = pickModel(first(cfg.SubagentModel, f.SubagentModel))
 	}
 	spec.Model, spec.Effort, spec.SubagentModel = cfg.Model, cfg.Effort, cfg.SubagentModel
 
@@ -359,7 +445,8 @@ func (s *Server) equip(ctx context.Context, tx querier, spec *contracts.ExecSpec
 			return nil, err
 		}
 	}
-	seen := map[string]bool{}
+	seen, look := map[string]bool{}, &outline{}
+	var before *knowledge // in the present list
 	source := func(p *project, k knowledge) {
 		at := p.at(k)
 		if seen[at] {
@@ -367,13 +454,17 @@ func (s *Server) equip(ctx context.Context, tx querier, spec *contracts.ExecSpec
 		}
 		seen[at] = true
 		told = append(told, contextSource{Project: p.Name, Path: at, About: k.About, Shared: p != f})
-		b.WriteString("- " + at)
+		b.WriteString(heading(before, k) + "- " + at)
+		before = &k
+		if k.Title != "" {
+			b.WriteString(" (" + k.Title + ")")
+		}
 		if k.About != "" {
 			b.WriteString(": " + k.About)
 		}
-		b.WriteString("\n")
+		b.WriteString("\n" + look.about(at))
 		// A source of another project must not stop this run, so only sure ones are opened.
-		if !inRoots(at, []string{cfg.Cwd}) && path.Ext(at) == "" && (p == f || inRoots(at, allowed) && len(spec.AddDirs) < 50) {
+		if !inRoots(at, []string{cfg.Cwd}) && look.isDir(at) && !look.gone(at) && (p == f || inRoots(at, allowed) && len(spec.AddDirs) < 50) {
 			spec.AddDirs = append(spec.AddDirs, at)
 		}
 	}
@@ -383,15 +474,26 @@ func (s *Server) equip(ctx context.Context, tx querier, spec *contracts.ExecSpec
 			f.Knowledge = nil
 		}
 	}
+	var named []string
+	for _, p := range append([]*project{common, f}, others...) {
+		p.Knowledge = inOrder(p.Knowledge)
+		for _, k := range p.Knowledge {
+			named = append(named, path.Clean(p.at(k)))
+		}
+	}
+	if look.checks, err = loadChecks(ctx, tx, cfg.MachineID, named); err != nil {
+		return nil, err
+	}
 	if len(common.Knowledge) > 0 {
-		b.WriteString("# Knowledge of this workspace\n\nThe owner named these sources for every project of the workspace. Look in them before you conclude or change something. Start from an index or a README if there is one, and read only what the work needs. Say so if a source is missing.\n\n")
+		b.WriteString("# Knowledge of this workspace\n\nThe owner named these sources for every project of the workspace. Look in them before you conclude or change something. Go by the notes, the index or README and the names of the documents, and open only what the work needs, never everything. Say so if a source is missing.\n\n")
 		for _, k := range common.Knowledge {
 			source(common, k)
 		}
 		b.WriteString("\n")
 	}
 	if slices.ContainsFunc(f.Knowledge, func(k knowledge) bool { return !seen[f.at(k)] }) {
-		b.WriteString("# Project knowledge\n\nThe owner of this project named these sources. Look in them before you conclude or change something. Start from an index or a README if there is one, and read only what the work needs. Say so if a source is missing.\n\n")
+		b.WriteString("# Project knowledge\n\nThe owner of this project named these sources. Look in them before you conclude or change something. Go by the notes, the index or README and the names of the documents, and open only what the work needs, never everything. Say so if a source is missing.\n\n")
+		before = nil
 		for _, k := range f.Knowledge {
 			source(f, k)
 		}
@@ -410,10 +512,14 @@ func (s *Server) equip(ctx context.Context, tx querier, spec *contracts.ExecSpec
 		if d := strings.TrimSpace(p.Description); d != "" {
 			b.WriteString(d + "\n\n")
 		}
+		before = nil
 		for _, k := range p.Knowledge {
 			source(p, k)
 		}
 		b.WriteString("\n")
+	}
+	if spec.Knowledge = searchable(told, d); len(spec.Knowledge) > 0 {
+		b.WriteString(knowledgeTools)
 	}
 	if r := strings.TrimSpace(common.Rules); r != "" {
 		b.WriteString("# Rules of this workspace\n\n" + r + "\n\n")
@@ -424,13 +530,13 @@ func (s *Server) equip(ctx context.Context, tx querier, spec *contracts.ExecSpec
 	cfg.Workers = nil
 	var team strings.Builder
 	for _, x := range sorted(roles) {
-		if !x.Subagent {
+		if !x.Subagent || !defines {
 			continue
 		}
 		name := x.Key
-		pick := first(projects, modelFor(d, x.Model))
+		pick := first(projects, pickModel(x.Model))
 		if m := cfg.RoleModels[x.Key]; m != "" {
-			pick = modelFor(d, m)
+			pick = pickModel(m)
 		}
 		w := crewWorker{Key: x.Key, Name: x.Name, Model: pick, Effort: x.Effort, ReadOnly: x.ReadOnly}
 		if a := f.RoleAgents[x.Key]; a != "" {
@@ -454,8 +560,10 @@ func (s *Server) equip(ctx context.Context, tx querier, spec *contracts.ExecSpec
 		}
 		fmt.Fprintf(&team, "- %s: %s [%s]\n", name, x.Description, model)
 	}
-	b.WriteString(workers(cfg.Team, res != nil, team.String()))
-	if s.cfg.Telegram.Token != "" && !spec.ReadOnly {
+	if defines {
+		b.WriteString(workers(cfg.Team, res != nil, team.String()))
+	}
+	if s.cfg.Telegram.Token != "" && !spec.ReadOnly && unlessDenied(d, contracts.RunCallbacks) {
 		b.WriteString("\n# Pictures for the person\n\nThe person can be away from this machine and read Telegram on a phone. When they ask to see something, make a PNG or JPEG in the working folder or in /tmp and run: amc send-image --caption=\"one short line\" <file>. They are asked with a button before it goes out, so do not wait for it. Never put secrets into a picture.\n")
 	}
 	spec.Instructions = strings.TrimSpace(b.String())

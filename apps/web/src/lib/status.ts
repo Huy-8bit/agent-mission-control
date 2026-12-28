@@ -1,7 +1,7 @@
 import {
   Ban, Check, CheckCheck, CircleAlert, CircleCheck, CircleDashed, CircleDot, CircleSlash, CircleStop, CircleX, ClockAlert,
   ExternalLink, Hourglass, ListEnd, LoaderCircle, type LucideIcon, Moon, OctagonMinus, PencilLine,
-  CircleQuestionMark, RotateCw, Route, SendHorizontal, ShieldCheck, ShieldQuestionMark, ShieldX, TimerOff, Unplug, UserRound,
+  CircleQuestionMark, RotateCw, Route, SendHorizontal, ShieldCheck, ShieldQuestionMark, ShieldX, TimerOff, Undo2, Unplug, UserRound,
 } from "lucide-react";
 import type { Basis, TaskStatus } from "@/api/types";
 import { tx } from "@/lib/i18n";
@@ -58,6 +58,8 @@ const STATUS: Record<string, StatusMeta> = {
   APPROVED: M(tx("Approved"), "ok", ShieldCheck),
   EXPIRED: M(tx("Expired"), "muted", TimerOff),
   RESOLVED_EXTERNALLY: M(tx("Answered in client"), "idle", ExternalLink),
+  // The permission mode changed while the request waited; the agent asks again if it still needs to.
+  WITHDRAWN: M(tx("Taken back"), "muted", Undo2),
 };
 
 export function statusMeta(status: string): StatusMeta {
@@ -130,6 +132,7 @@ const EVENTS: Record<string, string> = {
   "message.assistant": tx("Agent message"),
   "message.user": tx("Your message"),
   "notification.raised": tx("Notification"),
+  "permission.changed": tx("Permission mode changed"),
   "session.ended": tx("Session ended"),
   "session.started": tx("Session started"),
   "session.updated": tx("Session updated"),
@@ -153,6 +156,7 @@ export const EVENT_GROUPS = [
   { value: "command.*", label: tx("Command") },
   { value: "file.*", label: tx("File") },
   { value: "approval.*", label: tx("Approval") },
+  { value: "permission.*", label: tx("Permission mode") },
   { value: "artifact.*", label: tx("Artifact") },
   { value: "usage.*", label: tx("Usage") },
   { value: "execution.*", label: tx("Execution") },

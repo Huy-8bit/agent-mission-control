@@ -1,0 +1,15 @@
+{
+  "mcpServers": {
+    "jira": {
+      "command": "python3",
+      "args": ["${CLAUDE_PLUGIN_ROOT}/server.py"],
+      "env": {
+        "JIRA_SITE_URL": "${user_config.site_url}",
+        "JIRA_EMAIL": "${user_config.email}",
+        "JIRA_USE_GATEWAY": "${user_config.use_api_gateway}",
+        "JIRA_MAX_DOWNLOAD_MB": "${user_config.max_download_mb}",
+        "JIRA_API_TOKEN": "${user_config.api_token}"
+      }
+    }
+  }
+}

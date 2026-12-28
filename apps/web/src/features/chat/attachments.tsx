@@ -23,7 +23,7 @@ export const HOW: Record<string, string> = {
 };
 
 const Frame = ({ children, className }: { children: ReactNode; className?: string }) => (
-  <span className={cn("group/f relative flex h-11 max-w-64 min-w-0 items-center gap-2 rounded-lg border border-line-strong bg-surface pr-1.5 pl-1.5 text-left text-sm", className)}>{children}</span>
+  <span className={cn("group/f relative flex min-h-11 max-w-64 min-w-0 items-center gap-2 rounded-lg border border-line-strong bg-surface pr-1.5 pl-1.5 text-left text-sm", className)}>{children}</span>
 );
 const Thumb = ({ src, kind }: { src?: string; kind?: AttachmentKind }) => {
   const Icon = kindIcon(kind);
@@ -46,7 +46,7 @@ function UploadChip({ u, uploads, how }: { u: Upload; uploads: Uploads; how?: Ch
         <button type="button" disabled={!u.attachment} onClick={() => setOpen(true)} aria-label={u.attachment ? tx("Preview {0}", u.name) : u.name} className="flex min-w-0 items-center gap-2 text-left">
           <Thumb src={u.preview} kind={u.attachment?.kind} />
           <Tip content={`${u.name}\n${note}${means && means !== "unsupported" ? `\n${tx("The agent gets it {0}", HOW[means] ?? means)}` : ""}`}>
-            <span className="min-w-0"><span className="block truncate font-medium">{u.name}</span><span role="status" className={cn("block truncate text-xs", bad ? "text-err" : "text-ink-3")}>{note}</span></span>
+            <span className="min-w-0"><span className="block truncate font-medium">{u.name}</span><span role="status" className={cn("block text-xs", bad ? "[overflow-wrap:anywhere] text-err" : "truncate text-ink-3")}>{note}</span></span>
           </Tip>
         </button>
         {(u.state === "failed" || u.state === "cancelled") && u.file && <Button variant="ghost" size="iconSm" aria-label={tx("Upload {0} again", u.name)} onClick={() => uploads.retry(u.key)}><RotateCw /></Button>}

@@ -16,7 +16,11 @@ import (
 // ended its turn.
 const silence = 90 * time.Second
 
-var errEnded = errors.New("the run has ended")
+var (
+	errEnded = errors.New("the run has ended")
+	// errQueued: the same command waits already, and its own answer comes later.
+	errQueued = errors.New("already queued")
+)
 
 // input is the way into a running agent. A message is pending from the write until the
 // provider confirms it. The input closes when a turn ends and nothing is pending; that
@@ -29,11 +33,37 @@ type input struct {
 	pending map[uuid.UUID]bool
 	jobs    chan job
 	timer   *time.Timer
+
+	queued   map[uuid.UUID]bool        // messages and changes without an answer to the server
+	switches bool                      // the provider is a ModeSwitcher
+	early    []job                     // changes of the mode from before the start
+	over     bool                      // no more early ones
+	changes  map[uuid.UUID]*modeChange // written, not answered
+	applying sync.WaitGroup            // confirmed, not reported
 }
 
+// job is a message, or a change of the permission mode.
 type job struct {
-	m    contracts.Message
-	done func(error)
+	m      contracts.Message
+	change *contracts.ModeChange
+	done   func(error)
+}
+
+// job makes a job that counts as queued until its answer was given. The server repeats a
+// command until then. Call it with the lock.
+func (in *input) job(id uuid.UUID, j job) job {
+	if in.queued == nil {
+		in.queued = map[uuid.UUID]bool{}
+	}
+	in.queued[id] = true
+	done := j.done
+	j.done = func(err error) {
+		done(err)
+		in.mu.Lock()
+		defer in.mu.Unlock()
+		delete(in.queued, id)
+	}
+	return j
 }
 
 func (in *input) close() {
@@ -51,9 +81,19 @@ func (r *runner) converse(x *run, w io.WriteCloser, proc contracts.Process, p co
 	x.in.mu.Lock()
 	x.in.w, x.in.open = w, true
 	x.in.known, x.in.pending = map[uuid.UUID]bool{}, map[uuid.UUID]bool{}
+	x.in.changes = map[uuid.UUID]*modeChange{}
+	sw, _ := p.(contracts.ModeSwitcher)
+	early := x.in.early
+	x.in.early = nil
 	if ok && proc.KeepOpen {
 		x.in.pending[x.spec.ExecutionID] = true
 		x.in.jobs = make(chan job, 64)
+		if x.in.switches = sw != nil; x.in.switches {
+			for _, j := range early { // fewer than the channel holds
+				x.in.jobs <- j
+			}
+			early = nil
+		}
 	}
 	jobs := x.in.jobs
 	x.in.mu.Unlock()
@@ -65,12 +105,21 @@ func (r *runner) converse(x *run, w io.WriteCloser, proc contracts.Process, p co
 		}
 		if jobs == nil {
 			x.in.close()
+		}
+		for _, j := range early {
+			j.done(errNoSwitch)
+		}
+		if jobs == nil {
 			return
 		}
 		for {
 			select {
 			case j := <-jobs:
-				j.done(r.write(x, c, j.m))
+				if j.change != nil {
+					j.done(r.writeMode(x, sw, *j.change))
+				} else {
+					j.done(r.write(x, c, j.m))
+				}
 			case <-x.ctx.Done():
 				for {
 					select {
@@ -100,6 +149,8 @@ func (r *runner) message(id uuid.UUID, m contracts.Message, done func(error)) er
 	x.in.mu.Lock()
 	defer x.in.mu.Unlock()
 	switch {
+	case x.in.queued[m.ID]:
+		return errQueued
 	case x.in.known[m.ID]:
 		return errKnown
 	case x.in.w == nil:
@@ -110,9 +161,10 @@ func (r *runner) message(id uuid.UUID, m contracts.Message, done func(error)) er
 		return errors.New("this provider takes no messages while it works")
 	}
 	select {
-	case x.in.jobs <- job{m, done}:
+	case x.in.jobs <- x.in.job(m.ID, job{m: m, done: done}):
 		return nil
 	default:
+		delete(x.in.queued, m.ID)
 		return errors.New("too many messages wait for this run")
 	}
 }
@@ -189,7 +241,8 @@ func (r *runner) signals(x *run, c contracts.Conversation) {
 	}
 }
 
-// endInput gives messages back that the agent never took.
+// endInput gives messages back that the agent never took. A change of the mode without
+// an answer is the server's to settle; confirmed ones are reported before the end.
 func (r *runner) endInput(x *run, stopped string) {
 	in := &x.in
 	in.close()
@@ -204,7 +257,14 @@ func (r *runner) endInput(x *run, stopped string) {
 		}
 	}
 	in.pending = map[uuid.UUID]bool{}
+	for _, m := range in.changes {
+		if m.timer != nil {
+			m.timer.Stop()
+		}
+	}
+	clear(in.changes)
 	in.mu.Unlock()
+	in.applying.Wait()
 	for _, id := range left {
 		d := event.Delivery{MessageID: &id, Status: event.DeliveryReturned}
 		if stopped == stopCancel {

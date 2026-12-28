@@ -1,6 +1,6 @@
 import { QueryClientProvider } from "@tanstack/react-query";
-import { lazy, useEffect, useState, type ComponentType } from "react";
-import { createBrowserRouter, isRouteErrorResponse, Link, Navigate, RouterProvider, useLocation, useNavigate, useParams, useRouteError, type RouteObject } from "react-router";
+import { lazy, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentType } from "react";
+import { createBrowserRouter, isRouteErrorResponse, Link, Navigate, Outlet, RouterProvider, useLocation, useNavigate, useNavigationType, useParams, useRouteError, type RouteObject } from "react-router";
 import { Toaster } from "sonner";
 import { ApiError, setUnauthorizedHandler } from "./api/client";
 import { makeQueryClient, useMe } from "./api/queries";
@@ -9,6 +9,9 @@ import { Button } from "./components/ui/button";
 import { TooltipProvider } from "./components/ui/overlay";
 import { Shell } from "./features/shell/shell";
 import { LoginPage } from "./pages/login";
+import { CHOSEN } from "./lib/hooks";
+import { useLastWorkspace } from "./lib/nav";
+import { restored } from "./lib/view-state";
 import { useTheme } from "./stores/ui";
 import { tx } from "@/lib/i18n";
 
@@ -24,6 +27,7 @@ export const routes: RouteObject[] = [
     errorElement: <RouteError />,
     children: [
       {
+        element: <Remembered />,
         errorElement: <RouteError />,
         children: [
           { index: true, element: <Navigate to="/overview" replace /> },
@@ -46,6 +50,7 @@ export const routes: RouteObject[] = [
           { path: "knowledge", element: page(() => import("./pages/knowledge")) },
           { path: "integrations", element: page(() => import("./pages/integrations")) },
           { path: "projects", element: page(() => import("./pages/projects")) },
+          { path: "plugins", element: page(() => import("./pages/plugins")) },
           { path: "library", element: page(() => import("./pages/roles")) },
           { path: "workflows", element: page(() => import("./pages/workflows")) },
           { path: "factory/roles", element: <Moved to="/library" /> },
@@ -54,6 +59,7 @@ export const routes: RouteObject[] = [
           { path: "workspaces", element: page(() => import("./pages/workspaces")) },
           { path: "workspaces/:id", element: <WorkspaceById /> },
           { path: "workspace", element: page(() => import("./pages/workspace")) },
+          { path: "transfer", element: page(() => import("./pages/transfer")) },
           { path: "analytics", element: page(() => import("./pages/analytics")) },
           { path: "settings", element: page(() => import("./pages/settings")) },
           { path: "settings/:section", element: page(() => import("./pages/settings")) },
@@ -77,6 +83,29 @@ function Authenticated() {
   if (me.error instanceof ApiError && me.error.status === 401) return <Navigate to={`/login?next=${encodeURIComponent(here)}`} replace />;
   if (me.error) return <div className="flex h-full items-center justify-center"><ErrorState error={me.error} retry={() => void me.refetch()} /></div>;
   return <div className="p-4"><RowSkeleton rows={6} /></div>;
+}
+
+/**
+ * Fills the address of a page with what was chosen there before. The page is only drawn once the
+ * address is complete, so nothing flickers and nothing is asked twice.
+ */
+function Remembered() {
+  const location = useLocation();
+  const type = useNavigationType();
+  const navigate = useNavigate();
+  const workspace = useLastWorkspace((s) => s.id);
+  const first = useRef(location.key);
+  const moved = useRef(false);
+  moved.current ||= location.key !== first.current;
+  // Back and forward show the history as it was. The first address of a visit is not history yet.
+  const asItIs = (location.state as { amc?: string } | null)?.amc === CHOSEN.amc || (type === "POP" && moved.current);
+  // Decided once for every address.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const search = useMemo(() => (asItIs ? null : restored(location.pathname, location.search, workspace)), [location.key]);
+  useLayoutEffect(() => {
+    if (search !== null) void navigate({ search, hash: location.hash }, { replace: true, state: location.state });
+  }, [search, navigate, location.hash, location.state]);
+  return search === null ? <Outlet /> : null;
 }
 
 /** Old addresses, for example in bookmarks and notifications, keep working with everything after the "?". */

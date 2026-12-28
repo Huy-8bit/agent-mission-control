@@ -125,6 +125,11 @@ func (a *Adapter) Descriptor() contracts.Descriptor {
 			contracts.ArtifactAccess:      c(contracts.Partial, "The final answer and the Git diff of managed runs, and what agents report"),
 			contracts.ToolServers:         c(contracts.Partial, "The person's own servers in a normal run. The assistant has only those of Mission Control"),
 			contracts.PlanUsageReporting:  c(contracts.Experimental, "From the /usage command of the provider. The format of its report may change"),
+			contracts.Worktrees:           c(contracts.Full, ""),
+			contracts.AgentDefinitions:    c(contracts.Full, ""),
+			contracts.RunCallbacks:        c(contracts.Full, ""),
+			contracts.LivePermissionMode:  c(contracts.Partial, "Managed runs only; sub-agents follow too. A request that waits is taken back, and the agent tries the action again under the new mode"),
+			contracts.RunTools:            c(contracts.Full, "Tools that are not allowed beforehand follow the permission mode"),
 		},
 		ExecutionModes: []contracts.ExecutionMode{
 			{ID: "manual", Name: "Ask", Description: "Each action that needs permission waits for your decision in Mission Control"},

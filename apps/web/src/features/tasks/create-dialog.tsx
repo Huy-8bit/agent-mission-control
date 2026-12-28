@@ -22,7 +22,7 @@ import { CrewPreview } from "../team/crew-view";
 import { TeamChoice, useHasWorkers } from "../team/team-choice";
 import { closeTaskDraft, titleOf, useTaskDraft } from "./draft";
 import { ExecFields } from "./exec-fields";
-import { defaultExec, emptyTask, findTarget, toCreateBody, validateTask, type ExecForm, type SubmitMode, type TaskForm } from "./form";
+import { defaultExec, emptyTask, findTarget, isForeignModel, toCreateBody, validateTask, type ExecForm, type SubmitMode, type TaskForm } from "./form";
 import { TaskField, TaskName, TaskPicker } from "./pickers";
 import { UploadButton } from "./task-files";
 import { WhatHappens } from "./what-happens";
@@ -76,13 +76,15 @@ export function TaskCreateDialog() {
   const lead = useHasWorkers(target);
   const team: ExecForm["team"] = workflow ? "" : chosen === "solo" ? "solo" : chosen === "lead" && lead ? "lead" : "";
   f.exec = { ...f.exec, team };
+  // A stage model that was picked before the task moved to another provider does not go with it.
+  if (target) f.stage_models = Object.fromEntries(Object.entries(fields.stage_models).filter(([, m]) => !isForeignModel(m, target, targets)));
   const crew = !workflow && lead && team !== "solo";
   const own = project ?? (target ? only(projectsAt(projects, target.machine_id, f.exec.cwd)) : undefined);
-  const errors = { target: server["exec_config.machine_id"] ?? server["exec_config.provider"], cwd: server["exec_config.cwd"], permission_mode: server["exec_config.permission_mode"], max_minutes: server["exec_config.max_duration_sec"], title: server.title, ...local };
+  const errors = { target: server["exec_config.machine_id"] ?? server["exec_config.provider"], cwd: server["exec_config.cwd"], permission_mode: server["exec_config.permission_mode"], model: server["exec_config.model"], max_minutes: server["exec_config.max_duration_sec"], title: server.title, ...local };
   // The options unfold by themselves when something there is missing or wrong, and stay open.
   const [options, setOptions] = useState(!!parentId);
   const missing = !!targetList && !!repositories && (!targets.some((t) => t.available) || (!f.exec.target && targets.some((t) => t.available && !t.simulated)) || (!!target && (!f.exec.cwd.trim() || !f.exec.permission_mode)));
-  const wrong = !!(errors.target || errors.cwd || errors.permission_mode || errors.max_minutes);
+  const wrong = !!(errors.target || errors.cwd || errors.permission_mode || errors.model || errors.max_minutes);
   useEffect(() => { if (missing || wrong) setOptions(true); }, [missing, wrong]);
   const dirty = fields.title.trim() !== "" || f.description.trim() !== "" || uploads.list.length > 0;
   const more = draft?.files?.filter((a) => !uploads.ids.includes(a.id)) ?? [];
@@ -97,7 +99,7 @@ export function TaskCreateDialog() {
     setMode(m);
     setServer({});
     const found = validateTask(f, targets, m, workspace);
-    if (found.target || found.cwd || found.permission_mode || found.max_minutes) setOptions(true);
+    if (found.target || found.cwd || found.permission_mode || found.model || found.max_minutes) setOptions(true);
     if (Object.keys(found).length || uploads.busy || fileError) return;
     create.mutate({ ...toCreateBody(f, m), workspace_id: wsId || undefined, attachment_ids: uploads.ids.length ? uploads.ids : undefined, conversation_id: draft?.conversation_id }, {
       onSuccess: (t) => {
@@ -142,7 +144,7 @@ export function TaskCreateDialog() {
             <div className="flex flex-wrap items-center gap-1.5"><span className="mr-auto text-sm font-medium text-ink-2">{tx("Files")}</span><FilePicker workspaceId={wsId || undefined} chosen={uploads.ids} label={tx("Choose files")} onToggle={(a) => { const u = uploads.list.find((x) => x.attachment?.id === a.id); if (u) uploads.remove(u.key); else uploads.attach(a); }} /><UploadButton uploads={uploads} size="sm" /></div>
             <UploadList uploads={uploads} />
             {!uploads.list.length && <p className="text-xs text-ink-3">{tx("Paste a picture, drop files here, or upload them. The agent gets them with the request.")}</p>}
-            {more.length > 0 && <div><p className="mb-1 text-xs text-ink-3">{tx("Also in the conversation. Click to take it along:")}</p><ul className="flex flex-wrap gap-1.5">{more.map((a) => <li key={a.id}><Button size="sm" aria-label={tx("Take {0} along", a.name)} onClick={() => uploads.attach(a)}><Plus /><span className="max-w-48 truncate">{a.name}</span></Button></li>)}</ul></div>}
+            {more.length > 0 && <div><p className="mb-1 text-xs text-ink-3">{tx("Also in the conversation. Click to take it along:")}</p><ul className="flex flex-wrap gap-1.5">{more.map((a) => <li key={a.id}><Button size="sm" aria-label={tx("Take {0} along", a.name)} onClick={() => uploads.attach(a)}><Plus /><span className="min-w-0 [overflow-wrap:anywhere]">{a.name}</span></Button></li>)}</ul></div>}
             {fileError && <p role="alert" className="text-xs text-err">{fileError}</p>}
           </div>
         </DropZone>
