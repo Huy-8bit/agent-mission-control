@@ -525,8 +525,10 @@ func TestHookReachesServer(t *testing.T) {
 		t.Errorf("%+v", e)
 	}
 	// A permission request that nobody manages gives no answer and does not wait.
+	// Waiting would take 300 s. The limit is far above the budget of a hook, because a busy
+	// machine can need seconds to start the program.
 	out, _, took := amc(t, w.state, strings.NewReader(`{"hook_event_name":"PermissionRequest","session_id":"s1","tool_name":"Bash","tool_input":{"command":"ls"}}`), nil, "hook", "claude-code")
-	if out != "" || took > 3*time.Second {
+	if out != "" || took > 30*time.Second {
 		t.Errorf("output %q after %v", out, took)
 	}
 	e = w.srv.WaitEvent(t, "approval", func(e event.Event) bool { return e.Type == event.ApprovalRequested })

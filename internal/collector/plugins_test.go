@@ -31,7 +31,12 @@ import (
 	"missioncontrol/providers/mock"
 )
 
-const canary = `Can"ary&<7f3a>/Zx+9`
+// canaryMark is the part of the canary that no encoding for JSON or a URL changes. It is
+// not hexadecimal, so that no UUID or digest can hold it by chance.
+const (
+	canaryMark = "7qzk3w"
+	canary     = `Can"ary&<` + canaryMark + `>/Zx+9`
+)
 
 // helloFiles is the sample plugin, with changes. An empty text removes a file.
 func helloFiles(t *testing.T, change map[string]string) map[string]string {
@@ -552,12 +557,12 @@ func TestPluginInRun(t *testing.T) {
 	w.agent.mu.Unlock()
 
 	for _, e := range w.srv.Events() {
-		if b, _ := json.Marshal(e); bytes.Contains(b, []byte("7f3a")) {
+		if b, _ := json.Marshal(e); bytes.Contains(b, []byte(canaryMark)) {
 			t.Errorf("an event has the secret: %s", e.Type)
 		}
 	}
 	w.stop()
-	if strings.Contains(w.log.String(), "7f3a") {
+	if strings.Contains(w.log.String(), canaryMark) {
 		t.Error("the log has the secret")
 	}
 }
