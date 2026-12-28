@@ -73,7 +73,11 @@ func (s *Server) sendTask(w http.ResponseWriter, r *http.Request, code int, id u
 	if err != nil {
 		return err
 	}
-	writeJSON(w, code, d)
+	out, err := s.withPermission(r.Context(), id, d)
+	if err != nil {
+		return err
+	}
+	writeJSON(w, code, out)
 	return nil
 }
 
@@ -160,6 +164,7 @@ type taskInput struct {
 	basis          event.Basis
 	session        *uuid.UUID
 	assistant      bool
+	hidden         bool // of Mission Control itself; also set assistant
 	scope          *view
 }
 
@@ -328,10 +333,10 @@ func (s *Server) newTask(ctx context.Context, in taskInput) (uuid.UUID, error) {
 			started = &now
 		}
 		if _, err := tx.Exec(ctx, `INSERT INTO tasks (id, workspace_id, project_id, repository_id, parent_task_id, title, title_by_user, description, status, status_basis,
- status_at, origin, provider, priority, tags, acceptance_criteria, exec_config, source_session_id, created_at, started_at, last_activity_at, assistant, scope, conversation_id)
-VALUES ($1, $2, $3, $4, $5, $6, true, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $10, $18, $10, $19, $20, $21)`,
+ status_at, origin, provider, priority, tags, acceptance_criteria, exec_config, source_session_id, created_at, started_at, last_activity_at, assistant, scope, conversation_id, hidden)
+VALUES ($1, $2, $3, $4, $5, $6, true, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $10, $18, $10, $19, $20, $21, $22)`,
 			id, ws, in.ProjectID, in.RepositoryID, in.ParentTaskID, in.Title, in.Description, string(in.status), string(in.basis), now, in.origin,
-			provider, priority, in.Tags, in.AcceptanceCriteria, in.ExecConfig, in.session, started, in.assistant, in.scope, in.ConversationID); err != nil {
+			provider, priority, in.Tags, in.AcceptanceCriteria, in.ExecConfig, in.session, started, in.assistant, in.scope, in.ConversationID, in.hidden); err != nil {
 			return err
 		}
 		if err := linkFiles(ctx, tx, in.AttachmentIDs, "task", id); err != nil {
@@ -439,8 +444,16 @@ func (s *Server) patchTask(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	fields, revision := []string{}, 0
-	err = pgx.BeginFunc(r.Context(), s.pool, func(tx pgx.Tx) error {
+	var mode *permissionChange
+	onlyMode := false // nothing else in the settings changed
+	begin := func(f func(tx pgx.Tx) error) error { return pgx.BeginFunc(r.Context(), s.pool, f) }
+	_, settings := raw["exec_config"]
+	if settings { // they hold the permission mode, which has its own record
+		begin = func(f func(tx pgx.Tx) error) error { return s.withModeLocks(r.Context(), id, f) }
+	}
+	err = begin(func(tx pgx.Tx) (err error) {
 		ctx := r.Context()
+		fields = fields[:0]
 		var ws uuid.UUID
 		if err := tx.QueryRow(ctx, `SELECT workspace_id FROM tasks WHERE id = $1 AND merged_into IS NULL FOR UPDATE`, id).Scan(&ws); err != nil {
 			return err
@@ -484,6 +497,16 @@ func (s *Server) patchTask(w http.ResponseWriter, r *http.Request) error {
 		if err != nil {
 			return err
 		}
+		const rest = `SELECT coalesce((exec_config - 'permission_mode')::text, '') FROM tasks WHERE id = $1`
+		var was, before, after string
+		if settings {
+			if was, err = savedMode(ctx, tx, id); err != nil {
+				return err
+			}
+			if err := tx.QueryRow(ctx, rest, id).Scan(&before); err != nil {
+				return err
+			}
+		}
 		if err := errors.Join(
 			set("title", "title = $2, title_by_user = true", in.Title),
 			set("description", "description = $2", in.Description),
@@ -498,14 +521,28 @@ func (s *Server) patchTask(w http.ResponseWriter, r *http.Request) error {
 		); err != nil {
 			return err
 		}
+		if settings {
+			if mode, err = s.savePermission(r, tx, id, was); err != nil {
+				return err
+			}
+			if err := tx.QueryRow(ctx, rest, id).Scan(&after); err != nil {
+				return err
+			}
+			onlyMode = before == after
+		}
 		revision, err = revise(ctx, tx, id, old)
 		return err
 	})
 	if err != nil {
 		return err
 	}
+	if mode != nil {
+		s.permissionChanged(r.Context(), mode, nil)
+	}
 	if len(fields) > 0 {
 		s.auditRequest(r, "task.update", "task", id, map[string]any{"fields": fields})
+	}
+	if len(fields) > 0 && (mode == nil || !onlyMode || len(fields) > 1) { // the change of the mode is a line of its own
 		s.taskEvent(r.Context(), event.TaskUpdated, id, event.User, event.Task{Title: in.Title}, "Task changed: "+strings.Join(fields, ", "))
 	}
 	if in.TellAgent && revision > 0 {
@@ -658,7 +695,7 @@ func (s *Server) linkSession(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	tag, err := s.pool.Exec(r.Context(), `INSERT INTO task_sessions (task_id, session_id, basis) SELECT t.id, s.id, 'user' FROM tasks t, sessions s
-WHERE t.id = $1 AND s.id = $2 AND t.merged_into IS NULL AND t.workspace_id = s.workspace_id ON CONFLICT (task_id, session_id) DO UPDATE SET basis = 'user'`, id, in.SessionID)
+WHERE t.id = $1 AND s.id = $2 AND t.merged_into IS NULL AND t.workspace_id = s.workspace_id AND s.id NOT IN (`+hiddenSessions+`) ON CONFLICT (task_id, session_id) DO UPDATE SET basis = 'user'`, id, in.SessionID)
 	if err != nil {
 		return err
 	}

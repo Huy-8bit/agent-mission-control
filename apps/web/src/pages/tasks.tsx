@@ -18,7 +18,7 @@ import { TaskList, type Group } from "@/features/task-list/list";
 import { Tree } from "@/features/task-list/tree";
 import { WorkflowView } from "@/features/task-list/workflows";
 import { priorityName } from "@/lib/format";
-import { useFilters } from "@/lib/hooks";
+import { useFilters, useMedia } from "@/lib/hooks";
 import { tx } from "@/lib/i18n";
 import { useWhere } from "@/lib/nav";
 import { columnOf, ORIGINS, TASK_COLUMNS, TASK_STATUSES } from "@/lib/status";
@@ -33,6 +33,8 @@ const LAYOUTS = [
 ] as const;
 type Layout = (typeof LAYOUTS)[number]["value"];
 const SWITCH: Layout[] = ["list", "board"];
+/** From here on there is room to show every choice; below it the rarer ones are in menus. */
+const WIDE = "(min-width: 1280px)";
 type By = "status" | "priority" | "project" | "workspace" | "origin" | "provider";
 const BY: Record<By, string> = { status: tx("By status"), priority: tx("By priority"), project: tx("By project"), workspace: tx("By workspace"), origin: tx("By origin"), provider: tx("By provider") };
 const PARAMS = ["q", "status", "tag", "origin", "provider", "repository", "range"];
@@ -57,7 +59,18 @@ export default function TasksPage() {
   const groupOf = useGroup((layout === "board" ? by : listBy) ?? "status");
 
   const choose = (v: Show) => set({ show: v === usual ? undefined : v });
-  const open = (v: Layout) => set({ view: v === "list" ? undefined : v, show: show === "tracked" ? undefined : show });
+  // Only an old table link needs the group spelled out, because its view decides which group is the usual one.
+  const open = (v: Layout) => set({ view: v === "list" ? undefined : v, ...(usual !== "tracked" && { show }) });
+  const wide = useMedia(WIDE);
+  const selectable = admin && layout === "list";
+  const filters = layout !== "graph" && (
+    <>
+      <MultiFilter param="status" label={tx("Status")} options={statusOptions(TASK_STATUSES)} status />
+      <MultiFilter param="origin" label={tx("Origin")} options={Object.entries(ORIGINS).map(([value, o]) => ({ value, label: o.label }))} />
+      <RepositoryFilter /><ProviderFilter /><RangeFilter />
+      {(layout === "board" || layout === "list") && <Select size="sm" label={tx("Group by")} clearable placeholder={layout === "board" || listBy ? tx("By status") : tx("No grouping")} value={by} onChange={(v) => set({ group: v })} options={Object.entries(BY).map(([value, label]) => ({ value, label }))} />}
+    </>
+  );
   const everywhere = filtered && show !== "all" && <Button onClick={() => set({ show: "all" })}>{tx("Search in all tasks")}</Button>;
   const empty = (
     <Empty icon={ListChecks} title={filtered ? tx("No tasks match") : tx("Nothing here")} className="h-full" action={filtered ? <>{everywhere}<ClearFilters params={PARAMS} /></> : show === "tracked" && admin ? <Button variant="primary" onClick={() => create()}><Plus />{tx("New task")}</Button> : undefined}>
@@ -66,22 +79,23 @@ export default function TasksPage() {
   );
   return (
     <Page>
-      {/* List and board are equals. A rarer view joins the switch while it is shown. */}
+      {/* List and board are equals. On a narrow screen a rarer view joins the switch while it is shown. */}
       <PageHeader title={tx("Tasks")} actions={
         <Segmented<Layout> label={tx("View")} value={layout} onChange={(v) => open(v)}
-          options={LAYOUTS.filter((l) => SWITCH.includes(l.value) || l.value === layout).map((l) => ({ value: l.value, title: l.label, label: <><l.icon />{l.label}</> }))} />
+          options={LAYOUTS.filter((l) => wide || SWITCH.includes(l.value) || l.value === layout).map((l) => ({ value: l.value, title: l.label, label: <><l.icon />{l.label}</> }))} />
       }>
         {layout === "graph" ? <p className="text-sm text-ink-3">{tx("All tasks that depend on each other. Arrows go from a task to the one that waits for it.")}</p> : <GroupBar value={show} where={where} onChange={choose} />}
         <span className="ml-auto flex flex-wrap items-center gap-2 max-sm:w-full max-sm:flex-nowrap">
           {layout !== "graph" && <UrlSearch placeholder={tx("Search tasks")} className="w-56 max-sm:min-w-0 max-sm:flex-1" />}
-          {layout !== "graph" && <FilterMenu>
-            <MultiFilter param="status" label={tx("Status")} options={statusOptions(TASK_STATUSES)} status />
-            <MultiFilter param="origin" label={tx("Origin")} options={Object.entries(ORIGINS).map(([value, o]) => ({ value, label: o.label }))} />
-            <RepositoryFilter /><ProviderFilter /><RangeFilter />
-            {(layout === "board" || layout === "list") && <Select size="sm" label={tx("Group by")} clearable placeholder={layout === "board" || listBy ? tx("By status") : tx("No grouping")} value={by} onChange={(v) => set({ group: v })} options={Object.entries(BY).map(([value, label]) => ({ value, label }))} />}
-          </FilterMenu>}
-          <More show={show} onShow={choose} layouts={LAYOUTS.filter((l) => !SWITCH.includes(l.value)).map((l) => ({ value: l.value, label: l.label, icon: <l.icon /> }))} layout={layout} onLayout={(v) => open(v as Layout)} where={where} selecting={selecting} onSelecting={admin && layout === "list" ? setSelecting : undefined} />
+          {!wide && filters && <FilterMenu>{filters}</FilterMenu>}
+          <More show={show} onShow={choose} layouts={wide ? [] : LAYOUTS.filter((l) => !SWITCH.includes(l.value)).map((l) => ({ value: l.value, label: l.label, icon: <l.icon /> }))} layout={layout} onLayout={(v) => open(v as Layout)} where={where} selecting={selecting} onSelecting={!wide && selectable ? setSelecting : undefined} />
         </span>
+        {wide && filters && (
+          <div role="group" aria-label={tx("Filter")} className="flex basis-full flex-wrap items-center gap-2">
+            {filters}
+            {selectable && <Button variant="ghost" className="ml-auto" aria-pressed={selecting} onClick={() => setSelecting(!selecting)}><ListChecks />{tx("Select several")}</Button>}
+          </div>
+        )}
         {layout !== "graph" && <ActiveFilters />}
         {!MAIN.includes(show) && layout !== "graph" && <p className="basis-full text-sm text-ink-3">{GROUPS[show].help}</p>}
       </PageHeader>

@@ -34,7 +34,7 @@ export type TaskForm = {
   exec: ExecForm;
 };
 export type SubmitMode = "draft" | "create" | "run";
-export type Errors = Partial<Record<"title" | "tags" | "target" | "cwd" | "permission_mode" | "max_minutes", string>>;
+export type Errors = Partial<Record<"title" | "tags" | "target" | "cwd" | "permission_mode" | "model" | "max_minutes", string>>;
 
 export const emptyExec: ExecForm = { target: "", cwd: "", use_worktree: false, permission_mode: "", model: "", effort: "", subagent_model: "", role_models: {}, max_minutes: "", accept_provider_result: false, knowledge_projects: null, team: "" };
 export const emptyTask: TaskForm = { title: "", description: "", workspace_id: "", project_id: "", repository_id: "", priority: "1", tags: "", parent_task_id: "", depends_on: [], criteria: [], workflow_id: "", stage_models: {}, exec: emptyExec };
@@ -55,10 +55,15 @@ export function underRoot(cwd: string, roots: readonly string[]): boolean {
 
 export const parseTags = (s: string) => [...new Set(s.split(",").map((t) => t.trim()).filter(Boolean))];
 
-/** What a new task starts with: the one place that can run it, the repository's directory and the most careful mode. */
+/**
+ * What a new task starts with: the one place that can run it, the repository's directory and the most careful mode.
+ * Of several, those that can ask the person during a run come first.
+ */
 export function defaultExec(targets: readonly ExecutionTarget[], repositories: readonly Repository[], repositoryId?: string, defaultMode?: string | null): ExecForm {
   const usable = targets.filter((t) => t.available && !t.simulated);
-  const target = usable.length === 1 ? usable[0] : undefined;
+  const asking = usable.filter((t) => t.approvals);
+  const first = asking.length ? asking : usable;
+  const target = first.length === 1 ? first[0] : undefined;
   return target ? { ...emptyExec, target: targetKey(target), cwd: defaultCwd(target, repositories, repositoryId), permission_mode: defaultModeOf(target, defaultMode) } : emptyExec;
 }
 export function defaultCwd(target: ExecutionTarget, repositories: readonly Repository[], repositoryId?: string): string {
@@ -68,6 +73,36 @@ export function defaultCwd(target: ExecutionTarget, repositories: readonly Repos
 /** The provider lists its modes with the most careful one first. */
 export function defaultModeOf(target: ExecutionTarget, wanted?: string | null): string {
   return (target.execution_modes.find((m) => m.id === wanted) ?? target.execution_modes[0])?.id ?? "";
+}
+
+/** The form moved to another target. What it cannot do, or what was chosen for another provider, does not go with it. */
+export function onTarget(x: ExecForm, t: ExecutionTarget, defaultMode?: string | null): ExecForm {
+  const next = { ...x, target: targetKey(t), permission_mode: defaultModeOf(t, x.permission_mode || defaultMode) };
+  if (!t.worktrees) next.use_worktree = false;
+  if (!t.agent_definitions) next.subagent_model = "";
+  const from = x.target.split("|")[1];
+  if (!from || from === t.provider) return next;
+  const kept = (model: string) => (model.startsWith("@") || t.models.some((m) => m.id === model) ? model : "");
+  return {
+    ...next,
+    model: kept(x.model),
+    subagent_model: kept(next.subagent_model),
+    role_models: Object.fromEntries(Object.entries(x.role_models).filter(([, m]) => kept(m))),
+    effort: t.efforts.includes(x.effort) ? x.effort : "",
+  };
+}
+
+/**
+ * A model that another provider lists and this target does not. The server would quietly run its own
+ * model of that tier instead. Tiers ("@fast") and names that nobody lists are not foreign.
+ */
+export const isForeignModel = (model: string, t: ExecutionTarget, targets: readonly ExecutionTarget[]) =>
+  !t.models.some((m) => m.id === model) && targets.some((o) => o.provider !== t.provider && o.models.some((m) => m.id === model));
+
+/** The form with the usual model in place of every foreign one. */
+export function dropForeignModels(x: ExecForm, t: ExecutionTarget, targets: readonly ExecutionTarget[]): ExecForm {
+  const kept = (model: string) => (isForeignModel(model.trim(), t, targets) ? "" : model);
+  return { ...x, model: kept(x.model), subagent_model: kept(x.subagent_model), role_models: Object.fromEntries(Object.entries(x.role_models).filter(([, m]) => kept(m))) };
 }
 
 export function validateExec(x: ExecForm, targets: readonly ExecutionTarget[], run: boolean): Errors {
@@ -83,7 +118,9 @@ export function validateExec(x: ExecForm, targets: readonly ExecutionTarget[], r
   if (!cwd) e.cwd = tx("Choose a directory on that machine.");
   else if (!isAbsolute(cwd)) e.cwd = tx("Enter an absolute path.");
   else if (t?.allowed_roots.length && !underRoot(cwd, t.allowed_roots)) e.cwd = tx("Must be inside an allowed directory: {0}", t.allowed_roots.join(", "));
-  if (!x.permission_mode) e.permission_mode = tx("Choose what the agent may do without asking.");
+  if (!x.permission_mode || (t && !t.execution_modes.some((m) => m.id === x.permission_mode))) e.permission_mode = tx("Choose what the agent may do without asking.");
+  const foreign = t && [x.model.trim(), x.subagent_model, ...Object.values(x.role_models)].find((m) => isForeignModel(m, t, targets));
+  if (t && foreign) e.model = tx("{0} has no model {1}. Choose one of its models, or leave the usual one.", t.provider_name, foreign);
   if (x.max_minutes.trim() && !(Number.isInteger(Number(x.max_minutes)) && Number(x.max_minutes) >= 1)) e.max_minutes = tx("Enter whole minutes, 1 or more.");
   return e;
 }

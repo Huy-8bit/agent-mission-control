@@ -15,6 +15,7 @@ import (
 	"missioncontrol/internal/collector/ipc"
 	"missioncontrol/internal/event"
 	"missioncontrol/providers/claudecode"
+	"missioncontrol/providers/codex"
 	"missioncontrol/providers/mock"
 )
 
@@ -55,7 +56,7 @@ func emit(args []string, stdin io.Reader) error {
 	if *provider == "" {
 		return errors.New("--provider is required")
 	}
-	if *provider == claudecode.ID || *provider == mock.ID {
+	if *provider == claudecode.ID || *provider == codex.ID || *provider == mock.ID {
 		return fmt.Errorf("%q is a built-in provider; choose your own ID", *provider)
 	}
 	var list []ipc.CustomEvent

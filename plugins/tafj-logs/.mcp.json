@@ -1,0 +1,15 @@
+{
+  "mcpServers": {
+    "tafj": {
+      "command": "python3",
+      "args": ["${CLAUDE_PLUGIN_ROOT}/server.py"],
+      "env": {
+        "TAFJ_LOGS_URL": "${user_config.console_url}",
+        "TAFJ_LOGS_USER": "${user_config.username}",
+        "TAFJ_LOGS_CA_FILE": "${user_config.ca_file}",
+        "TAFJ_LOGS_TIMEOUT": "${user_config.timeout_seconds}",
+        "TAFJ_LOGS_PASSWORD": "${user_config.password}"
+      }
+    }
+  }
+}

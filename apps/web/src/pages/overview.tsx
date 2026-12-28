@@ -13,7 +13,7 @@ import { formatInt } from "@/lib/format";
 import { tx } from "@/lib/i18n";
 import { useTo, useWhere } from "@/lib/nav";
 
-const NEEDS = 6, RECENT = 4;
+const NEEDS = 6, RECENT = 8;
 
 /** Ask for something, then: what waits for me, what runs, what was just finished. Everything else is on its own page. */
 export default function OverviewPage() {
@@ -39,37 +39,44 @@ export default function OverviewPage() {
   const results = new Map((inbox.data ?? []).flatMap((i) => (i.kind === "result" && i.task_id ? [[i.task_id, i.detail] as const] : [])));
   const link = (path: string, text: string) => <Link to={to(path)} className="text-accent hover:underline">{text}</Link>;
   const nothing = !needs?.length && !running.rows.length && !recent.rows.length;
+  const ready = needs && running.data && recent.data ? { needs } : null;
   return (
     <Page>
       <PageHeader title={tx("Today")} />
-      <Body width="read">
-        <div className="space-y-6">
-          {admin && <AskBox />}
-          {failed ? <ErrorState error={failed.error} retry={() => void failed.refetch()} /> : !needs || !running.data || !recent.data ? <RowSkeleton rows={8} /> : (
-            <>
-              <MachineTrouble items={(inbox.data ?? []).filter(isMachineProblem)} />
-              {nothing ? <><HowItWorks admin={admin} /><OpenSessions tasks={open.rows} /></> : (
-                <>
-                  <Counters waiting={needs.length} running={views?.running} done={views?.recent} />
-                  <div>
-                    <Block title={tx("Needs you")} count={needs.length} empty={tx("Nothing needs you right now.")} more={needs.length > NEEDS && link("/inbox", tx("See all {0}", formatInt(needs.length)))}>
-                      {/* One main action on the page: the box above, or for a viewer the first card. */}
-                      <ul className="space-y-2.5">{needs.slice(0, NEEDS).map((i, n) => <NeedCard key={i.key} i={i} primary={!admin && n === 0} />)}</ul>
+      <Body>
+        <div className="grid items-start gap-6 @min-[1500px]:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
+          <div className="min-w-0 space-y-6">
+            {admin && <AskBox />}
+            {failed ? <ErrorState error={failed.error} retry={() => void failed.refetch()} /> : !ready ? <RowSkeleton rows={8} /> : (
+              <>
+                <MachineTrouble items={(inbox.data ?? []).filter(isMachineProblem)} />
+                {nothing ? <><HowItWorks admin={admin} /><OpenSessions tasks={open.rows} /></> : (
+                  <>
+                    <Counters waiting={ready.needs.length} running={views?.running} done={views?.recent} />
+                    <div>
+                      <Block title={tx("Needs you")} count={ready.needs.length} empty={tx("Nothing needs you right now.")} more={ready.needs.length > NEEDS && link("/inbox", tx("See all {0}", formatInt(ready.needs.length)))}>
+                        {/* One main action on the page: the box above, or for a viewer the first card. */}
+                        <ul className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,560px),1fr))] gap-2.5">{ready.needs.slice(0, NEEDS).map((i, n) => <NeedCard key={i.key} i={i} primary={!admin && n === 0} />)}</ul>
+                      </Block>
+                      <OpenSessions tasks={open.rows} />
+                    </div>
+                    <Block title={tx("Running")} count={views?.running ?? work.length} empty={tx("No agent is working at the moment.")} more={running.hasNextPage && link("/tasks?show=running", tx("See all"))}>
+                      <RunningCards tasks={work} place={place} />
                     </Block>
-                    <OpenSessions tasks={open.rows} />
-                  </div>
-                  <Block title={tx("Running")} count={views?.running ?? work.length} empty={tx("No agent is working at the moment.")} more={running.hasNextPage && link("/tasks?show=running", tx("See all"))}>
-                    <RunningCards tasks={work} place={place} />
-                  </Block>
-                  <Block title={tx("Just done")} note={tx("Last 7 days")} count={views?.recent ?? recent.rows.length} empty={tx("Nothing was completed in the last 7 days.")} more={link("/tasks?show=recent", tx("See all"))}>
-                    <ul className="divide-y overflow-hidden rounded-xl border bg-surface">{others(recent.rows).map((t) => <DoneRow key={t.id} t={t} href={to(`/tasks/${t.id}`)} place={place(t.workspace_id)} result={results.get(t.id)} />)}</ul>
-                  </Block>
-                </>
-              )}
-            </>
-          )}
+                  </>
+                )}
+              </>
+            )}
+          </div>
+          <div className="min-w-0 space-y-6">
+            {!failed && ready && !nothing && (
+              <Block title={tx("Just done")} note={tx("Last 7 days")} count={views?.recent ?? recent.rows.length} empty={tx("Nothing was completed in the last 7 days.")} more={link("/tasks?show=recent", tx("See all"))}>
+                <ul className="divide-y overflow-hidden rounded-xl border bg-surface shadow-card">{others(recent.rows).map((t) => <DoneRow key={t.id} t={t} href={to(`/tasks/${t.id}`)} place={place(t.workspace_id)} result={results.get(t.id)} />)}</ul>
+              </Block>
+            )}
+            <div className="[&>div]:mb-0"><PlanLine /></div>
+          </div>
         </div>
-        <div className="mt-8 [&>div]:mb-0"><PlanLine /></div>
       </Body>
     </Page>
   );

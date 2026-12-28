@@ -45,6 +45,9 @@ export function ProjectDialog({ id, from, old, factory, workspaces, targets, all
   const scan = useScanDirectory();
   const set = (p: Partial<typeof x>) => setX((v) => ({ ...v, ...p }));
   const models = (targets.find((t) => t.machine_id === x.machine_id) ?? targets[0])?.models ?? [];
+  // Agents of a project and one model for all workers reach only a tool that takes such definitions.
+  const here = targets.filter((t) => !x.machine_id || t.machine_id === x.machine_id);
+  const defines = !here.length || here.some((t) => t.agent_definitions);
   const look = (machine_id = x.machine_id, root = x.root) => {
     if (!machine_id || !root) return;
     scan.mutate({ machine_id, directory: root }, {
@@ -70,11 +73,11 @@ export function ProjectDialog({ id, from, old, factory, workspaces, targets, all
   const drop = (p: string) => set({ knowledge: x.knowledge.filter((k) => k.path !== p) });
   const agents = found?.agents ?? [];
   return (
-    <Dialog open onOpenChange={(v) => !v && onClose()} title={old ? tx("Project {0}", old.name) : tx("New project")} className="w-[min(94vw,820px)]"
+    <Dialog open onOpenChange={(v) => !v && onClose()} title={old ? tx("Project {0}", old.name) : tx("New project")} className="w-[min(96vw,1440px)]"
       footer={<>
         {old && <ConfirmButton danger variant="ghost" className="mr-auto" title={tx("Delete this project?")} body={tx("Its files, tasks and sessions stay. Agents no longer get its knowledge and rules.")} confirmLabel={tx("Delete")} onConfirm={() => remove.mutate(id, { onSuccess: onClose })}><Trash2 />{tx("Delete project")}</ConfirmButton>}
         <Button onClick={onClose}>{tx("Cancel")}</Button><Button variant="primary" disabled={save.isPending || !x.name.trim()} onClick={() => save.mutate({ id, body: x }, { onSuccess: onClose })}>{tx("Save")}</Button></>}>
-      <div className="space-y-5">
+      <div className="grid items-start gap-x-8 gap-y-5 xl:grid-cols-2 [&>p[role=alert]]:col-span-full">
         {save.error && <p role="alert" className="text-sm text-err">{errorText(save.error)}</p>}
         <div className="grid gap-3 sm:grid-cols-2">
           <Field label={tx("Name")} required>{(p) => <Input {...p} autoFocus={!old} value={x.name} onChange={(e) => set({ name: e.target.value })} />}</Field>
@@ -93,9 +96,9 @@ export function ProjectDialog({ id, from, old, factory, workspaces, targets, all
           {found && (
             <div className="rounded-md border">
               <p className="border-b bg-bg px-2.5 py-1 text-xs text-ink-3">{found.sources.length ? tx("Found in this folder. Only names were read, no contents.") : tx("No documents were found in this folder.")}{found.truncated && <> {tx("The folder is large, so the numbers are a minimum.")}</>}</p>
-              <ul className="max-h-56 divide-y overflow-y-auto">
+              <ul className="max-h-[40vh] divide-y overflow-y-auto">
                 {found.sources.map((s) => (
-                  <li key={s.path}><label className="flex cursor-pointer items-center gap-2 px-2.5 py-1 hover:bg-hover [&_svg]:size-3.5"><Checkbox checked={has(s.path)} onCheckedChange={(v) => (v === true ? add(s.path) : drop(s.path))} />{s.kind === "directory" ? <Folder className="text-ink-3" /> : <FileText className="text-ink-3" />}<span className="mono min-w-0 flex-1 truncate">{s.path}</span>{s.kind === "directory" && <span className="tnum text-xs text-ink-3">{tx("{0} documents", s.documents)}</span>}</label></li>
+                  <li key={s.path}><label className="flex cursor-pointer items-center gap-2 px-2.5 py-1 hover:bg-hover [&_svg]:size-3.5"><Checkbox checked={has(s.path)} onCheckedChange={(v) => (v === true ? add(s.path) : drop(s.path))} />{s.kind === "directory" ? <Folder className="text-ink-3" /> : <FileText className="text-ink-3" />}<span className="mono min-w-0 flex-1 [overflow-wrap:anywhere]">{s.path}</span>{s.kind === "directory" && <span className="tnum text-xs text-ink-3">{tx("{0} documents", s.documents)}</span>}</label></li>
                 ))}
               </ul>
               {found.instructions.length > 0 && <p className="border-t px-2.5 py-1 text-xs text-ink-3">{tx("The agent reads these by itself: {0}", found.instructions.join(", "))}</p>}
@@ -110,11 +113,11 @@ export function ProjectDialog({ id, from, old, factory, workspaces, targets, all
           <div className="grid gap-3 sm:grid-cols-3">
             <Field label={tx("Way of working")}>{(p) => <Select {...p} clearable placeholder={tx("Automatic (recommended)")} value={x.workflow_id ?? undefined} onChange={(v) => set({ workflow_id: v ?? null })} options={factory.workflows.map((w) => ({ value: w.id, label: tr(w.name) }))} />}</Field>
             <Field label={tx("Model")}>{(p) => <ModelSelect {...p} tiers models={models} value={x.model} onChange={(model) => set({ model })} />}</Field>
-            <Field label={tx("One model for all workers")}>{(p) => <ModelSelect {...p} tiers empty={tx("As their roles say")} models={models} value={x.subagent_model} onChange={(subagent_model) => set({ subagent_model })} />}</Field>
+            {(defines || x.subagent_model) && <Field label={tx("One model for all workers")}>{(p) => <ModelSelect {...p} tiers empty={tx("As their roles say")} models={models} value={x.subagent_model} onChange={(subagent_model) => set({ subagent_model })} />}</Field>}
           </div>
         </section>
 
-        {(agents.length > 0 || Object.keys(x.role_agents).length > 0) && (
+        {((defines && agents.length > 0) || Object.keys(x.role_agents).length > 0) && (
           <section className="space-y-2">
             <h3 className="font-semibold">{tx("Agents of this project")}</h3>
             <p className="text-sm text-ink-3">{tx("The project defines its own agents. Choose which one takes the place of a role here.")}</p>

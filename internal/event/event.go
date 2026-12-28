@@ -51,6 +51,8 @@ const (
 	NotificationRaised Type = "notification.raised"
 	// DeliveryUpdated says what became of a message or a file that a person sent to a run.
 	DeliveryUpdated Type = "delivery.updated"
+	// PermissionChanged says what became of a new permission mode for a task.
+	PermissionChanged Type = "permission.changed"
 )
 
 // Types lists every valid type in a stable order.
@@ -60,7 +62,7 @@ var Types = []Type{
 	AgentStarted, AgentUpdated, AgentCompleted, AgentFailed,
 	ToolStarted, ToolCompleted, ToolFailed, CommandStarted, CommandCompleted,
 	FileRead, FileModified, ApprovalRequested, ApprovalResolved, ArtifactCreated,
-	UsageUpdated, ExecutionUpdated, NotificationRaised, DeliveryUpdated,
+	UsageUpdated, ExecutionUpdated, NotificationRaised, DeliveryUpdated, PermissionChanged,
 }
 
 var validTypes = func() map[Type]bool {
@@ -177,7 +179,8 @@ func (e *Event) Validate(now time.Time) error {
 func needsSession(t Type) bool {
 	switch t {
 	case TaskCreated, TaskStarted, TaskUpdated, TaskCompleted, TaskFailed,
-		ArtifactCreated, ExecutionUpdated, NotificationRaised, ApprovalResolved:
+		ArtifactCreated, ExecutionUpdated, NotificationRaised, ApprovalResolved,
+		PermissionChanged: // a change for the next run has no session
 		return false
 	}
 	return true

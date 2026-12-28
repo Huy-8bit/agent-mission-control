@@ -18,7 +18,7 @@ export function NameList({ label, value, usual = [], placeholder, valid, onChang
           const on = value.includes(x);
           return <button key={x} type="button" aria-pressed={on} onClick={() => onChange(on ? value.filter((y) => y !== x) : [...value, x])} className={cn("mono h-6 rounded-md border px-2 text-xs", on ? "border-ink bg-ink text-bg" : "border-line-strong bg-surface text-ink-2 hover:bg-hover")}>{x}</button>;
         })}
-        {own.map((x) => <span key={x} className="mono inline-flex h-6 max-w-full items-center gap-1 rounded-md border border-ink bg-ink pr-1 pl-2 text-xs text-bg"><span className="truncate" title={x}>{x}</span><button type="button" aria-label={tx("Remove {0}", x)} onClick={() => onChange(value.filter((y) => y !== x))}><X className="size-3" /></button></span>)}
+        {own.map((x) => <span key={x} className="mono inline-flex min-h-6 max-w-full items-center gap-1 rounded-md border border-ink bg-ink pr-1 pl-2 text-xs text-bg"><span className="min-w-0 [overflow-wrap:anywhere]">{x}</span><button type="button" aria-label={tx("Remove {0}", x)} onClick={() => onChange(value.filter((y) => y !== x))}><X className="size-3" /></button></span>)}
       </div>
       <div className="flex gap-1.5">
         <Input aria-label={tx("Add to {0}", label)} className="mono" placeholder={placeholder} value={text} spellCheck={false} aria-invalid={name && !valid.test(name) ? true : undefined}

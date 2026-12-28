@@ -58,8 +58,13 @@ func (s *Server) RunWorkers(ctx context.Context) {
 		{"approval_expiry", 5 * time.Second, s.expireApprovals},
 		{"machines", 10 * time.Second, s.offlineMachines},
 		{"messages", 2 * time.Second, s.deliverMessages},
+		{"permission_modes", 2 * time.Second, s.settlePermissions},
+		{"power", 2 * time.Second, s.settlePower},
 		{"retention", time.Hour, s.Retention},
 		{"attachments", time.Hour, s.cleanAttachments},
+		{"knowledge", 2 * time.Second, s.settleKnowledge},
+		{"knowledge_clean", 10 * time.Minute, s.cleanKnowledge},
+		{"knowledge_check", 5 * time.Minute, s.refreshKnowledge},
 	}
 	var wg sync.WaitGroup
 	if b := newTelegram(s); b != nil {

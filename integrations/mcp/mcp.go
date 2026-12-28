@@ -108,11 +108,28 @@ func newClient(base, token, path string) *client {
 	return &client{base: strings.TrimSuffix(base, "/"), path: path, token: token, http: &http.Client{Timeout: 30 * time.Second}}
 }
 
+// Call carries out one tool call.
+type Call func(ctx context.Context, tool string, arguments json.RawMessage) (json.RawMessage, error)
+
+// NewKnowledge builds the server with which a run looks into its knowledge.
+func NewKnowledge(call Call) *sdk.Server {
+	s := sdk.NewServer(&sdk.Implementation{Name: assistant.KnowledgeServer, Version: version.Version}, nil)
+	for i := range assistant.KnowledgeTools {
+		t := &assistant.KnowledgeTools[i]
+		add(s, call, t.Name, t.About, t.ReadOnly, t.Schema())
+	}
+	return s
+}
+
 func (c *client) add(s *sdk.Server, name, about string, readOnly bool, schema map[string]any) {
+	add(s, c.call, name, about, readOnly, schema)
+}
+
+func add(s *sdk.Server, call Call, name, about string, readOnly bool, schema map[string]any) {
 	no := false
 	s.AddTool(&sdk.Tool{Name: name, Description: about, InputSchema: schema, Annotations: &sdk.ToolAnnotations{ReadOnlyHint: readOnly, DestructiveHint: &no}},
 		func(ctx context.Context, r *sdk.CallToolRequest) (*sdk.CallToolResult, error) {
-			b, err := c.call(ctx, name, r.Params.Arguments)
+			b, err := call(ctx, name, r.Params.Arguments)
 			if err != nil { // the model can read and correct it
 				return &sdk.CallToolResult{IsError: true, Content: []sdk.Content{&sdk.TextContent{Text: err.Error()}}}, nil
 			}

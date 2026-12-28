@@ -1,0 +1,12 @@
+{
+  "mcpServers": {
+    "hello": {
+      "command": "python3",
+      "args": ["${CLAUDE_PLUGIN_ROOT}/server.py"],
+      "env": {
+        "HELLO_GREETING": "${user_config.greeting}",
+        "HELLO_SECRET": "${user_config.sample_secret}"
+      }
+    }
+  }
+}

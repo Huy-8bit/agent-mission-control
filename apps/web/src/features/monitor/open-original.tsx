@@ -4,14 +4,15 @@ import { CopyText } from "@/components/layout";
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/overlay";
 import { useMachineWords } from "@/features/shell/machines";
+import { clientCommand } from "@/features/tasks/place";
 import { tx } from "@/lib/i18n";
 
 const quote = (s: string) => (/^[\w./~-]+$/.test(s) ? s : `'${s.replaceAll("'", "'\\''")}'`);
 
 /** The command that opens this conversation in the provider's own client. Null: there is none that is known to work. */
-export function resumeCommand(s: Pick<Session, "provider" | "simulated" | "external_id" | "cwd">): string | null {
-  if (s.provider !== "claude-code" || s.simulated || !/^[\w-]+$/.test(s.external_id)) return null;
-  return `${s.cwd ? `cd ${quote(s.cwd)} && ` : ""}claude --resume ${s.external_id}`;
+export function resumeCommand(s: Pick<Session, "provider" | "simulated" | "managed" | "external_id" | "cwd">): string | null {
+  const command = clientCommand(s);
+  return command && `${s.cwd ? `cd ${quote(s.cwd)} && ` : ""}${command}`;
 }
 
 export function OpenOriginal({ s }: { s: Session }) {

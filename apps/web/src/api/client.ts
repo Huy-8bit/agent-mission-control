@@ -65,6 +65,15 @@ export function buildUrl(path: string, opts: Pick<AnyOptions, "path" | "query"> 
   return BASE + filled + (s ? `?${s}` : "");
 }
 
+let skew: number | null = null;
+/** How far the clock of the server is ahead of this browser, from the Date header; null if no answer had one. */
+export const serverSkew = () => skew;
+function readClock(res: Response) {
+  const at = Date.parse(res.headers.get("date") ?? "");
+  // The header has no milliseconds, so the middle of its second is taken.
+  if (!Number.isNaN(at)) skew = at + 500 - Date.now();
+}
+
 async function request(method: Method, path: string, opts: AnyOptions = {}): Promise<unknown> {
   let res: Response;
   try {
@@ -82,6 +91,7 @@ async function request(method: Method, path: string, opts: AnyOptions = {}): Pro
     if (e instanceof DOMException && e.name === "AbortError") throw e;
     throw new ApiError(0, "network", tx("The Mission Control server cannot be reached."));
   }
+  readClock(res);
   if (res.ok) {
     if (res.status === 204) return undefined;
     return res.json();

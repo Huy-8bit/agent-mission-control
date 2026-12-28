@@ -24,5 +24,6 @@ export function renderUi(ui: ReactElement) {
 /** Opens a page. An address without a workspace shows all of them, as after "All workspaces". */
 export function renderApp(path: string) {
   const router = createMemoryRouter(routes, { initialEntries: [/[?&]workspace=|^\/login/.test(path) ? path : `${path}${path.includes("?") ? "&" : "?"}workspace=all`] });
-  return { router, ...render(<QueryClientProvider client={client()}><TooltipProvider><RouterProvider router={router} /></TooltipProvider></QueryClientProvider>) };
+  const queries = client();
+  return { router, client: queries, ...render(<QueryClientProvider client={queries}><TooltipProvider><RouterProvider router={router} /></TooltipProvider></QueryClientProvider>) };
 }

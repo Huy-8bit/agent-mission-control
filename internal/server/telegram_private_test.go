@@ -73,9 +73,21 @@ func TestTelegramPrivateChat(t *testing.T) {
 	if f.said("Tôi đã chuyển sang chat khác") != 0 {
 		t.Fatal("the bot moved without the yes of the owner")
 	}
+	// The open question is asked by another goroutine, which can be faster than the two
+	// notices of the move. So each of the three is looked for from before the press.
+	f.mu.Lock()
+	before := f.at
+	f.mu.Unlock()
+	rewind := func() {
+		f.mu.Lock()
+		f.at = before
+		f.mu.Unlock()
+	}
 	f.pressIn(tgOwner, tgOwner, data(t, q, "Dùng chat riêng này"))
 	f.waitIn(tgChatID, "Tôi đã chuyển sang chat khác")
+	rewind()
 	f.waitIn(tgOwner, "Từ giờ tôi làm việc ở chat này")
+	rewind()
 	inChannel := f.sentTo(tgChatID)
 
 	// The open question comes again. The old buttons and the channel are dead.

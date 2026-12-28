@@ -188,4 +188,13 @@ export const shared: Record<string, string> = {
   "Model unknown": "Chưa rõ model",
   "running": "đang chạy",
   "Menu": "Menu",
+  "Show more": "Xem thêm",
+  "Actions of {0}": "Thao tác với {0}",
+  "Clone {0}": "Nhân bản {0}",
+  "Export {0}": "Xuất {0}",
+  "Details of the step": "Chi tiết của bước",
+  "Choose a step": "Chọn một bước",
+  "Its calls, text and links show here.": "Lệnh gọi, nội dung và liên kết của bước hiện ở đây.",
+  "Share": "Chia sẻ",
+  "and {0} more": "và {0} mục nữa",
 };

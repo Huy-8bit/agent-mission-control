@@ -46,6 +46,7 @@ type projection struct {
 	sessions   map[uuid.UUID]bool // touched
 	executions map[uuid.UUID]bool // touched
 	execs      map[uuid.UUID]execRef
+	modes      map[uuid.UUID]modeRef // changes of the permission mode that a machine reports
 	replay     bool
 }
 
@@ -109,7 +110,7 @@ func checkPayload(e *event.Event, trusted bool) error {
 			return fmt.Errorf("%s needs approval_id", e.Type)
 		}
 		switch a.Status {
-		case event.ApprovalExpired, event.ApprovalExternal:
+		case event.ApprovalExpired, event.ApprovalExternal, event.ApprovalWithdrawn:
 			return nil
 		case event.ApprovalApproved, event.ApprovalRejected:
 			if trusted {
@@ -157,6 +158,8 @@ func checkPayload(e *event.Event, trusted bool) error {
 			}
 		}
 		return nil
+	case event.PermissionChanged:
+		return checkPermission(e, trusted)
 	case event.ExecutionUpdated:
 		var x event.Execution
 		if err := e.DecodePayload(&x); err != nil {
@@ -243,7 +246,9 @@ WHERE session_id = $1 AND status = 'PENDING' AND requested_at <= $2`
 	qPrompt = `UPDATE sessions SET first_prompt = $3, first_prompt_at = $2 WHERE id = $1 AND $2 < coalesce(first_prompt_at, 'infinity')`
 
 	qAgentMeta = `UPDATE agents SET name = coalesce(nullif($2, ''), name), agent_type = coalesce(nullif($3, ''), agent_type),
- role = coalesce(nullif($4, ''), role), description = coalesce(nullif($5, ''), description), model = coalesce(nullif($6, ''), model),
+ role = coalesce(nullif($4, ''), role), description = coalesce(nullif($5, ''), description),
+ model = CASE WHEN $11 >= model_at THEN coalesce(nullif($6, ''), model) ELSE coalesce(model, nullif($6, '')) END,
+ model_at = CASE WHEN $6 <> '' THEN greatest(model_at, $11) ELSE model_at END,
  parent_agent_id = CASE WHEN is_main THEN NULL ELSE coalesce($7, parent_agent_id) END,
  result = coalesce(nullif($8, ''), result), error = coalesce(nullif($9, ''), error),
  started_at = CASE WHEN $10 THEN least(started_at, $11) ELSE started_at END WHERE id = $1`
@@ -289,7 +294,8 @@ ON CONFLICT (session_id, key) DO UPDATE SET model = coalesce(excluded.model, usa
 VALUES ($1, $2, $3, $4, $5, $6, $7, nullif($8, ''), $9, $10, $11, $12) ON CONFLICT (id) DO UPDATE SET
  agent_id = excluded.agent_id, execution_id = excluded.execution_id, tool_name = excluded.tool_name, action = excluded.action,
  input = excluded.input, reason = excluded.reason, risk = excluded.risk, decidable = excluded.decidable,
- requested_at = least(approvals.requested_at, excluded.requested_at), expires_at = excluded.expires_at`
+ requested_at = least(approvals.requested_at, excluded.requested_at), expires_at = excluded.expires_at
+WHERE approvals.status = 'PENDING' OR approvals.tool_name = '' -- what a person decided about does not change afterwards`
 	qApprovalUpdate = `UPDATE approvals SET status = $2, resolved_at = $3, resolved_by = nullif($4, ''), resolution_reason = nullif($5, '')
 WHERE id = $1 AND status = 'PENDING' AND ($2 NOT IN ('APPROVED', 'REJECTED') OR expires_at IS NULL OR expires_at > $3)`
 	// The resolution can arrive before the request.
@@ -365,6 +371,9 @@ func (p *projection) loadExecutions(items []*item) error {
 // apply projects events in the given order.
 func (p *projection) apply(items []*item) error {
 	if err := p.loadExecutions(items); err != nil {
+		return err
+	}
+	if err := p.loadModes(items); err != nil {
 		return err
 	}
 	type seen struct {
@@ -615,6 +624,9 @@ func (p *projection) one(it *item) error {
 		}
 		p.out.kind("tasks")
 		p.out.kind("executions")
+
+	case event.PermissionChanged:
+		return p.permission(it)
 
 	case event.TaskCreated, event.TaskStarted, event.TaskUpdated, event.TaskCompleted, event.TaskFailed:
 		if it.trusted {

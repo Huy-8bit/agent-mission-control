@@ -12,6 +12,10 @@ import (
 	"net/http"
 	"strconv"
 	"time"
+
+	"github.com/google/uuid"
+
+	"missioncontrol/internal/plugin"
 )
 
 // api is the client of the server's /collector endpoints.
@@ -98,6 +102,39 @@ func (a *api) send(ctx context.Context, timeout time.Duration, method, path stri
 		return nil
 	}
 	return json.Unmarshal(b, out)
+}
+
+// pluginBundle gets the zip of an import.
+func (a *api) pluginBundle(ctx context.Context, command uuid.UUID) ([]byte, error) {
+	get := func() ([]byte, error) {
+		ctx, cancel := context.WithTimeout(ctx, 90*time.Second)
+		defer cancel()
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, a.base+"/plugins/"+command.String()+"/bundle", nil)
+		if err != nil {
+			return nil, err
+		}
+		req.Header.Set("Authorization", "Bearer "+a.token)
+		resp, err := a.http.Do(req)
+		if err != nil {
+			return nil, err
+		}
+		defer resp.Body.Close()
+		if resp.StatusCode/100 != 2 {
+			b, _ := io.ReadAll(io.LimitReader(resp.Body, 300))
+			return nil, &statusError{code: resp.StatusCode, msg: string(b)}
+		}
+		b, err := io.ReadAll(io.LimitReader(resp.Body, plugin.MaxZip+1))
+		if err == nil && len(b) > plugin.MaxZip {
+			err = &statusError{code: http.StatusRequestEntityTooLarge, msg: "the plugin is too large"}
+		}
+		return b, err
+	}
+	for try := 0; ; try++ {
+		b, err := get()
+		if c := statusCode(err); err == nil || c >= 400 && c < 500 || try == 2 || !sleep(ctx, time.Duration(try+1)*time.Second) {
+			return b, err
+		}
+	}
 }
 
 // backoff is exponential with full jitter in its upper half.

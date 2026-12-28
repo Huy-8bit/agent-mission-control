@@ -2,13 +2,18 @@
 import { chat } from "./vi/chat";
 import { command } from "./vi/command";
 import { home } from "./vi/home";
+import { knowledge } from "./vi/knowledge";
 import { monitor } from "./vi/monitor";
+import { plugins } from "./vi/plugins";
+import { permission } from "./vi/permission";
+import { power } from "./vi/power";
 import { server } from "./vi/server";
 import { shared } from "./vi/shared";
 import { team } from "./vi/team";
+import { transfer } from "./vi/transfer";
 
 export const vi: Record<string, string> = {
-  ...shared, ...command, ...chat, ...monitor, ...server, ...home, ...team,
+  ...shared, ...command, ...chat, ...monitor, ...server, ...home, ...team, ...permission, ...power, ...transfer, ...knowledge, ...plugins,
   "Missing path parameter \"{0}\" for {1}": "Thiếu tham số đường dẫn \"{0}\" cho {1}",
   "The Mission Control server cannot be reached.": "Không kết nối được tới máy chủ Mission Control.",
   "The server answered {0} {1}": "Máy chủ trả lời {0} {1}",
@@ -1110,6 +1115,7 @@ export const vi: Record<string, string> = {
   "Close the assistant": "Đóng trợ lý",
   "Only an admin can use the assistant.": "Chỉ quản trị viên dùng được trợ lý.",
   "The assistant works on your machine, and its collector is not connected or may not run agents. Type amc in a terminal.": "Trợ lý chạy trên máy của bạn, mà collector đang tắt hoặc chưa được phép chạy agent. Hãy gõ amc trong terminal.",
+  "No connected AI tool can run the assistant. It needs one that asks you before each change.": "Không công cụ AI nào đang kết nối chạy được trợ lý. Trợ lý cần công cụ hỏi bạn trước mỗi thay đổi.",
   "This conversation did not begin. Start a new one.": "Cuộc trò chuyện này chưa bắt đầu được. Hãy mở cuộc mới.",
   "The assistant is starting. You can write on in a moment.": "Trợ lý đang khởi động. Lát nữa bạn có thể viết tiếp.",
   "This conversation cannot be continued now. Start a new one.": "Hiện không viết tiếp được cuộc trò chuyện này. Hãy mở cuộc mới.",
@@ -1241,6 +1247,10 @@ export const vi: Record<string, string> = {
   "Model of sub-agents": "Model của agent phụ",
   "As their roles say": "Theo từng vai trò",
   "Full model name": "Tên model đầy đủ",
+  "AI tool": "Công cụ AI",
+  "{0} does not ask you during a run. What the permission mode does not allow is refused.": "{0} không hỏi bạn trong lúc chạy. Việc gì chế độ quyền không cho phép sẽ bị từ chối.",
+  "{0} has no model {1}. Choose one of its models, or leave the usual one.": "{0} không có model {1}. Hãy chọn một model của công cụ này, hoặc để model mặc định.",
+  "Use the usual model": "Dùng model mặc định",
   "Only for a model that is not in the list above": "Chỉ dùng khi model không có trong danh sách trên",
   "One agent does all of it and may give parts to sub-agents.": "Một agent làm hết và có thể giao từng phần cho agent phụ.",
   "One agent": "Một agent",

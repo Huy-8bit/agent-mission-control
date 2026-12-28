@@ -20,11 +20,11 @@ export function More({ show, onShow, layouts, layout, onLayout, where, selecting
   );
   return (
     <Popover>
-      <PopoverTrigger asChild><Button className="bg-surface font-normal">{tx("More")}<ChevronDown className="text-ink-3" /></Button></PopoverTrigger>
+      <PopoverTrigger asChild><Button className="bg-surface font-normal">{layouts.length ? tx("More") : tx("Other lists")}<ChevronDown className="text-ink-3" /></Button></PopoverTrigger>
       <PopoverContent align="end" className="max-h-[min(640px,var(--radix-popover-content-available-height))] w-72 space-y-3 overflow-y-auto p-2">
         {onSelecting && row("select", selecting, <><ListChecks />{tx("Select several")}</>, () => onSelecting(!selecting))}
         {part(tx("Other lists"), OTHER.map((id) => row(id, show === id, GROUPS[id].label, () => onShow(id), id !== "all" && counts?.[id] !== undefined && formatInt(counts[id]), GROUPS[id].help)))}
-        {part(tx("Other views"), layouts.map((l) => row(l.value, layout === l.value, <>{l.icon}{l.label}</>, () => onLayout(l.value))))}
+        {layouts.length > 0 && part(tx("Other views"), layouts.map((l) => row(l.value, layout === l.value, <>{l.icon}{l.label}</>, () => onLayout(l.value))))}
       </PopoverContent>
     </Popover>
   );

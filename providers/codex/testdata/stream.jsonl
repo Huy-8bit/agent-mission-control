@@ -1,0 +1,25 @@
+{"type":"thread.started","thread_id":"cccccccc-1111-7222-8333-dddddddddddd"}
+{"type":"item.completed","item":{"id":"item_0","type":"error","message":"A setting is deprecated.","severity":"warning"}}
+{"type":"item.completed","item":{"id":"item_1","type":"error","message":"A setting is deprecated.","severity":"warning"}}
+{"type":"turn.started"}
+{"type":"item.completed","item":{"id":"item_2","type":"reasoning","text":"PRIVATE-REASONING-TEXT"}}
+{"type":"item.completed","item":{"id":"item_3","type":"agent_message","text":"I look at the tests first.","phase":"commentary"}}
+{"type":"item.started","item":{"id":"item_4","type":"tool_call","tool":"exec"}}
+{"type":"item.started","item":{"id":"item_5","type":"command_execution","command":"/bin/zsh -lc 'go test ./...'","aggregated_output":"","exit_code":null,"status":"in_progress"}}
+{"type":"item.completed","item":{"id":"item_5","type":"command_execution","command":"/bin/zsh -lc 'go test ./...'","aggregated_output":"FAIL demo\n","exit_code":1,"status":"failed"}}
+{"type":"item.completed","item":{"id":"item_4","type":"tool_call","tool":"exec"}}
+{"type":"item.started","item":{"id":"item_6","type":"file_change","changes":[{"path":"/home/dev/demo/a.go","kind":"update"},{"path":"/home/dev/demo/b.go","kind":"add"}],"status":"in_progress"}}
+{"type":"item.completed","item":{"id":"item_6","type":"file_change","changes":[{"path":"/home/dev/demo/a.go","kind":"update"},{"path":"/home/dev/demo/b.go","kind":"add"},{"path":"/home/dev/demo/c.go","kind":"delete"}],"status":"completed"}}
+{"type":"item.started","item":{"id":"item_7","type":"mcp_tool_call","server":"docs","tool":"find","arguments":{"q":"tax"},"result":null,"error":null,"status":"in_progress"}}
+{"type":"item.completed","item":{"id":"item_7","type":"mcp_tool_call","server":"docs","tool":"find","arguments":{"q":"tax"},"result":{"content":[{"type":"text","text":"2 pages"}],"structured_content":null},"error":null,"status":"completed"}}
+{"type":"item.completed","item":{"id":"item_8","type":"mcp_tool_call","server":"docs","tool":"delete","arguments":{},"result":null,"error":{"message":"MCP tool call requires approval, but approval policy is never"},"status":"failed"}}
+{"type":"item.completed","item":{"id":"item_9","type":"web_search","call_id":"ws_1","query":"go rounding","action":{"type":"search","query":"go rounding"}}}
+{"type":"item.started","item":{"id":"item_10","type":"collab_tool_call","tool":"spawn_agent","sender_thread_id":"cccccccc-1111-7222-8333-dddddddddddd","receiver_thread_ids":["eeeeeeee-1111-7222-8333-dddddddddddd"],"prompt":null,"agents_states":{},"status":"in_progress"}}
+{"type":"item.completed","item":{"id":"item_10","type":"collab_tool_call","tool":"spawn_agent","sender_thread_id":"cccccccc-1111-7222-8333-dddddddddddd","receiver_thread_ids":["eeeeeeee-1111-7222-8333-dddddddddddd"],"prompt":null,"agents_states":{},"status":"completed"}}
+{"type":"item.completed","item":{"id":"item_11","type":"sub_agent_activity","kind":"completed"}}
+{"type":"item.started","item":{"id":"item_12","type":"todo_list","items":[{"text":"Fix it","completed":false}]}}
+{"type":"item.completed","item":{"id":"item_13","type":"something_new","value":[1]}}
+{"type":"error","message":"Reconnecting... 1/5"}
+{"type":"something.new","value":1}
+{"type":"item.completed","item":{"id":"item_14","type":"agent_message","text":"The rounding is fixed.","phase":"final_answer"}}
+{"type":"turn.completed","usage":{"input_tokens":1000,"cached_input_tokens":700,"cache_write_input_tokens":100,"output_tokens":50,"reasoning_output_tokens":20}}

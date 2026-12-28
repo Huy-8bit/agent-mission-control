@@ -20,7 +20,9 @@ Go type: `internal/event`. Schema version: 1.
 
 ## Types
 
-`session.started|updated|ended`, `message.user|assistant`, `task.created|started|updated|completed|failed`, `agent.started|updated|completed|failed`, `tool.started|completed|failed`, `command.started|completed`, `file.read|modified`, `approval.requested|resolved`, `artifact.created`, `usage.updated`, `execution.updated`, `notification.raised`.
+`session.started|updated|ended`, `message.user|assistant`, `task.created|started|updated|completed|failed`, `agent.started|updated|completed|failed`, `tool.started|completed|failed`, `command.started|completed`, `file.read|modified`, `approval.requested|resolved`, `permission.changed`, `artifact.created`, `usage.updated`, `execution.updated`, `notification.raised`.
+
+`permission.changed` is one step of a change of a task's permission mode. Its payload has `change_id`, `from`, `to`, `by`, `via`, `status` (`APPLIED`, `NEXT_RUN`, `FAILED`), `error` and `withdrawn`, the number of waiting approvals that the change took back. The collector emits `APPLIED` or `FAILED` when the provider answers, and the server writes `NEXT_RUN` or the outcome of a run that ended, with the same change ID. A waiting approval that a change takes back is `approval.resolved` with the status `WITHDRAWN`, and nobody decided it.
 
 These are internal names. The mapping from provider names is in the adapter and in `provider-capabilities.md`. When a command runs through a tool, the adapter emits `tool.*` with a `command` block; `command.*` is for providers that expose commands without a tool.
 

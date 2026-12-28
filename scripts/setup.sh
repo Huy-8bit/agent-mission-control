@@ -40,4 +40,5 @@ Next:
        ./bin/amc integrate claude-code --settings-file ~/.claude/settings.json
 
 Without the hooks, sessions still appear from the session logs, a few seconds later.
+Codex needs no setup: its sessions are read from its session logs.
 TEXT

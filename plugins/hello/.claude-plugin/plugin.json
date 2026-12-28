@@ -1,0 +1,35 @@
+{
+  "name": "hello",
+  "version": "1.0.0",
+  "description": "A minimal template: one setting, one optional secret, two tools. Copy it to start a plugin.",
+  "author": { "name": "Agent Mission Control" },
+  "license": "MIT",
+  "userConfig": {
+    "greeting": {
+      "type": "string",
+      "title": "Greeting",
+      "description": "The word that the tool says before the name.",
+      "default": "Hello"
+    },
+    "sample_secret": {
+      "type": "string",
+      "title": "Sample secret",
+      "description": "Optional. The plugin only tells whether it is set, never what it is.",
+      "sensitive": true
+    }
+  },
+  "metadata": {
+    "missionControl": {
+      "schema": 1,
+      "tools": [
+        { "name": "say_hello", "description": "Greets a name with the configured greeting.", "read_only": true },
+        { "name": "secret_status", "description": "Tells whether the sample secret is set, never its value.", "read_only": true }
+      ],
+      "permissions": {
+        "files": "none",
+        "commands": false,
+        "reason": "Needs nothing: it only builds a text from its input and its settings."
+      }
+    }
+  }
+}

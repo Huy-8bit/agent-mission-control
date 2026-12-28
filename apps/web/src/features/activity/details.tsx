@@ -19,14 +19,15 @@ import { useTo } from "@/lib/nav";
 export function ActivityDetails({ a }: { a: ActivityItem }) {
   const { calls, pending, error, retry } = useCallsById(a.tool_call_ids, a.agent_id ? { agent_id: a.agent_id } : { session_id: a.session_id ?? undefined });
   const to = useTo();
-  const text = a.text && (a.kind === "asked" ? ownWords(a.text) : a.text);
+  // The sentence about a changed permission mode says what the names and the error below say.
+  const text = a.kind !== "permission_changed" && a.text && (a.kind === "asked" ? ownWords(a.text) : a.text);
   const link = "inline-flex min-w-0 max-w-full items-center gap-1.5 text-accent hover:underline [&_svg]:size-3.5 [&_svg]:shrink-0";
   return (
     <div className="space-y-4 p-3">
       <p className="flex flex-wrap gap-x-3 text-sm text-ink-3"><span className="tnum">{formatDateTime(a.at)}</span>{a.until && a.until !== a.at && <Duration from={a.at} to={a.until} />}</p>
       <ul className="space-y-1">
-        {a.task_id && <li><Link className={link} to={to(`/tasks/${a.task_id}`)}><ListChecks /><span className="truncate" title={a.task_title ?? undefined}>{a.task_title ?? tx("Open task")}</span></Link></li>}
-        {a.agent_id && <li><Link className={link} to={to("/agents", { agent: a.agent_id, session: a.session_id ?? undefined })}><Bot /><span className="truncate">{a.agent_is_main ? tx("Main agent") : (a.agent_name ?? tx("Sub-agent"))}</span></Link></li>}
+        {a.task_id && <li><Link className={link} to={to(`/tasks/${a.task_id}`)}><ListChecks /><span className="min-w-0 [overflow-wrap:anywhere]">{a.task_title ?? tx("Open task")}</span></Link></li>}
+        {a.agent_id && <li><Link className={link} to={to("/agents", { agent: a.agent_id, session: a.session_id ?? undefined })}><Bot /><span className="min-w-0 [overflow-wrap:anywhere]">{a.agent_is_main ? tx("Main agent") : (a.agent_name ?? tx("Sub-agent"))}</span></Link></li>}
         {a.session_id && <li><Link className={link} to={to(`/sessions/${a.session_id}`)}><SquareTerminal />{tx("Open session")}</Link></li>}
       </ul>
       {a.error && <p className="rounded-md border border-err/40 bg-err/8 px-2.5 py-2 whitespace-pre-wrap text-err [overflow-wrap:anywhere]">{tr(a.error)}</p>}
@@ -48,7 +49,7 @@ function Call({ c, open: first }: { c: ToolCall; open: boolean }) {
   return (
     <li>
       <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} className="flex w-full items-center gap-2 px-2.5 py-1.5 text-left hover:bg-hover">
-        <StatusIcon status={c.status} /><span className="min-w-0 flex-1 truncate" title={stepTitle(c)}>{stepTitle(c)}</span><Duration value={c.duration_ms} /><ArrowRight className={cn("size-3.5 text-ink-3 transition-transform", open && "rotate-90")} aria-hidden />
+        <StatusIcon status={c.status} /><span className="min-w-0 flex-1 [overflow-wrap:anywhere]">{stepTitle(c)}</span><Duration value={c.duration_ms} /><ArrowRight className={cn("size-3.5 text-ink-3 transition-transform", open && "rotate-90")} aria-hidden />
       </button>
       {open && <div className="border-t bg-bg"><ToolCallDetail call={c} /></div>}
     </li>

@@ -1,0 +1,65 @@
+{
+  "name": "jira-reader",
+  "version": "1.0.0",
+  "description": "Reads Jira issues and Confluence pages of an Atlassian Cloud site. It cannot create, change or delete anything.",
+  "author": { "name": "Agent Mission Control" },
+  "license": "MIT",
+  "network": { "hosts": ["*.atlassian.net", "api.atlassian.com", "api.media.atlassian.com"] },
+  "userConfig": {
+    "site_url": {
+      "type": "string",
+      "title": "Site URL",
+      "description": "The address of your Atlassian Cloud site, such as https://your-site.atlassian.net.",
+      "required": true
+    },
+    "email": {
+      "type": "string",
+      "title": "Account email",
+      "description": "The email of the account that owns the API token.",
+      "required": true
+    },
+    "use_api_gateway": {
+      "type": "boolean",
+      "title": "Token has scopes",
+      "description": "Go straight to api.atlassian.com, which a token with scopes needs. When off, the plugin tries the site first and switches by itself.",
+      "default": false
+    },
+    "max_download_mb": {
+      "type": "number",
+      "title": "Largest attachment (MB)",
+      "description": "Attachments above this size are not downloaded. 1 to 500.",
+      "default": 25,
+      "min": 1,
+      "max": 500
+    },
+    "api_token": {
+      "type": "string",
+      "title": "API token",
+      "description": "Create it at id.atlassian.com under Security, API tokens. Read scopes are enough.",
+      "required": true,
+      "sensitive": true
+    }
+  },
+  "metadata": {
+    "missionControl": {
+      "schema": 1,
+      "tools": [
+        { "name": "whoami", "description": "Checks the connection and tells which account is used.", "read_only": true },
+        { "name": "get_issue", "description": "Reads one Jira issue as Markdown: fields, description, links, attachments and comments.", "read_only": true },
+        { "name": "search_issues", "description": "Searches Jira issues with JQL and lists one line for each.", "read_only": true },
+        { "name": "list_issue_attachments", "description": "Lists the attachments of a Jira issue.", "read_only": true },
+        { "name": "download_issue_attachment", "description": "Saves one attachment of a Jira issue in the data folder of the plugin and shows the start of a text file.", "read_only": false },
+        { "name": "get_page", "description": "Reads one Confluence page as Markdown or as its storage format.", "read_only": true },
+        { "name": "search_pages", "description": "Searches Confluence with plain text or CQL.", "read_only": true },
+        { "name": "list_child_pages", "description": "Lists the direct child pages of a Confluence page.", "read_only": true },
+        { "name": "list_page_attachments", "description": "Lists the attachments of a Confluence page.", "read_only": true },
+        { "name": "download_page_attachment", "description": "Saves one attachment of a Confluence page in the data folder of the plugin and shows the start of a text file.", "read_only": false }
+      ],
+      "permissions": {
+        "files": "write",
+        "commands": false,
+        "reason": "Sends only GET requests to your Atlassian site. The two download tools write files, only into the data folder of this plugin."
+      }
+    }
+  }
+}

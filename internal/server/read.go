@@ -121,6 +121,7 @@ func (s *Server) graph(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	wh := &where{}
+	wh.add("session_id NOT IN (" + hiddenSessions + ")")
 	wh.uuid(q, "session_id", "session_id = ?")
 	wh.uuid(q, "task_id", inTask)
 	wh.uuid(q, "workspace_id", "session_id IN (SELECT id FROM sessions WHERE workspace_id = ?)")
@@ -364,7 +365,13 @@ func (s *Server) listEvents(w http.ResponseWriter, r *http.Request) error {
 	return nil
 }
 
+// hiddenSessions are those of runs that Mission Control makes for itself.
+const hiddenSessions = `SELECT x.session_id FROM executions x JOIN tasks h ON h.id = x.task_id WHERE h.hidden AND x.session_id IS NOT NULL`
+
 func (s *Server) events(ctx context.Context, wh *where, order string, limit int) (items []json.RawMessage, last int64, more bool, err error) {
+	wh.add("(e.session_id IS NULL OR e.session_id NOT IN (" + hiddenSessions + "))")
+	wh.add("(e.task_id IS NULL OR e.task_id NOT IN (SELECT id FROM tasks WHERE hidden))")
+	wh.add("(e.execution_id IS NULL OR e.execution_id NOT IN (SELECT x.id FROM executions x JOIN tasks h ON h.id = x.task_id WHERE h.hidden))")
 	rows, err := s.pool.Query(ctx, fmt.Sprintf(`SELECT %s, e.seq FROM events e%s ORDER BY e.seq %s LIMIT %d`, eventDoc, wh.sql(), order, limit+1), wh.args...)
 	if err != nil {
 		return nil, 0, false, err

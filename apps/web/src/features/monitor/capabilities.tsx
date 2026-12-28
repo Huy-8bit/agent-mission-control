@@ -9,7 +9,7 @@ const GROUPS: { title: string; items: [string, string][] }[] = [
     ["file_observation", tx("File changes")], ["approval_observation", tx("See approval requests")], ["transcript_access", tx("Read the conversation")], ["artifact_access", tx("Results and artifacts")], ["usage_reporting", tx("Token usage")], ["cost_reporting", tx("Cost")], ["plan_usage", tx("Limits of the plan")], ["history_import", tx("Import history")],
   ] },
   { title: tx("What can be done"), items: [
-    ["task_execution", tx("Run tasks")], ["session_cancel", tx("Stop a run")], ["session_pause", tx("Pause a session")], ["session_resume", tx("Resume a session")], ["approval_handling", tx("Answer approvals")], ["live_messages", tx("Write to a running agent")], ["subagent_messages", tx("Write to a sub-agent")], ["tool_servers", tx("Tool servers (MCP)")],
+    ["task_execution", tx("Run tasks")], ["session_cancel", tx("Stop a run")], ["session_pause", tx("Pause a session")], ["session_resume", tx("Resume a session")], ["approval_handling", tx("Answer approvals")], ["worktrees", tx("Work in a new Git worktree")], ["agent_definitions", tx("Sub-agents set up for a run")], ["run_callbacks", tx("Call back during a run")], ["live_messages", tx("Write to a running agent")], ["subagent_messages", tx("Write to a sub-agent")], ["tool_servers", tx("Tool servers (MCP)")], ["live_permission_mode", tx("Change the permission mode during a run")],
   ] },
   { title: tx("What can be given to it"), items: [["image_input", tx("Pictures")], ["document_input", tx("PDF documents")], ["file_input", tx("Other files")]] },
 ];

@@ -10,6 +10,7 @@ import { Status, Unknown } from "@/components/status";
 import { Duration, RelTime } from "@/components/time";
 import { Segmented, Select } from "@/components/ui/controls";
 import { Drawer } from "@/components/ui/overlay";
+import { useStored } from "@/lib/hooks";
 import { statusMeta } from "@/lib/status";
 import { tx } from "@/lib/i18n";
 
@@ -17,6 +18,7 @@ const KINDS = [
   { value: "file_read", label: tx("File reads") }, { value: "file_write", label: tx("File writes") }, { value: "search", label: tx("Search") },
   { value: "agent", label: tx("Agent calls") }, { value: "mcp", label: "MCP" }, { value: "web", label: tx("Web") }, { value: "other", label: tx("Other") },
 ];
+const STATUSES = ["RUNNING", "COMPLETED", "FAILED", "DENIED", "CANCELLED", "UNKNOWN"];
 
 export function ExitCode({ call }: { call: Pick<ToolCall, "exit_code" | "command"> }) {
   if (call.command === null) return null;
@@ -25,9 +27,13 @@ export function ExitCode({ call }: { call: Pick<ToolCall, "exit_code" | "command
 }
 
 export function ToolCallsPanel({ scope, compact }: { scope: ScopeIds; compact?: boolean }) {
-  const [view, setView] = useState<"all" | "command">("all");
-  const [kind, setKind] = useState<string>();
-  const [status, setStatus] = useState<string>();
+  const [storedView, setView] = useStored<"all" | "command">("amc.toolcalls.view", "all");
+  const [storedKind, setKind] = useStored("amc.toolcalls.kind", "");
+  const [storedStatus, setStatus] = useStored("amc.toolcalls.status", "");
+  const view = storedView === "command" ? "command" : "all";
+  // The compact panel has no control for the kind, so it must not be narrowed by one.
+  const kind = compact ? undefined : KINDS.find((k) => k.value === storedKind)?.value;
+  const status = STATUSES.find((s) => s === storedStatus);
   const [open, setOpen] = useState<string>();
   const paged = useToolCalls({ ...scope, kind: view === "command" ? "command" : kind, status });
   const call = paged.rows.find((c) => c.id === open);
@@ -46,8 +52,8 @@ export function ToolCallsPanel({ scope, compact }: { scope: ScopeIds; compact?: 
     <div className="flex h-full min-h-0 flex-col">
       <div className="flex shrink-0 flex-wrap items-center gap-2 border-b px-3 py-1.5">
         <Segmented label={tx("Kind of call")} value={view} onChange={setView} options={[{ value: "all", label: <><Wrench />{tx("All calls")}</> }, { value: "command", label: <><Terminal />{tx("Commands")}</> }]} />
-        {view === "all" && !compact && <Select size="sm" clearable label={tx("Kind")} placeholder={tx("All kinds")} value={kind} onChange={setKind} options={KINDS} />}
-        <Select size="sm" clearable label={tx("Status")} placeholder={tx("Any status")} value={status} onChange={setStatus} options={["RUNNING", "COMPLETED", "FAILED", "DENIED", "CANCELLED", "UNKNOWN"].map((s) => ({ value: s, label: statusMeta(s).label }))} />
+        {view === "all" && !compact && <Select size="sm" clearable label={tx("Kind")} placeholder={tx("All kinds")} value={kind} onChange={(v) => setKind(v ?? "")} options={KINDS} />}
+        <Select size="sm" clearable label={tx("Status")} placeholder={tx("Any status")} value={status} onChange={(v) => setStatus(v ?? "")} options={STATUSES.map((s) => ({ value: s, label: statusMeta(s).label }))} />
       </div>
       <DataTable label={tx("Tool calls")} columns={columns} paged={paged} rows={paged.rows} selectedId={open} onOpen={(r) => setOpen(r.id)}
         empty={<Empty icon={Wrench} title={status || kind || view === "command" ? tx("No calls match") : tx("No tool calls")}>{status || kind ? tx("Choose another kind or status.") : tx("Calls appear here when an agent uses a tool.")}</Empty>} />

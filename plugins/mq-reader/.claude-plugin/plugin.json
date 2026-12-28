@@ -1,0 +1,62 @@
+{
+  "name": "mq-reader",
+  "version": "1.0.0",
+  "description": "Looks at the messages of queues and topics through a T24 OPS service on this machine. It only browses: nothing is taken off a queue and nothing is sent.",
+  "author": { "name": "Agent Mission Control" },
+  "license": "MIT",
+  "network": { "hosts": ["127.0.0.1", "localhost"] },
+  "userConfig": {
+    "service_url": {
+      "type": "string",
+      "title": "T24 OPS address",
+      "description": "The address of T24 OPS on this machine, such as http://127.0.0.1:PORT. Another machine is refused.",
+      "required": true
+    },
+    "environment": {
+      "type": "string",
+      "title": "Environment",
+      "description": "The name of the environment in T24 OPS that this plugin may read, such as dev.",
+      "required": true
+    },
+    "username": {
+      "type": "string",
+      "title": "T24 OPS user",
+      "description": "Use an account that may only read messages.",
+      "required": true
+    },
+    "timeout_seconds": {
+      "type": "number",
+      "title": "Time limit (seconds)",
+      "description": "The longest time for one request. 5 to 280.",
+      "default": 60,
+      "min": 5,
+      "max": 280
+    },
+    "password": {
+      "type": "string",
+      "title": "T24 OPS password",
+      "description": "The password of the T24 OPS user.",
+      "required": true,
+      "sensitive": true
+    }
+  },
+  "metadata": {
+    "missionControl": {
+      "schema": 1,
+      "tools": [
+        { "name": "list_sources", "description": "Lists the queues and topics with their depth.", "read_only": true },
+        { "name": "browse_queue", "description": "Lists the oldest messages on a queue without taking them off.", "read_only": true },
+        { "name": "get_queue_message", "description": "Shows one message that is on a queue, without taking it off.", "read_only": true },
+        { "name": "read_topic", "description": "Lists the newest messages of a topic without joining a consumer group.", "read_only": true },
+        { "name": "search_messages", "description": "Searches a text in all queues and topics.", "read_only": true },
+        { "name": "list_saved_messages", "description": "Lists messages that T24 OPS saved earlier.", "read_only": true },
+        { "name": "get_saved_message", "description": "Shows one message that T24 OPS saved earlier.", "read_only": true }
+      ],
+      "permissions": {
+        "files": "none",
+        "commands": false,
+        "reason": "Asks only the T24 OPS service on this machine. It signs in with one POST; every other request is a GET."
+      }
+    }
+  }
+}

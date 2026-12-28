@@ -51,7 +51,7 @@ export function InboxDetail(p: Props) {
           </span>
         </div>
         <h2 className="mt-2 flex items-center gap-2 text-lg font-semibold tracking-[-0.01em] [overflow-wrap:anywhere]">{headline(i)}{task.data?.simulated && <SimulatedBadge />}</h2>
-        {(i.workspace_id || i.agent_name) && <p className="mt-0.5 flex min-w-0 items-center gap-1.5 text-xs text-ink-3">{i.workspace_id && <Place of={task.data ?? { workspace_id: i.workspace_id }} />}{i.agent_name && <span className="truncate">· {tx("Agent {0}", i.agent_name)}</span>}</p>}
+        {(i.workspace_id || i.agent_name) && <p className="mt-0.5 flex min-w-0 items-center gap-1.5 text-xs text-ink-3">{i.workspace_id && <Place of={task.data ?? { workspace_id: i.workspace_id }} />}{i.agent_name && <span className="min-w-0 [overflow-wrap:anywhere]">· {tx("Agent {0}", i.agent_name)}</span>}</p>}
         {!settled && !aside && <p className="mt-2 flex items-start gap-2 rounded-md bg-hover px-3 py-2 text-sm"><Lightbulb className="mt-0.5 size-4 shrink-0 text-ink-3" aria-hidden /><span><span className="font-semibold">{tx("What to do:")}</span> {whatToDo(i)}</span></p>}
       </header>
       {settled && <p role="status" className="flex shrink-0 flex-wrap items-center gap-2 border-b bg-hover px-5 py-1.5 text-sm text-ink-2"><CircleCheck className="size-3.5 text-ok" aria-hidden />{tx("This is settled. Nothing waits here any more.")}<Button size="sm" className="ml-auto" onClick={p.onDone}>{tx("Next")}<ArrowRight /></Button></p>}
@@ -82,11 +82,14 @@ function ItemState({ i, settled, aside }: { i: InboxItem; settled: boolean; asid
   return text && <span className="rounded-sm border px-1.5 text-xs text-ink-2">{text}</span>;
 }
 
+/** On a wide panel the answer stands beside what is read, otherwise below it. */
 const Scroll = ({ children, footer }: { children: ReactNode; footer?: ReactNode }) => (
-  <>
-    <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4"><div className="max-w-200 space-y-4">{children}</div></div>
-    {footer && <footer className="shrink-0 border-t bg-surface px-5 py-3"><div className="max-w-200 space-y-2.5">{footer}</div></footer>}
-  </>
+  <div className="@container min-h-0 flex-1">
+    <div className={cn("flex h-full min-h-0 flex-col", footer && "@min-[1200px]:flex-row")}>
+      <div className="min-h-0 min-w-0 flex-1 overflow-y-auto px-5 py-4 [--md-width:100ch]"><div className="max-w-[110ch] space-y-4">{children}</div></div>
+      {footer && <footer className="max-h-[60%] shrink-0 overflow-y-auto border-t bg-surface px-5 py-3 @min-[1200px]:max-h-none @min-[1200px]:w-[min(44%,720px)] @min-[1200px]:border-t-0 @min-[1200px]:border-l"><div className="space-y-2.5">{footer}</div></footer>}
+    </div>
+  </div>
 );
 const Note = ({ children, action }: { children: ReactNode; action?: ReactNode }) => (
   <div role="note" className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-md border border-line-strong bg-surface px-3 py-2 text-sm text-ink-2"><span className="min-w-0 flex-1 basis-80">{children}</span>{action}</div>
@@ -177,7 +180,7 @@ function Blocked({ i, t, settled }: { i: InboxItem; t: TaskDetail; settled: bool
       {open.length > 0 && (
         <div>
           <h3 className="mb-1 text-sm font-semibold">{tx("It waits for these tasks")}</h3>
-          <ul className="divide-y rounded-md border bg-surface">{open.map((d) => <li key={d.id}><Link to={to(`/tasks/${d.id}`)} className="flex items-center gap-2 px-3 py-2 hover:bg-hover"><StatusIcon status={d.status} /><span className="min-w-0 flex-1 truncate">{d.title}</span><span className="text-sm text-ink-3">{statusMeta(d.status).label}</span></Link></li>)}</ul>
+          <ul className="divide-y rounded-md border bg-surface">{open.map((d) => <li key={d.id}><Link to={to(`/tasks/${d.id}`)} className="flex items-center gap-2 px-3 py-2 hover:bg-hover"><StatusIcon status={d.status} /><span className="min-w-0 flex-1 [overflow-wrap:anywhere]">{d.title}</span><span className="text-sm text-ink-3">{statusMeta(d.status).label}</span></Link></li>)}</ul>
         </div>
       )}
     </Scroll>

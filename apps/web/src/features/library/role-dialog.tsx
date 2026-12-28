@@ -29,12 +29,12 @@ export function RoleDialog({ id, from, old, roles, used, models, onClose }: { id
     if (!Object.keys(mine).length) save.mutate({ id, body: { ...x, name: x.name.trim() } }, { onSuccess: onClose });
   };
   return (
-    <Dialog open onOpenChange={(v) => !v && onClose()} title={old ? tx("Edit {0}", tr(old.name)) : tx("New agent")} className="w-[min(96vw,1040px)]"
+    <Dialog open onOpenChange={(v) => !v && onClose()} title={old ? tx("Edit {0}", tr(old.name)) : tx("New agent")} className="w-[min(96vw,1600px)]"
       footer={<>
         {old && !old.builtin && (used.length ? <span className="mr-auto text-sm text-ink-3">{tx("Cannot be deleted: {0} needs it.", used.join(", "))}</span>
           : <ConfirmButton danger variant="ghost" className="mr-auto" title={tx("Delete this agent?")} body={tx("Runs that are finished keep their history.")} confirmLabel={tx("Delete")} onConfirm={() => remove.mutate(id, { onSuccess: onClose })}><Trash2 />{tx("Delete")}</ConfirmButton>)}
         <Button onClick={onClose}>{tx("Cancel")}</Button><Button variant="primary" disabled={save.isPending} onClick={submit}>{tx("Save")}</Button></>}>
-      <div className="grid gap-5 md:grid-cols-[minmax(0,1fr)_minmax(0,22rem)]">
+      <div className="grid gap-5 md:grid-cols-[minmax(0,1fr)_minmax(0,22rem)] xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
         <div className="space-y-3">
           {save.error && !Object.keys(theirs).length && <p role="alert" className="text-sm text-err">{errorText(save.error)}</p>}
           <div className="grid gap-3 sm:grid-cols-2">
@@ -73,7 +73,7 @@ export function RoleDialog({ id, from, old, roles, used, models, onClose }: { id
 /** The very words that reach the run. They are English because the engine writes them so. */
 function Preview({ x }: { x: RoleInput }) {
   const [as, setAs] = useState<"sub" | "stage">(x.subagent ? "sub" : "stage");
-  const block = "mono max-h-72 overflow-auto rounded-md border bg-bg px-2.5 py-2 text-xs whitespace-pre-wrap [overflow-wrap:anywhere]";
+  const block = "mono max-h-[40vh] overflow-auto rounded-md border bg-bg px-2.5 py-2 text-xs whitespace-pre-wrap [overflow-wrap:anywhere]";
   return (
     <aside aria-label={tx("What the agent is told")} className="space-y-3 md:border-l md:pl-5">
       <h3 className="font-semibold">{tx("What the agent is told")}</h3>

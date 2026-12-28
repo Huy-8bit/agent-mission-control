@@ -18,9 +18,6 @@ import { TaskPill } from "../inbox/needs";
 import { agentLabel, isWorking } from "../monitor/model";
 import { taskLine } from "../tasks/words";
 
-/** More workers than this are only counted. */
-const WORKERS = 4;
-
 /** The working agents of every task, and its newest step. A stage of a workflow works for its parent too. */
 function useTeams(where: Where, rows: readonly Task[]) {
   const data = useOverview(where).data;
@@ -51,10 +48,10 @@ function Member({ a, lead }: { a: Agent; lead: boolean }) {
     <li className={cn("flex min-w-0 items-center gap-2.5", !a.is_main && "ml-4 border-l-2 pl-3")}>
       <RoleAvatar role={role} main={a.is_main} status={a.status} size={a.is_main ? "md" : "sm"} />
       <div className="min-w-0 flex-1">
-        <p className="flex min-w-0 items-baseline gap-1.5"><span className="truncate text-sm font-medium" title={name}>{name}</span>{!a.is_main && role && name !== word && <span className="shrink-0 text-xs text-ink-3">{word}</span>}</p>
-        <p className="truncate text-xs text-ink-3" title={doing(a)}>{doing(a)}</p>
+        <p className="flex min-w-0 flex-wrap items-baseline gap-x-1.5"><span className="min-w-0 text-sm font-medium [overflow-wrap:anywhere]">{name}</span>{!a.is_main && role && name !== word && <span className="shrink-0 text-xs text-ink-3">{word}</span>}</p>
+        <p className="line-clamp-2 text-xs text-ink-3 [overflow-wrap:anywhere]" title={doing(a)}>{doing(a)}</p>
       </div>
-      {a.model && <ModelBadge model={a.model} className="max-w-32 shrink-0" />}
+      {a.model && <ModelBadge model={a.model} className="shrink-0" />}
     </li>
   );
 }
@@ -66,11 +63,12 @@ export function RunningCards({ tasks, place }: { tasks: Task[]; place: (id: stri
   const to = useTo();
   const { team, step } = useTeams(useWhere(), tasks);
   return (
-    <ul className="grid gap-3 lg:grid-cols-2">
+    <ul className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,420px),1fr))] gap-3">
       {tasks.map((t) => {
         const all = team.get(t.id) ?? [];
         const main = all.filter((a) => a.is_main), workers = all.filter((a) => !a.is_main);
-        const shown = [...main, ...workers.slice(0, WORKERS)];
+        // Every worker that reported is listed; only those not reported yet are a number.
+        const shown = [...main, ...workers];
         const more = Math.max(t.active_agent_count, all.length) - shown.length;
         const stage = step.get(t.id)?.current_stage;
         const line = taskLine(t, undefined, step.get(t.id)?.activity);
@@ -84,7 +82,7 @@ export function RunningCards({ tasks, place }: { tasks: Task[]; place: (id: stri
             </div>
             <div className="min-w-0">
               <Link to={to(`/tasks/${t.id}`)} title={t.title} className="line-clamp-2 text-md font-semibold [overflow-wrap:anywhere] after:absolute after:inset-0">{t.title}</Link>
-              <p className="truncate text-sm text-ink-2" title={line}>{stage ? `${tr(stage)} · ${line}` : line}</p>
+              <p className="line-clamp-3 text-sm text-ink-2 [overflow-wrap:anywhere]" title={line}>{stage ? `${tr(stage)} · ${line}` : line}</p>
             </div>
             {progress && (
               <div className="flex items-center gap-2" title={SOURCE[progress.source]}>
@@ -100,7 +98,7 @@ export function RunningCards({ tasks, place }: { tasks: Task[]; place: (id: stri
             ) : (
               <p className="flex items-center gap-2.5 border-t pt-2.5 text-sm text-ink-3"><span className="flex size-8 shrink-0 items-center justify-center rounded-lg border border-dashed"><Bot className="size-4" aria-hidden /></span>{tx("No agent has reported yet")}</p>
             )}
-            <p className="mt-auto truncate text-xs text-ink-3 empty:hidden">{place(t.workspace_id)}</p>
+            <p className="mt-auto text-xs text-ink-3 [overflow-wrap:anywhere] empty:hidden">{place(t.workspace_id)}</p>
           </li>
         );
       })}

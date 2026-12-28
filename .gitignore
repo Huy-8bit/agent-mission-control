@@ -9,6 +9,8 @@ internal/webui/dist/*
 *.log
 .DS_Store
 coverage.*
+__pycache__/
+*.tsbuildinfo
 /tmp/
 playwright-report/
 test-results/

@@ -14,6 +14,7 @@ import (
 
 	"missioncontrol/internal/collector/spool"
 	"missioncontrol/internal/event"
+	kb "missioncontrol/internal/knowledge"
 	"missioncontrol/internal/redact"
 )
 
@@ -88,6 +89,24 @@ func matches(path string, list []string) bool {
 }
 
 func (f pathFilter) excluded(path string) bool { return matches(path, f.exclude) }
+
+// covers is excluded that also ignores case, as the disks of macOS and Windows do. On
+// another disk it can only refuse too much.
+func (f pathFilter) covers(path string) bool { return f.excluded(path) || folded(path, f.exclude...) }
+
+func folded(path string, list ...string) bool {
+	if len(list) == 0 {
+		return false
+	}
+	path = kb.PathKey(filepath.Clean(path))
+	for _, d := range list {
+		if within(path, kb.PathKey(d)) {
+			return true
+		}
+	}
+	return false
+}
+
 func (f pathFilter) allowed(cwd string) bool {
 	return !f.excluded(cwd) && (len(f.include) == 0 || matches(cwd, f.include))
 }
@@ -248,8 +267,12 @@ func (p *pipeline) hideExcluded(e *event.Event) {
 		return
 	}
 	in, _ := m["input"].(map[string]any)
+	paths, _ := in["files"].([]any) // a patch names every file that it changes
 	for _, k := range []string{"file_path", "notebook_path", "path", "cwd"} {
-		if s, _ := in[k].(string); s != "" && p.filter.excluded(s) {
+		paths = append(paths, in[k])
+	}
+	for _, v := range paths {
+		if s, _ := v.(string); s != "" && p.filter.excluded(s) {
 			for _, k := range []string{"input", "input_summary", "output_excerpt", "error", "reason"} {
 				delete(m, k)
 			}

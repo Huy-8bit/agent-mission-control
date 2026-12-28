@@ -10,7 +10,7 @@ import { Segmented, Select, SwitchRow } from "@/components/ui/controls";
 import { ClearFilters, MultiFilter, UrlSearch } from "@/features/filters";
 import { EventList } from "@/features/panels/events";
 import { formatClock, formatDateTime, formatDuration, formatInt, plural, shortId } from "@/lib/format";
-import { useFilters } from "@/lib/hooks";
+import { useFilters, useStored } from "@/lib/hooks";
 import { useWorkspaceFilter } from "@/lib/nav";
 import { seedActivity } from "@/features/shell/stream-provider";
 import { filterEvents } from "@/lib/event-filter";
@@ -34,7 +34,8 @@ export default function LivePage() {
   const known = sessions.rows.some((s) => s.id === session_id);
   return (
     <Page>
-      <PageHeader title={tx("Raw events")} intro={tx("The technical record: every event as it arrived. For what the agents did in words, see Activity.")} actions={<Segmented<Mode> label={tx("Mode")} value={mode} onChange={(m) => set({ mode: m === "live" ? undefined : m })} options={[{ value: "live", label: <><Radio />{tx("Live")}</> }, { value: "history", label: <><History />{tx("History")}</> }, { value: "replay", label: <><Play />{tx("Playback")}</> }]} />}>
+      <PageHeader title={tx("Raw events")} intro={tx("The technical record: every event as it arrived. For what the agents did in words, see Activity.")} >
+        <Segmented<Mode> label={tx("Mode")} value={mode} onChange={(m) => set({ mode: m === "live" ? undefined : m })} options={[{ value: "live", label: <><Radio />{tx("Live")}</> }, { value: "history", label: <><History />{tx("History")}</> }, { value: "replay", label: <><Play />{tx("Playback")}</> }]} />
         <UrlSearch placeholder={mode === "history" ? tx("Search all stored events") : tx("Search the events below")} className="w-64" />
         <MultiFilter param="type" label={tx("Type")} options={EVENT_GROUPS} />
         <MultiFilter param="severity" label={tx("Severity")} options={SEVERITIES} />
@@ -125,8 +126,8 @@ function Replay({ filters }: { filters: EventFilters }) {
 }
 
 function Player({ events, filters, cut }: { events: AmcEvent[]; filters: EventFilters; cut: boolean }) {
-  const [skip, setSkip] = useState(true);
-  const [speed, setSpeed] = useState("5");
+  const [skip, setSkip] = useStored("amc.live.shortenPauses", true);
+  const [speed, setSpeed] = useStored("amc.live.speed", "5");
   const [playing, setPlaying] = useState(true);
   const [pos, setPos] = useState(0);
   const offsets = useMemo(() => playbackOffsets(events.map((e) => Date.parse(e.timestamp)), skip ? 2000 : Infinity), [events, skip]);

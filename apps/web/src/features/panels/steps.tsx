@@ -1,6 +1,7 @@
-import { ArrowDown, Bot, ChevronsDownUp, ChevronsUpDown, CircleCheck, Hourglass, ListChecks, LoaderCircle, ShieldQuestionMark, User, X } from "lucide-react";
+import { ArrowDown, Bot, ChevronsDownUp, ChevronsUpDown, CircleCheck, Hourglass, ListChecks, LoaderCircle, ShieldCheck, ShieldQuestionMark, User, X } from "lucide-react";
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import type { AmcEvent, ToolCall } from "@/api/types";
+import type { AmcEvent, PermissionChange, ToolCall } from "@/api/types";
+import { PermissionEntry, type PermissionLog } from "../tasks/permission-log";
 import { useApprovals, useEvents, useGraph, useToolCalls } from "@/api/queries";
 import { CopyButton } from "@/components/layout";
 import { Md } from "@/components/markdown";
@@ -21,7 +22,7 @@ import { useSupervisor } from "../team/use-supervisor";
 type Scope = { session_id?: string; task_id?: string };
 /** What the page knows about the work as a whole. */
 export type Phase = "waiting" | "live" | "idle" | "over";
-type Item = { at: string; key: string } & ({ call: ToolCall; n?: number } | { say: AmcEvent });
+type Item = { at: string; key: string } & ({ call: ToolCall; n?: number } | { say: AmcEvent } | { change: PermissionChange });
 
 const text = (v: unknown): string | undefined => (typeof v === "string" && v.trim() ? v : undefined);
 const file = (p: string | undefined) => p?.split(/[\\/]/).slice(-2).join("/");
@@ -70,7 +71,7 @@ function Box({ label, value, tone, note, rich }: { label: string; value: string 
           <CopyButton text={value} />
         </span>}
       </div>
-      {value ? <div ref={ref} role="group" tabIndex={long && !all ? 0 : undefined} aria-label={label} className={cn("px-2.5 py-1.5 [overflow-wrap:anywhere]", !rich && "mono whitespace-pre-wrap", !all && (rich ? "max-h-72 overflow-auto" : "max-h-36 overflow-auto"), tone === "err" && "text-err")}>{rich ? <Md text={value} /> : value}</div>
+      {value ? <div ref={ref} role="group" tabIndex={long && !all ? 0 : undefined} aria-label={label} className={cn("px-2.5 py-1.5 [overflow-wrap:anywhere]", !rich && "mono whitespace-pre-wrap", !all && (rich ? "max-h-[max(18rem,50vh)] overflow-auto" : "max-h-[max(9rem,30vh)] overflow-auto"), tone === "err" && "text-err")}>{rich ? <Md text={value} /> : value}</div>
         : null}
     </div>
   );
@@ -135,7 +136,7 @@ const Say = memo(function Say({ e, agent, last }: { e: AmcEvent; agent?: string;
 });
 
 /** Everything an agent said and did, in order, with what went in and what came out. */
-export function StepsPanel({ scope, phase, agent, onAgent, footer, asks = true }: { /** False when the questions of the agent are in view elsewhere. */ asks?: boolean; scope: Scope; phase: Phase; agent?: string; onAgent?: (id: string | undefined) => void; footer?: ReactNode }) {
+export function StepsPanel({ scope, phase, agent, onAgent, footer, asks = true, permissions }: { /** Changes of the permission mode of the task. They are of no single agent. */ permissions?: PermissionLog; /** False when the questions of the agent are in view elsewhere. */ asks?: boolean; scope: Scope; phase: Phase; agent?: string; onAgent?: (id: string | undefined) => void; footer?: ReactNode }) {
   const calls = useToolCalls({ ...scope, agent_id: agent });
   const says = useEvents({ ...scope, agent_id: agent, type: "message.*" });
   const pending = useApprovals({ ...scope, status: "PENDING" });
@@ -156,9 +157,10 @@ export function StepsPanel({ scope, phase, agent, onAgent, footer, asks = true }
     // Two lists that end at different times: nothing older than the shorter one is shown yet.
     const oldest = (l: Item[]) => l.reduce((m, x) => (x.at < m ? x.at : m), "9");
     const from = [calls.hasNextPage ? oldest(c) : "", says.hasNextPage ? oldest(s) : ""].sort().at(-1) ?? "";
+    const p = agent ? [] : (permissions?.items ?? []).map((change): Item => ({ at: change.requested_at, key: change.id, change }));
     let n = 0;
-    return [...c, ...s].filter((x) => x.at >= from).sort((a, b) => a.at.localeCompare(b.at)).map((x) => ("call" in x && !more ? { ...x, n: ++n } : x));
-  }, [calls.rows, says.rows, calls.hasNextPage, says.hasNextPage, more]);
+    return [...c, ...s, ...p].filter((x) => x.at >= from).sort((a, b) => (permissions?.items.length ? Date.parse(a.at) - Date.parse(b.at) : a.at.localeCompare(b.at))).map((x) => ("call" in x && !more ? { ...x, n: ++n } : x));
+  }, [calls.rows, says.rows, calls.hasNextPage, says.hasNextPage, more, permissions?.items, agent]);
 
   const running = calls.rows.filter((c) => c.status === "RUNNING");
   const failed = calls.rows.filter((c) => c.status === "FAILED").length;
@@ -179,7 +181,7 @@ export function StepsPanel({ scope, phase, agent, onAgent, footer, asks = true }
         <div role="status" className="flex min-w-0 flex-1 items-center gap-2 [&_svg]:size-4 [&_svg]:shrink-0">
           {asked.length ? <><ShieldQuestionMark className="text-warn" /><span className="font-medium">{tx("The agent waits for your permission")}</span></>
             : phase === "waiting" ? <><Hourglass className="text-ink-3" /><span>{tx("Waiting for the machine to start the agent")}</span></>
-            : live && now ? <><LoaderCircle className="animate-spin text-run motion-reduce:animate-none" /><span className="truncate"><span className="font-medium">{tx("Now:")}</span> {stepTitle(now)}</span><span className="text-ink-3"><Duration from={now.started_at} running /></span></>
+            : live && now ? <><LoaderCircle className="animate-spin text-run motion-reduce:animate-none" /><span className="min-w-0 [overflow-wrap:anywhere]"><span className="font-medium">{tx("Now:")}</span> {stepTitle(now)}</span><span className="text-ink-3"><Duration from={now.started_at} running /></span></>
             : live ? <><LoaderCircle className="animate-spin text-run motion-reduce:animate-none" /><span>{tx("The agent is working. No step is running at this moment.")}</span></>
             : phase === "idle" ? <><Hourglass className="text-ink-3" /><span>{tx("The agent finished its turn and waits for the next message")}</span></>
             : <><CircleCheck className="text-ink-3" /><span>{tx("Not running")}</span></>}
@@ -191,12 +193,14 @@ export function StepsPanel({ scope, phase, agent, onAgent, footer, asks = true }
       </div>
       <div ref={box} className="relative min-h-0 flex-1 overflow-y-auto px-4 pt-4"
         onScroll={(e) => { const el = e.currentTarget; const end = el.scrollHeight - el.scrollTop - el.clientHeight < 80; stick.current = end && live; setAway(!end); }}>
-        <div className="max-w-240">
+        <div className="max-w-400 [--md-width:104ch]">
           {more && <div className="pb-4 text-center"><Button size="sm" disabled={calls.isFetchingNextPage || says.isFetchingNextPage} onClick={() => { stick.current = false; if (calls.hasNextPage) void calls.fetchNextPage(); if (says.hasNextPage) void says.fetchNextPage(); }}>{tx("Load earlier steps")}</Button></div>}
           {!items.length && !asked.length && <Empty icon={ListChecks} title={tx("No steps yet")}>{live ? tx("What the agent says and does appears here as it happens.") : tx("Nothing was recorded for this work.")}</Empty>}
           <ol key={String(brief)} aria-label={tx("Steps")}>
             {items.map((x, i) => "call" in x
               ? <Step key={x.key} c={x.call} n={x.n} agent={agents.get(x.call.agent_id)} brief={brief} last={i === items.length - 1} />
+              : "change" in x
+              ? <Row key={x.key} last={i === items.length - 1} icon={<ShieldCheck className="text-ink-2" />}><PermissionEntry c={x.change} modes={permissions?.modes ?? []} /></Row>
               : <Say key={x.key} e={x.say} agent={x.say.agent_id ? agents.get(x.say.agent_id) : undefined} last={i === items.length - 1} />)}
           </ol>
           {asks && asked.length > 0 && <div className="space-y-3 pb-4">{asked.map((a) => <ApprovalCard key={a.id} a={a} hideTask />)}</div>}

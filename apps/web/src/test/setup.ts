@@ -5,7 +5,12 @@ import { afterEach } from "vitest";
 // "make check" runs everything at once, so a page may need longer than the default second.
 configure({ asyncUtilTimeout: 4000 });
 
-afterEach(cleanup);
+// A page keeps what a person chose in localStorage, which must not reach the next test. Unmounting comes first: it may write.
+afterEach(() => {
+  cleanup();
+  localStorage.clear();
+  localStorage.setItem("amc.lang", "en");
+});
 
 // What jsdom lacks and the components need.
 class NoopObserver {

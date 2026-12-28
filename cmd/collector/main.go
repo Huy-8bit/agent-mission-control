@@ -14,13 +14,17 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 	"time"
 
 	"missioncontrol/internal/collector"
 	"missioncontrol/internal/collector/ipc"
+	"missioncontrol/internal/disk"
 	"missioncontrol/providers/claudecode"
+	"missioncontrol/providers/codex"
 	"missioncontrol/providers/contracts"
 	"missioncontrol/providers/mock"
 )
@@ -33,6 +37,9 @@ const usage = `Usage: amc-collector <command> [flags]
   run                               observe and deliver until stopped
   status                            show the state of the running collector
   import --hours N                  read old sessions from the local logs
+  plugin list                       show the plugins of this machine
+  plugin approve [--allow A,B] NAME look at a plugin and allow it, in a terminal
+  plugin remove NAME                delete a plugin with its settings and secrets
 
 All commands accept --config PATH (or AMC_CONFIG).
 The token can also come from AMC_TOKEN, or from stdin with --token -.
@@ -58,6 +65,8 @@ func main() {
 		err = status(ctx, args)
 	case "import":
 		err = importHistory(ctx, args)
+	case "plugin":
+		err = plugins(ctx, args)
 	case "version", "--version":
 		fmt.Println(collector.Version)
 	case "help", "-h", "--help":
@@ -104,6 +113,7 @@ func initialize(args []string) error {
 	}
 	c := collector.DefaultConfig()
 	c.Providers[claudecode.ID] = json.RawMessage(`{"enabled":true}`)
+	c.Providers[codex.ID] = json.RawMessage(`{"enabled":true}`)
 	c.Providers[mock.ID] = json.RawMessage(`{"enabled":false}`)
 	b, err := os.ReadFile(path)
 	switch {
@@ -132,7 +142,8 @@ func initialize(args []string) error {
 	return nil
 }
 
-func open(config string, log *slog.Logger) (*collector.Daemon, error) {
+// open makes the daemon. Only "run" gives it a power system.
+func open(config string, log *slog.Logger, power collector.PowerSystem) (*collector.Daemon, error) {
 	path, err := collector.ConfigPath(config)
 	if err != nil {
 		return nil, err
@@ -156,6 +167,13 @@ func open(config string, log *slog.Logger) (*collector.Daemon, error) {
 	if cc != nil {
 		list = append(list, cc)
 	}
+	cx, err := codex.New(c.Providers[codex.ID], state)
+	if err != nil {
+		return nil, err
+	}
+	if cx != nil {
+		list = append(list, cx)
+	}
 	mk, err := mock.New(c.Providers[mock.ID])
 	if err != nil {
 		return nil, err
@@ -163,13 +181,30 @@ func open(config string, log *slog.Logger) (*collector.Daemon, error) {
 	if mk != nil {
 		list = append(list, mk)
 	}
+	builtin := []string{claudecode.ID, codex.ID, mock.ID}
 	for id := range c.Providers {
-		if id != claudecode.ID && id != mock.ID {
+		if !slices.Contains(builtin, id) {
 			log.Warn("the configuration names an unknown provider", "provider", id)
 		}
 	}
-	return collector.New(collector.Options{Config: c, StateDir: state, Adapters: list, Reserved: []string{claudecode.ID, mock.ID}, Log: log, ConfigPath: path})
+	opt := collector.Options{Config: c, StateDir: state, Adapters: list, Reserved: builtin, Log: log, ConfigPath: path, Power: power,
+		Instructions: append(claudecode.InstructionFiles(), codex.InstructionFiles()...)}
+	if noWindows != nil {
+		noWindows(&opt)
+	}
+	d, err := collector.New(opt)
+	if err != nil {
+		return nil, err
+	}
+	if err := disk.UseTemp(filepath.Join(state, "tmp")); err != nil { // New holds the lock of the folder
+		return nil, errors.Join(err, d.Close())
+	}
+	return d, nil
 }
+
+// noWindows is nil in every program that people get. Only the end-to-end tests build the
+// collector with the tag amc_e2e, which replaces the windows of the system.
+var noWindows func(*collector.Options)
 
 func logger(level string) (*slog.Logger, error) {
 	var l slog.Level
@@ -189,7 +224,7 @@ func run(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
-	d, err := open(*config, log)
+	d, err := open(*config, log, collector.SystemPower())
 	if err != nil {
 		return err
 	}
@@ -277,7 +312,7 @@ func importHistory(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
-	d, err := open(*config, log)
+	d, err := open(*config, log, nil)
 	if err != nil {
 		return err
 	}
@@ -291,4 +326,91 @@ func importHistory(ctx context.Context, args []string) error {
 	}
 	fmt.Println("Imported and delivered.")
 	return nil
+}
+
+// plugins looks after the plugins without the web app, for a machine without a window.
+func plugins(ctx context.Context, args []string) error {
+	if len(args) == 0 {
+		return errors.New("use: plugin list, plugin approve [--allow A,B] NAME, or plugin remove NAME")
+	}
+	f, _ := flags("plugin " + args[0])
+	allow := f.String("allow", "", "with approve: read-only tools that run without a question, with commas; - for none")
+	if err := f.Parse(args[1:]); err != nil {
+		return err
+	}
+	state, err := ipc.StateDir()
+	if err != nil {
+		return err
+	}
+	one := func() error {
+		if f.NArg() != 1 {
+			return errors.New("name one plugin; see amc-collector plugin list")
+		}
+		if os.Getenv(ipc.EnvExecutionID) != "" {
+			return errors.New("a task cannot do that; use your own terminal")
+		}
+		return nil
+	}
+	switch args[0] {
+	case "list":
+		list, err := collector.ListPlugins(state)
+		if err != nil {
+			return err
+		}
+		if len(list) == 0 {
+			fmt.Println("No plugin is installed on this machine.")
+		}
+		for _, p := range list {
+			fmt.Printf("%-24s %-12s %-12s %s  %s\n", p.Key, p.Version, p.Status, p.Digest[:12], p.Reason)
+		}
+		return nil
+	case "approve":
+		if err := one(); err != nil {
+			return err
+		}
+		tty, err := terminal()
+		if err != nil {
+			return err
+		}
+		defer tty.Close()
+		var tools []string
+		switch *allow {
+		case "":
+		case "-":
+			tools = []string{}
+		default:
+			tools = strings.Split(*allow, ",")
+		}
+		language := "en"
+		if strings.HasPrefix(os.Getenv("LANG"), "vi") {
+			language = "vi"
+		}
+		return collector.ApprovePlugin(state, f.Arg(0), tools, language, tty, tty)
+	case "remove":
+		if err := one(); err != nil {
+			return err
+		}
+		if err := collector.RemovePlugin(ctx, state, f.Arg(0)); err != nil {
+			return err
+		}
+		fmt.Println("Removed. Press Check on the plugin page to see it there.")
+		return nil
+	}
+	return fmt.Errorf("unknown command: plugin %s", args[0])
+}
+
+// terminal opens the terminal of this program. A pipe or a file as input is refused, so
+// that a script does not answer by accident.
+func terminal() (*os.File, error) {
+	refused := errors.New("an approval needs a person at a terminal")
+	for _, f := range []*os.File{os.Stdin, os.Stdout} {
+		if st, err := f.Stat(); err != nil || st.Mode()&os.ModeCharDevice == 0 {
+			return nil, refused
+		}
+	}
+	tty, err := os.OpenFile("/dev/tty", os.O_RDWR, 0)
+	if err != nil {
+		return nil, refused
+	}
+	return tty, nil
 }

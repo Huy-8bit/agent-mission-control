@@ -100,7 +100,10 @@ export function ExecConfigDialog({ task, run, onClose }: { task: TaskDetail; run
     setTried(true);
     if (Object.keys(validateExec(x, targets, !!run)).length) return;
     try {
-      await patch.mutateAsync({ id: task.id, body: { exec_config: { ...task.exec_config, ...toExecConfig({ ...x, team: choice }) } } });
+      const next = toExecConfig({ ...x, team: choice });
+      // Limits that the form does not show are of the provider too, and do not move to another one.
+      const moved = !!next && next.provider !== task.exec_config?.provider;
+      await patch.mutateAsync({ id: task.id, body: { exec_config: { ...task.exec_config, ...(moved && { allowed_tools: undefined, max_turns: undefined }), ...next } } });
       if (run) await start.mutateAsync(task.id);
       onClose();
     } catch {

@@ -13,6 +13,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
+	"missioncontrol/internal/event"
 	"missioncontrol/internal/picture"
 	"missioncontrol/internal/task"
 	"missioncontrol/providers/contracts"
@@ -40,6 +41,7 @@ type (
 		until   time.Time
 		next    time.Time
 		text    string
+		change  uuid.UUID // of the permissions; then the message waits for what became of it
 	}
 	// tgAsk says that the bot asked for words: for the agent of a task, or for a new task.
 	tgAsk struct {
@@ -53,8 +55,11 @@ type (
 		ID      string     `json:"id"` // in the buttons, so that those of an older draft do nothing
 		Text    string     `json:"text"`
 		Project *uuid.UUID `json:"project,omitempty"`
-		Mode    string     `json:"mode,omitempty"` // empty: the most careful one
-		Team    string     `json:"team,omitempty"` // lead or solo; empty: the server decides
+		// Provider is set as soon as a screen shows it, so what runs is what was seen.
+		Provider string `json:"provider,omitempty"`
+		Model    string `json:"model,omitempty"` // empty: the default of the tool
+		Mode     string `json:"mode,omitempty"`  // empty: the most careful one
+		Team     string `json:"team,omitempty"`  // lead or solo; empty: the server decides
 	}
 )
 
@@ -213,6 +218,29 @@ func (b *telegram) screen(ctx context.Context, verb, rest string, m *tgMessage) 
 		return true, b.inbox(ctx, m.ID, page)
 	case "G":
 		return true, b.usage(ctx, m.ID)
+	case "j", "J", "S": // a power action
+		id, err := uuid.Parse(arg)
+		switch {
+		case verb == "S":
+			return true, b.powerDo(ctx, m.ID, arg)
+		case verb == "J":
+			if id, err = uuid.Parse(tail); err != nil {
+				return true, nil
+			}
+			return true, b.powerAsk(ctx, m.ID, id, arg, "")
+		case verb == "j" && arg == "":
+			return true, b.computers(ctx, m.ID, page)
+		case err != nil:
+			return true, nil
+		case tail == "no":
+			if err := b.change(ctx, func(x *tgState) { x.Power = nil }); err != nil {
+				return true, err
+			}
+			return true, b.computer(ctx, m.ID, id, "👌 "+b.say("Không làm gì cả.", "Nothing was done."))
+		}
+		return true, b.computer(ctx, m.ID, id, "")
+	case "B", "b", "T", "Y": // a plugin
+		return true, b.plugScreen(ctx, m.ID, verb, arg, tail)
 	case "P":
 		if picture.IsPage(arg) {
 			return true, b.photograph(ctx, arg)
@@ -223,6 +251,8 @@ func (b *telegram) screen(ctx context.Context, verb, rest string, m *tgMessage) 
 			return true, err
 		}
 		return true, b.send(ctx, "💬 "+b.say("Đã mở cuộc trò chuyện mới. Bạn muốn làm gì?", "A new conversation. What do you want to do?"), nil)
+	case "o", "a":
+		return true, b.permit(ctx, m.ID, verb, arg, tail)
 	case "N":
 		return true, b.compose(ctx, m, "")
 	case "D":
@@ -249,10 +279,18 @@ func (b *telegram) screen(ctx context.Context, verb, rest string, m *tgMessage) 
 			return true, err
 		}
 		return true, b.question(ctx, m, &id, "✍️ "+b.say("Viết tin cho agent của việc:", "Write to the agent of:")+"\n"+strong(x.Title)+b.footer(id))
+	case "v":
+		return true, b.permissions(ctx, m.ID, id, "")
+	case "z":
+		c, err := b.readChange(ctx, id)
+		if err != nil {
+			return true, err
+		}
+		return true, b.changed(ctx, m.ID, c)
 	case "d":
-		return true, b.approval(ctx, m.ID, id)
+		return true, b.approval(ctx, m.ID, id, "")
 	case "y", "n":
-		return true, b.decided(ctx, m.ID, id, verb == "y")
+		return true, b.decided(ctx, m.ID, id, verb == "y", tail)
 	case "c", "g", "e", "s":
 		return true, b.act(ctx, m.ID, verb, id)
 	}
@@ -294,7 +332,8 @@ func (b *telegram) menu(ctx context.Context, at int64) error {
 		{{"📋 " + b.say("Công việc", "Tasks"), "l:" + listOpen}, {"📥 " + b.say("Hộp thư", "Inbox"), "i:0"}},
 		{{"➕ " + b.say("Task mới", "New task"), "N:"}, {"🖼 " + b.say("Ảnh trang", "Picture"), "P:"}},
 		{{"💬 " + b.say("Trò chuyện mới", "New chat"), "k:"}, {"⬆️ " + b.say("Bản mới", "Update"), "u:" + uuid.Nil.String()}},
-		{{"📊 " + b.say("Hạn mức", "Usage"), "G:"}, {"❓ " + b.say("Cách dùng", "Help"), "H:"}},
+		{{"📊 " + b.say("Hạn mức", "Usage"), "G:"}, {"💻 " + b.say("Máy tính", "Computers"), "j:"}},
+		{{"🧩 " + b.say("Plugin", "Plugins"), "B:"}, {"❓ " + b.say("Cách dùng", "Help"), "H:"}},
 	})
 	return err
 }
@@ -305,9 +344,11 @@ func (b *telegram) help(ctx context.Context, at int64) error {
 💬 Cứ nhắn để hỏi hoặc giao việc. Trước khi thay đổi gì, tôi hỏi bạn bằng nút.
 ↩️ Trả lời (reply) tin của một task để nhắn cho agent của nó.
 
-📋 /tasks: việc đang chạy, đang chờ; dừng, chạy tiếp, xem kết quả
+📋 /tasks: việc đang chạy, đang chờ; dừng, chạy tiếp, xem kết quả, đổi quyền
 📥 /inbox: việc cần bạn, duyệt quyền
 📊 /usage: hạn mức của gói, đã dùng và còn lại
+💻 /may: máy tính đang chạy gì; cho ngủ, khởi động lại, tắt máy
+🧩 /plugins: plugin đang có, bật hoặc tắt
 ➕ /giao: tạo task, chọn dự án và quyền bằng nút
 🖼 /anh: ảnh trang Hôm nay (có dữ liệu thật)
 💬 /moi: cuộc trò chuyện mới
@@ -320,9 +361,11 @@ Trong kênh, chỉ cần đăng bài. Trong nhóm, bot thường chỉ thấy l�
 💬 Just write to ask something or to give work. Before I change anything, I ask you with buttons.
 ↩️ Reply to the message of a task to write to its agent.
 
-📋 /tasks: what runs and waits; stop, continue, see the result
+📋 /tasks: what runs and waits; stop, continue, see the result, change the permissions
 📥 /inbox: what needs you, permissions
 📊 /usage: limits of the plan, used and left
+💻 /may: what runs on the computers; sleep, restart, shut down
+🧩 /plugins: the plugins; switch one on or off
 ➕ /giao: new task, with buttons for the project and the permissions
 🖼 /anh: a picture of the overview (real data)
 💬 /moi: new conversation
@@ -494,23 +537,47 @@ type tgApproval struct {
 	Tool, Action, Title string
 	Open                bool
 	Mine                bool // of the assistant
+	Withdrawn           bool // taken back, as the permission mode changed
+	Input               map[string]any
+	Run                 uuid.UUID // that asks
 }
 
 func (b *telegram) readApproval(ctx context.Context, id uuid.UUID) (x tgApproval, err error) {
-	err = b.s.pool.QueryRow(ctx, `SELECT v.tool_name, coalesce(v.action, ''), coalesce(v.task_title, ''), v.status = 'PENDING' AND v.decidable, coalesce(t.assistant, false) FROM v_approvals v LEFT JOIN tasks t ON t.id = v.task_id WHERE v.id = $1`, id).
-		Scan(&x.Tool, &x.Action, &x.Title, &x.Open, &x.Mine)
+	err = b.s.pool.QueryRow(ctx, `SELECT v.tool_name, coalesce(v.action, ''), coalesce(v.task_title, ''), v.status = 'PENDING' AND v.decidable, coalesce(t.assistant, false), v.input, v.status = $2, coalesce(v.execution_id, $3) FROM v_approvals v LEFT JOIN tasks t ON t.id = v.task_id WHERE v.id = $1`, id, event.ApprovalWithdrawn, uuid.Nil).
+		Scan(&x.Tool, &x.Action, &x.Title, &x.Open, &x.Mine, &x.Input, &x.Withdrawn, &x.Run)
 	return x, err
 }
 
+// chosen names who would do a task that the assistant asks to create. The action of the
+// request holds only the description, so without this the person cannot see it.
+func (b *telegram) chosen(tool string, input map[string]any) string {
+	if tool != "mcp__mission-control__create_task" {
+		return ""
+	}
+	var s string
+	for _, f := range [][3]string{{"provider", "Công cụ AI", "AI tool"}, {"model", "Model", "Model"}, {"permission_mode", "Quyền", "Permissions"}} {
+		if v, _ := input[f[0]].(string); v != "" {
+			s += b.say(f[1], f[2]) + ": " + strong(cut(v, 80)) + "\n"
+		}
+	}
+	return s
+}
+
 // approval shows what exactly an agent wants to do.
-func (b *telegram) approval(ctx context.Context, at int64, id uuid.UUID) error {
+func (b *telegram) approval(ctx context.Context, at int64, id uuid.UUID, note string) error {
 	x, err := b.readApproval(ctx, id)
 	if err != nil {
 		return err
 	}
-	text, keys := "🔐 "+b.say("Xin phép dùng %s", "Asks to use %s", strong(x.Tool))+"\n"+lit(cut(x.Title, 90))+"\n\n"+b.exactly(x.Action), [][]tgButton{}
+	what, err := b.wanted(ctx, x)
+	if err != nil {
+		return err
+	}
+	text, keys := note+"🔐 "+b.say("Xin phép dùng %s", "Asks to use %s", strong(x.Tool))+"\n"+lit(cut(x.Title, 90))+"\n\n"+what, [][]tgButton{}
 	if x.Open {
-		keys = b.decide(id)
+		keys = b.decideOn(id, x)
+	} else if x.Withdrawn {
+		text += "\n" + b.withdrawn()
 	} else {
 		text += "\n" + b.say("Không trả lời được ở đây nữa: đã có câu trả lời hoặc đã hết hạn.", "It cannot be answered here any more: it is resolved or expired.")
 	}
@@ -518,10 +585,25 @@ func (b *telegram) approval(ctx context.Context, at int64, id uuid.UUID) error {
 	return err
 }
 
-func (b *telegram) decided(ctx context.Context, at int64, id uuid.UUID, yes bool) error {
+func (b *telegram) decided(ctx context.Context, at int64, id uuid.UUID, yes bool, stamp string) error {
 	x, err := b.readApproval(ctx, id)
 	if err != nil {
 		return err
+	}
+	what := code(cut(strings.TrimPrefix(x.Action, "mcp__mission-control__"), 200))
+	if x.power() {
+		if yes && x.Open && !freshYes(stamp) {
+			return b.approval(ctx, at, id, "⌛️ "+b.say("Tin này đã cũ nên lần bấm vừa rồi không được tính. Xem lại và bấm lần nữa nếu vẫn muốn.", "This message was old, so the press did not count. Look again, and press once more if you still want it.")+"\n\n")
+		}
+		if what, _, err = b.powerLine(ctx, x.Input); err != nil {
+			return err
+		}
+	} else if x.plugs() {
+		if line, _, err := b.plugWanted(ctx, x.Input); err != nil {
+			return err
+		} else if line != "" {
+			what = line
+		}
 	}
 	line, in := "✅ "+strong(b.say("Đã cho phép", "Allowed")), "approve"
 	if !yes {
@@ -533,13 +615,22 @@ func (b *telegram) decided(ctx context.Context, at int64, id uuid.UUID, yes bool
 			return err
 		}
 		line = "⚠️ " + b.reason(e.Message)
+		if now, err := b.readApproval(ctx, id); err != nil {
+			return err
+		} else if now.Withdrawn {
+			line = b.withdrawn()
+		}
 	}
 	text, keys := line+" · "+lit(x.Tool)+"\n"+lit(cut(x.Title, 90)), [][]tgButton{b.back(b.say("Hộp thư", "Inbox"), "i:0")}
 	if x.Mine { // the title is only the first question of the conversation
 		text, keys = line, nil
 	}
-	_, err = b.put(ctx, at, text+"\n"+code(cut(strings.TrimPrefix(x.Action, "mcp__mission-control__"), 200)), keys)
+	_, err = b.put(ctx, at, text+"\n"+what, keys)
 	return err
+}
+
+func (b *telegram) withdrawn() string {
+	return "↩️ " + b.say("Yêu cầu này đã được thu lại vì quyền của task đã đổi. Agent sẽ hỏi lại nếu cần.", "This request was taken back because the permission mode changed. The agent asks again if needed.")
 }
 
 // --- one task ---
@@ -661,9 +752,26 @@ func (b *telegram) buttons(x tgView) [][]tgButton {
 
 // card shows one task. The note says what has just happened.
 func (b *telegram) card(ctx context.Context, at int64, id uuid.UUID, note string) error {
-	x, err := b.read(ctx, id)
+	text, keys, err := b.cardOf(ctx, id, note)
 	if err != nil {
 		return err
+	}
+	_, err = b.put(ctx, at, text, keys)
+	return err
+}
+
+func (b *telegram) cardOf(ctx context.Context, id uuid.UUID, note string) (string, [][]tgButton, error) {
+	x, err := b.read(ctx, id)
+	if err != nil {
+		return "", nil, err
+	}
+	perm, err := b.s.permissionOf(ctx, id)
+	if err != nil {
+		return "", nil, err
+	}
+	keys := b.buttons(x)
+	if perm != nil && len(perm.Modes) > 1 {
+		keys = append(keys, []tgButton{{"🛡 " + b.say("Đổi quyền", "Permissions"), "v:" + id.String()}})
 	}
 	if note != "" {
 		note += "\n\n"
@@ -679,9 +787,8 @@ func (b *telegram) card(ctx context.Context, at int64, id uuid.UUID, note string
 	if m := deref(x.Mode); m != "" {
 		facts = append(facts, "🛡 "+lit(b.modeName(ctx, m)))
 	}
-	_, err = b.put(ctx, at, note+b.headline(x)+"\n\n"+strings.Join(facts, " · ")+b.footer(id),
-		append(b.buttons(x), []tgButton{{"⬅️ " + b.say("Công việc", "Tasks"), "l:" + listOpen}, {"🔄 " + b.say("Làm mới", "Refresh"), "t:" + id.String()}}))
-	return err
+	return note + b.headline(x) + "\n\n" + strings.Join(facts, " · ") + b.footer(id),
+		append(keys, []tgButton{{"⬅️ " + b.say("Công việc", "Tasks"), "l:" + listOpen}, {"🔄 " + b.say("Làm mới", "Refresh"), "t:" + id.String()}}), nil
 }
 
 // act changes a task and shows it again.
@@ -882,6 +989,23 @@ func (b *telegram) follow(ctx context.Context) error {
 		return nil
 	}
 	w.next = time.Now().Add(watchPause)
+	if w.change != uuid.Nil {
+		c, err := b.readChange(ctx, w.change)
+		if err == nil && c.Status == event.PermissionPending {
+			return nil
+		}
+		if err == nil {
+			err = b.changed(ctx, w.message, c)
+		}
+		b.watch = nil
+		if e := new(tgError); errors.As(err, &e) && e.Wait > 0 {
+			return err
+		}
+		if err != nil {
+			b.s.log.Debug("telegram: permissions", "error", err)
+		}
+		return nil
+	}
 	x, text, err := b.steps(ctx, w.task)
 	if err == nil && text != w.text {
 		w.text = text
@@ -927,7 +1051,7 @@ func (b *telegram) compose(ctx context.Context, m *tgMessage, text string) error
 func (b *telegram) words(ctx context.Context, text string) error {
 	d := &tgDraft{ID: uuid.NewString()[:8], Text: text}
 	if old := b.now().Draft; old != nil {
-		d.Project, d.Mode, d.Team = old.Project, old.Mode, old.Team
+		d.Project, d.Provider, d.Model, d.Mode, d.Team = old.Project, old.Provider, old.Model, old.Mode, old.Team
 	}
 	if d.Project == nil {
 		l, err := b.projects(ctx)
@@ -955,11 +1079,12 @@ type tgProject struct {
 	Name    string
 	Root    string
 	Machine *uuid.UUID
+	Model   string
 }
 
 // projects are those with a folder: an agent needs one to work in.
 func (b *telegram) projects(ctx context.Context) ([]tgProject, error) {
-	rows, err := b.s.pool.Query(ctx, `SELECT p.id, CASE WHEN count(*) OVER (PARTITION BY lower(p.name)) > 1 THEN p.name || ' · ' || w.name ELSE p.name END, p.root, p.machine_id
+	rows, err := b.s.pool.Query(ctx, `SELECT p.id, CASE WHEN count(*) OVER (PARTITION BY lower(p.name)) > 1 THEN p.name || ' · ' || w.name ELSE p.name END, p.root, p.machine_id, p.model
  FROM projects p JOIN workspaces w ON w.id = p.workspace_id AND w.archived_at IS NULL WHERE p.root IS NOT NULL ORDER BY lower(p.name), p.id`)
 	if err != nil {
 		return nil, err
@@ -977,8 +1102,105 @@ func (b *telegram) target(ctx context.Context, d *tgDraft) (p *tgProject, t *exe
 	if i < 0 {
 		return nil, nil, nil
 	}
-	t, err = b.s.pickTarget(ctx, l[i].Root, l[i].Machine, "")
+	t, err = b.s.pickTarget(ctx, l[i].Root, l[i].Machine, d.Provider)
 	return &l[i], t, err
+}
+
+// offers are the providers for a task of a project, each once: those that can work now, and
+// those that cannot with the reason. Simulated ones are left out when a real one can work.
+func (b *telegram) offers(ctx context.Context, p *tgProject) (ready, not []execTarget, err error) {
+	all, err := b.s.execTargets(ctx)
+	if err != nil {
+		return nil, nil, err
+	}
+	seen := map[string]bool{}
+	for _, x := range all {
+		if p.Machine != nil && x.MachineID != *p.Machine || seen[x.Provider] {
+			continue
+		}
+		seen[x.Provider] = true
+		t, err := b.s.pickTarget(ctx, p.Root, p.Machine, x.Provider)
+		if e := new(apiError); errors.As(err, &e) {
+			x.Reason = e.Message
+			not = append(not, x)
+		} else if err != nil {
+			return nil, nil, err
+		} else {
+			ready = append(ready, *t)
+		}
+	}
+	simulated := func(t execTarget) bool { return t.Simulated }
+	if slices.ContainsFunc(ready, func(t execTarget) bool { return !t.Simulated }) {
+		ready, not = slices.DeleteFunc(ready, simulated), slices.DeleteFunc(not, simulated)
+	}
+	return ready, not, nil
+}
+
+// unasked says what a provider without approvals does not do. Empty for one that asks.
+func (b *telegram) unasked(t *execTarget) string {
+	if t.Approvals {
+		return ""
+	}
+	s := "ℹ️ " + b.say("Công cụ này không hỏi bạn từng bước khi đang chạy, nên không có gì để duyệt từ Telegram.", "This tool does not ask you step by step during a run, so there is nothing to approve from Telegram.")
+	if !slices.ContainsFunc(t.Modes, func(m contracts.ExecutionMode) bool { return m.ID == "auto" }) {
+		s += " " + b.say("Nó cũng không có chế độ tự động (auto).", "It has no automatic mode either.")
+	}
+	return s
+}
+
+// providers lets the person choose who does a new task.
+func (b *telegram) providers(ctx context.Context, at int64, d *tgDraft, ready, not []execTarget, note string) error {
+	key := func(text, do string) tgButton { return tgButton{text, "D:" + d.ID + ":" + do} }
+	text := "🤖 " + strong(b.say("Dùng công cụ AI nào?", "Which AI tool?")) + "\n\n" + lit(cut(d.Text, 200)) + "\n"
+	var keys [][]tgButton
+	for _, t := range ready {
+		if len(t.Provider) > 48 { // it does not fit into a button
+			continue
+		}
+		name := first(t.Name, t.Provider)
+		text += "\n• " + strong(name)
+		if s := b.unasked(&t); s != "" {
+			text += "\n      " + s
+		}
+		keys = append(keys, []tgButton{key(cut(name, 50), "V:"+t.Provider)})
+	}
+	for _, t := range not {
+		text += "\n⏸ " + strong(first(t.Name, t.Provider)) + ": " + lit(b.reason(t.Reason))
+	}
+	if note != "" {
+		text += "\n\n" + note
+	}
+	last := []tgButton{key("📁 "+b.say("Đổi dự án", "Project"), "p")}
+	if d.Provider != "" {
+		last = append(last, key("⬅️ "+b.say("Quay lại", "Back"), ""))
+	}
+	_, err := b.put(ctx, at, text, append(keys, last, []tgButton{key("✖️ "+b.say("Bỏ", "Discard"), "x")}))
+	return err
+}
+
+// models lets the person choose among the models of the chosen provider.
+func (b *telegram) models(ctx context.Context, at int64, d *tgDraft) error {
+	_, t, err := b.target(ctx, d)
+	if e := new(apiError); errors.As(err, &e) {
+		return b.preview(ctx, at, d, "")
+	} else if err != nil {
+		return err
+	}
+	if t == nil {
+		return b.choose(ctx, at, d, 0)
+	}
+	key := func(text, do string) tgButton { return tgButton{text, "D:" + d.ID + ":" + do} }
+	keys := [][]tgButton{{key(b.say("Tự động", "Automatic"), "O:")}}
+	for _, m := range t.Models {
+		if len(m.ID) > 48 { // it does not fit into a button
+			continue
+		}
+		keys = append(keys, []tgButton{key(cut(first(m.Name, m.ID), 50), "O:"+m.ID)})
+	}
+	_, err = b.put(ctx, at, "🧠 "+strong(b.say("Dùng model nào?", "Which model?"))+"\n"+lit(first(t.Name, t.Provider))+"\n\n"+
+		b.say("Tự động: model của dự án; nếu dự án không chọn thì model mạnh cho agent chính, còn một agent dùng model mặc định của công cụ.", "Automatic: the model of the project; without one, a strong model for a main agent, and the tool's default for a single agent."),
+		append(keys, []tgButton{key("⬅️ "+b.say("Quay lại", "Back"), "")}))
+	return err
 }
 
 // tgModes are the texts of the usual modes. The names come from the provider; others are shown as they are.
@@ -988,6 +1210,10 @@ var tgModes = map[string]string{
 	"Plan only": "Chỉ đọc và lập kế hoạch", "The agent reads and plans, and does not change files": "Agent chỉ đọc và lên kế hoạch, không sửa tệp",
 	"Do not ask": "Không hỏi", "Actions that are not already allowed are refused": "Việc nào chưa được cho phép sẵn thì bị từ chối",
 	"Automatic": "Tự động", "The provider's own checks decide which actions may run": "Công cụ AI tự quyết định việc nào được chạy, không hỏi bạn",
+	"Read only": "Chỉ đọc",
+	"Commands run in a sandbox that can read files but not write them, without network": "Lệnh chạy trong sandbox đọc được tệp nhưng không ghi được, không có mạng",
+	"Edit in the folder": "Sửa trong thư mục",
+	"Commands and edits can write only in the working directory and in temporary folders, without network. Nothing is asked: the sandbox refuses the rest": "Lệnh và thao tác sửa chỉ ghi được trong thư mục làm việc và thư mục tạm, không có mạng. Không hỏi gì: sandbox từ chối phần còn lại",
 }
 
 func (b *telegram) mode(s string) string {
@@ -1011,11 +1237,44 @@ func tgTitle(text string) string {
 	return cut(strings.TrimSpace(strings.SplitN(text, "\n", 2)[0]), 90)
 }
 
+func (b *telegram) descriptor(ctx context.Context, t *execTarget) (d contracts.Descriptor, err error) {
+	err = b.s.pool.QueryRow(ctx, `SELECT descriptor FROM machine_providers WHERE machine_id = $1 AND provider = $2`, t.MachineID, t.Provider).Scan(&d)
+	return d, err
+}
+
 // canLead says whether the provider of a target can share work among workers.
 func (b *telegram) canLead(ctx context.Context, t *execTarget) (bool, error) {
-	var d contracts.Descriptor
-	err := b.s.pool.QueryRow(ctx, `SELECT descriptor FROM machine_providers WHERE machine_id = $1 AND provider = $2`, t.MachineID, t.Provider).Scan(&d)
+	d, err := b.descriptor(ctx, t)
 	return hasWorkers(d), err
+}
+
+// model names the model that a run of the draft would get, and why, by the same rules as the run.
+func (b *telegram) model(ctx context.Context, d *tgDraft, p *tgProject, t *execTarget) (string, error) {
+	desc, err := b.descriptor(ctx, t)
+	if err != nil {
+		return "", err
+	}
+	pick, err := modelPicker(ctx, b.s.pool, desc)
+	if err != nil {
+		return "", err
+	}
+	lead := hasWorkers(desc) && first(d.Team, teamFor(tgTitle(d.Text), d.Text, 0)) == teamLead
+	id := pick(runModel(d.Model, p.Model, lead))
+	if id == "" {
+		return b.say("Model mặc định của công cụ", "Default model of the tool"), nil
+	}
+	name := id
+	if i := slices.IndexFunc(t.Models, func(m contracts.Model) bool { return m.ID == id }); i >= 0 {
+		name = first(t.Models[i].Name, id)
+	}
+	switch {
+	case d.Model != "":
+	case p.Model != "":
+		name += b.say(" (theo dự án)", " (set by the project)")
+	case lead:
+		name += b.say(" (cho agent chính)", " (for the main agent)")
+	}
+	return name, nil
 }
 
 // who says who would do the work of a draft.
@@ -1043,12 +1302,44 @@ func (b *telegram) preview(ctx context.Context, at int64, d *tgDraft, note strin
 	if p == nil {
 		return b.choose(ctx, at, d, 0)
 	}
+	ready, not, err := b.offers(ctx, p)
+	if err != nil {
+		return err
+	}
+	if d.Provider == "" && len(ready) > 1 {
+		return b.providers(ctx, at, d, ready, not, note)
+	}
+	if d.Provider == "" && t != nil {
+		next := *d
+		next.Provider = t.Provider
+		if err := b.change(ctx, func(x *tgState) { x.Draft = &next }); err != nil {
+			return err
+		}
+		d = &next
+	}
 	if note != "" {
 		note = "\n\n" + note
 	}
 	key := func(text, do string) tgButton { return tgButton{text, "D:" + d.ID + ":" + do} }
 	text := "➕ " + strong(b.say("Task mới", "New task")) + "\n\n" + lit(cut(d.Text, 700)) + "\n\n📁 " + strong(p.Name)
 	keys := [][]tgButton{{key("📁 "+b.say("Đổi dự án", "Project"), "p"), key("✏️ "+b.say("Sửa yêu cầu", "Edit"), "t")}}
+	var choices []tgButton
+	if slices.ContainsFunc(ready, func(x execTarget) bool { return x.Provider != d.Provider }) {
+		choices = append(choices, key("🤖 "+b.say("Đổi công cụ AI", "AI tool"), "v"))
+	}
+	if t != nil && len(t.Models) > 0 {
+		choices = append(choices, key("🧠 "+b.say("Đổi model", "Model"), "o"))
+	}
+	if len(choices) > 0 {
+		keys = append([][]tgButton{choices}, keys...)
+	}
+	if t != nil {
+		model, err := b.model(ctx, d, p, t)
+		if err != nil {
+			return err
+		}
+		text += "\n🤖 " + strong(first(t.Name, t.Provider)) + " · " + lit(model)
+	}
 	if t != nil && len(t.Modes) > 0 {
 		i := max(0, slices.IndexFunc(t.Modes, func(m contracts.ExecutionMode) bool { return m.ID == d.Mode }))
 		text += "\n🛡 " + strong(b.mode(first(t.Modes[i].Name, t.Modes[i].ID)))
@@ -1064,6 +1355,9 @@ func (b *telegram) preview(ctx context.Context, at int64, d *tgDraft, note strin
 			keys = append([][]tgButton{{key("👥 "+b.say("Đổi người làm", "Who works"), "w")}}, keys...)
 		} else {
 			text += "\n👤 " + b.say("Một agent (công cụ này không có worker)", "One agent (this tool has no workers)")
+		}
+		if s := b.unasked(t); s != "" {
+			text += "\n" + s
 		}
 		keys = append([][]tgButton{{key("▶️ "+b.say("Tạo và chạy", "Create and run"), "go")}, {key("💾 "+b.say("Chỉ tạo", "Only create"), "save"), key("🛡 "+b.say("Đổi quyền", "Permissions"), "m")}}, keys...)
 	} else {
@@ -1112,6 +1406,8 @@ func (b *telegram) draft(ctx context.Context, m *tgMessage, id, rest string) err
 		}
 		return b.preview(ctx, m.ID, &next, note)
 	}
+	// Buttons of another provider or project, such as a second yes, must die with it.
+	renew := func() { next.ID = uuid.NewString()[:8] }
 	switch do {
 	case "p":
 		page, _ := strconv.Atoi(first(arg, "0"))
@@ -1121,7 +1417,42 @@ func (b *telegram) draft(ctx context.Context, m *tgMessage, id, rest string) err
 		if err != nil {
 			return nil
 		}
-		next.Project, next.Mode = &p, "" // a freer mode was meant for the other project
+		next.Project, next.Provider, next.Model, next.Mode = &p, "", "", "" // a freer mode was meant for the other project
+		renew()
+		return show("")
+	case "v", "V":
+		p, _, err := b.target(ctx, d)
+		if e := new(apiError); err != nil && !errors.As(err, &e) {
+			return err
+		}
+		if p == nil {
+			return b.choose(ctx, m.ID, d, 0)
+		}
+		ready, not, err := b.offers(ctx, p)
+		if err != nil {
+			return err
+		}
+		if do == "v" || !slices.ContainsFunc(ready, func(t execTarget) bool { return t.Provider == arg }) {
+			return b.providers(ctx, m.ID, d, ready, not, "")
+		}
+		if arg != d.Provider { // models and modes are those of one provider
+			next.Provider, next.Model, next.Mode = arg, "", ""
+			renew()
+		}
+		return show("")
+	case "o":
+		return b.models(ctx, m.ID, d)
+	case "O":
+		_, t, err := b.target(ctx, d)
+		if e := new(apiError); errors.As(err, &e) {
+			return show("")
+		} else if err != nil {
+			return err
+		}
+		if t != nil && arg != "" && !slices.ContainsFunc(t.Models, func(x contracts.Model) bool { return x.ID == arg }) {
+			return b.models(ctx, m.ID, d)
+		}
+		next.Model = arg
 		return show("")
 	case "t":
 		return b.question(ctx, m, nil, "✏️ "+b.say("Viết lại yêu cầu của task:", "Write the request again:"))
@@ -1146,7 +1477,9 @@ func (b *telegram) draft(ctx context.Context, m *tgMessage, id, rest string) err
 // one needs a second yes.
 func (b *telegram) modes(ctx context.Context, at int64, d *tgDraft, do, want string, choose func(string) error) error {
 	_, t, err := b.target(ctx, d)
-	if err != nil {
+	if e := new(apiError); errors.As(err, &e) {
+		return b.preview(ctx, at, d, "")
+	} else if err != nil {
 		return err
 	}
 	if t == nil {
@@ -1159,8 +1492,7 @@ func (b *telegram) modes(ctx context.Context, at int64, d *tgDraft, do, want str
 			return choose(want)
 		}
 		m := t.Modes[i]
-		_, err := b.put(ctx, at, "⚠️ "+b.say("Đổi quyền sang %s?", "Change the permissions to %s?", strong(b.mode(first(m.Name, m.ID))))+"\n\n"+lit(b.mode(m.Description))+"\n\n"+
-			b.say("Đây không phải chế độ cẩn thận nhất: agent có thể tự làm một số việc mà không hỏi bạn. Chỉ áp dụng cho task này.", "This is not the most careful mode: the agent may do some things without asking you. It is only for this task."),
+		_, err := b.put(ctx, at, b.warning(t, m),
 			[][]tgButton{{key("⚠️ "+b.say("Đồng ý dùng", "Yes, use it"), "A:"+m.ID)}, {key("🛡 "+b.say("Giữ chế độ cẩn thận nhất", "Keep the most careful one"), "M:"+t.Modes[0].ID)}})
 		return err
 	}
@@ -1177,28 +1509,49 @@ func (b *telegram) modes(ctx context.Context, at int64, d *tgDraft, do, want str
 		}
 		keys = append(keys, []tgButton{key(name, "M:"+m.ID)})
 	}
+	if s := b.unasked(t); s != "" {
+		text += "\n\n" + s
+	}
 	_, err = b.put(ctx, at, text, append(keys, back))
 	return err
 }
 
 func (b *telegram) create(ctx context.Context, at int64, d *tgDraft, run bool) error {
 	p, t, err := b.target(ctx, d)
-	if err != nil {
+	// reset drops a choice that is no longer offered and shows the draft again.
+	reset := func(drop func(*tgDraft), warning string) error {
+		next := *d
+		drop(&next)
+		if err := b.change(ctx, func(x *tgState) { x.Draft = &next }); err != nil {
+			return err
+		}
+		return b.preview(ctx, at, &next, "⚠️ "+warning)
+	}
+	if e := new(apiError); errors.As(err, &e) {
+		all, err := b.s.execTargets(ctx)
+		if err != nil {
+			return err
+		}
+		if d.Provider != "" && !slices.ContainsFunc(all, func(x execTarget) bool {
+			return x.Provider == d.Provider && (p.Machine == nil || x.MachineID == *p.Machine)
+		}) {
+			return reset(func(x *tgDraft) { x.ID, x.Provider, x.Model, x.Mode = uuid.NewString()[:8], "", "", "" }, b.say("Công cụ AI đã chọn không còn. Chưa tạo gì; xem lại rồi bấm tạo.", "The chosen AI tool is gone. Nothing was created; look again, then create."))
+		}
+		return b.preview(ctx, at, d, "") // it says why this one cannot work now
+	} else if err != nil {
 		return err
 	}
-	if p == nil || len(t.Modes) == 0 {
+	if p == nil || d.Provider == "" || len(t.Modes) == 0 {
 		return b.preview(ctx, at, d, "")
+	}
+	if d.Model != "" && !slices.ContainsFunc(t.Models, func(m contracts.Model) bool { return m.ID == d.Model }) {
+		return reset(func(x *tgDraft) { x.Model = "" }, b.say("Model đã chọn không còn, nên đã về Tự động. Xem lại rồi bấm tạo.", "The chosen model is gone, so it is automatic now. Look again, then create."))
 	}
 	// Always named: the default of the workspace may be a freer one than what the message shows.
 	mode := t.Modes[0].ID
 	if d.Mode != "" {
 		if !slices.ContainsFunc(t.Modes, func(m contracts.ExecutionMode) bool { return m.ID == d.Mode }) {
-			next := *d
-			next.Mode = ""
-			if err := b.change(ctx, func(x *tgState) { x.Draft = &next }); err != nil {
-				return err
-			}
-			return b.preview(ctx, at, &next, "⚠️ "+b.say("Quyền đã chọn không còn, nên đã về mức cẩn thận nhất. Xem lại rồi bấm tạo.", "The chosen mode is gone, so the most careful one is set. Look again, then create."))
+			return reset(func(x *tgDraft) { x.Mode = "" }, b.say("Quyền đã chọn không còn, nên đã về mức cẩn thận nhất. Xem lại rồi bấm tạo.", "The chosen mode is gone, so the most careful one is set. Look again, then create."))
 		}
 		mode = d.Mode
 	}
@@ -1216,7 +1569,7 @@ func (b *telegram) create(ctx context.Context, at int64, d *tgDraft, run bool) e
 	}
 	title := tgTitle(d.Text)
 	in := map[string]any{"title": title, "project_id": p.ID, "run": run,
-		"exec_config": execConfig{Provider: t.Provider, MachineID: &t.MachineID, Cwd: p.Root, PermissionMode: mode, Team: team}}
+		"exec_config": execConfig{Provider: t.Provider, MachineID: &t.MachineID, Cwd: p.Root, Model: d.Model, PermissionMode: mode, Team: team}}
 	if title != d.Text {
 		in["description"] = d.Text
 	}

@@ -1,6 +1,6 @@
 # Implementation status
 
-Updated 2026-12-26. **V2 has its own status: [v2/implementation-status.md](v2/implementation-status.md).** This page keeps the history of V1 and what was refused.
+Updated 2026-12-28. **V2 has its own status: [v2/implementation-status.md](v2/implementation-status.md).** This page keeps the history of V1 and what was refused.
 
 The user decided on 2026-12-25 to keep the code in a private GitHub repository. Commit and push only when the user asks.
 
@@ -14,6 +14,19 @@ The user decided on 2026-12-25 to keep the code in a private GitHub repository. 
 | 5 Hardening, retention, replay, benchmarks, packaging | Done, except the open checks below |
 | 6 Factory: chat, assignments, roles and models, knowledge, workflows | Built, and proven end to end with the **simulated** provider. The new options of the Claude CLI were tried alone, see below |
 | 7 Assistant, and continuing a run that stopped | Built. The assistant is proven with **real Claude** in a throwaway instance; the continue button only with sample data |
+| 8b Permission mode of a running task | Built. Claude Code takes it for managed runs and their sub-agents (measured with 2.1.358 through the control request `set_permission_mode`); Codex takes it from the next run (measured with 0.180.0-alpha.5.1); the mock supports all. See [provider-capabilities.md](provider-capabilities.md) |
+| 8c Power actions: sleep, shutdown, restart from the web app, the assistant and Telegram (`/may`) | Built on macOS, with a countdown and cancel. Automated tests use a fake system command. Real actions are not run by the agent: see *Try it for real* in [setup.md](setup.md) |
+| 8 Second provider: OpenAI Codex | Built. Runs through `codex exec`, observation from the session log. Measured with codex-cli 0.180.0-alpha.5.1 on macOS; see the Codex rows below and [adr 0007](adr/0007-codex-through-exec.md) |
+| 9 Documents and setup transfer: sources, check, upload or path, zip export and import, AI tidy with undo; setup file export and import with a preview | Built, and covered end to end with the **simulated** provider (`TestKnowledgeAndProfile` in `tests/e2e`, two installations). AI tidy also passed with **real Claude** (haiku) on six made-up documents, without any tool call: `AMC_TEST_CLAUDE=1 go test -run ClaudeTidy ./tests/e2e`. Web pages tested with the mocked API, and the main dialogs seen in headless Chrome at 1440 and 390 px; not tried: the pages against a real server, drag and drop, folder upload, the system folder window and screen readers. Codex cannot tidy. See [limitations](limitations.md) |
+
+## Plugins and knowledge of any size (2026-12-28)
+
+| Part | State |
+| --- | --- |
+| Plugins: check of zip and folder, store, approval, secrets, start in a run, server routes and copy, web page (English and Vietnamese), assistant and Telegram list and switch, samples | Built. Automated tests exist for each part; approval windows are replaced in the tests. Full run on 2026-12-28: all Go tests with the race detector, `tests/e2e` (with a plugin from import to removal), 367 web tests and 68 sample tests against fake services pass; the image starts read-only and moves a copy of a version 13 schema to 14 |
+| Knowledge without a size limit, with table of contents, search and reading in parts | Built. The tests of `internal/knowledge` and `internal/knowindex` passed. Limits: [limitations](limitations.md) |
+
+**Not tested with real systems:** no plugin in a real Claude Code or Codex run, no sample plugin against a real Jira, database or T24, not the approval window of the system, and not `/plugins` with the real Telegram. Migrations 0013 and 0014 are applied when the server starts; how to apply: [setup](setup.md#plugins).
 
 ## What was checked
 
@@ -40,6 +53,8 @@ The user decided on 2026-12-25 to keep the code in a private GitHub repository. 
 | Steps and formatted result in the browser, with the data of the real run and of a running session | pass, no console errors |
 | Vietnamese: every text of the interface has a translation, placeholders match | pass, automated |
 | Web app with sample data in a browser | every page at 1440 px, dark and light, under the content policy: no errors, no automated WCAG A/AA finding |
+| Codex CLI alone, codex-cli 0.180.0-alpha.5.1 on macOS, 2026-12-26: `exec --json` runs in both modes, sandbox and network off, administrator settings refused, SIGINT, `exec resume`, plan limits through `app-server`, session log observation | pass, measured. Not tested: Linux, Windows, older versions |
+| End to end through server and collector, Codex | see report (TODO-E2E) |
 | Benchmark | [benchmarks.md](benchmarks.md) |
 
 ## Open checks
@@ -51,6 +66,8 @@ The user decided on 2026-12-25 to keep the code in a private GitHub repository. 
 5. Hooks in a real user configuration, IDE extensions and the desktop app.
 6. The MCP server in the Claude app.
 7. Linux and Windows collectors: they compile, nothing more.
+8. Codex on Linux and Windows, and older Codex versions than 0.177: not tested.
+9. Power actions on a real Mac: the four steps of *Try it for real* in [setup.md](setup.md). Not done by the tests.
 
 ## Blocked
 
@@ -77,8 +94,9 @@ See [adr](adr). Later ones:
 - `amc` alone starts everything, because the user wants one command.
 - Stages are child tasks, not a second engine: queue, dependencies, approvals and history work for them without new rules.
 - The assistant is a normal run of the installed CLI without tools, plus one tool server. So it needs no API key, and its changes pass the same approval hook as every other agent.
-- Knowledge is a list of places with a note, not copied text: the agent reads what it needs, and nothing private is stored in the database.
+- Knowledge is a list of sources on a workspace or project (path, note, title, group, *Read first*). The files stay on the machine, and the collector makes every change, with a backup and undo. The server keeps the list, the last check of each source, and for a day the zips and AI proposals it needs. The agent reads what it needs; a tidy run keeps document texts in the database only while it runs.
 - A user's own observation hooks stay silent in managed runs; the run has its own.
+- Codex runs through `codex exec` and is observed from its session log, not from hooks: [adr 0007](adr/0007-codex-through-exec.md).
 
 Limits: [limitations.md](limitations.md). Next: [roadmap.md](roadmap.md).
 

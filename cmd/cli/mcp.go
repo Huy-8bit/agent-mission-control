@@ -2,19 +2,23 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"flag"
+	"net/http"
 	"net/url"
 	"os"
 	"os/signal"
 	"strings"
 	"syscall"
+	"time"
 
 	"github.com/google/uuid"
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"missioncontrol/integrations/mcp"
 	"missioncontrol/internal/collector"
+	"missioncontrol/internal/collector/ipc"
 )
 
 func init() {
@@ -27,8 +31,13 @@ func runMCP(args []string) int {
 	file := fs.String("token-file", "", "file with the mcp token; the default is the variable AMC_MCP_TOKEN")
 	chat := fs.String("assistant", "", "for the collector: serve the assistant of this run")
 	config := fs.String("config", "", "with --assistant: the collector's configuration file")
+	knowledge := fs.String("knowledge", "", "for the collector: serve the knowledge of this run")
+	state := fs.String("state", "", "with --knowledge: the state directory of the collector")
 	if err := fs.Parse(args); err != nil {
 		return 2
+	}
+	if *knowledge != "" {
+		return runKnowledge(*knowledge, *state)
 	}
 	if *chat != "" {
 		return runAssistant(*chat, *config)
@@ -71,6 +80,22 @@ func runAssistant(execution, config string) int {
 		return fail(err)
 	}
 	return serve(mcp.NewAssistant(c.ServerURL, c.Token, execution))
+}
+
+// runKnowledge passes the calls on to the collector, which knows what the run may see. The
+// arguments name everything, because a provider may not hand its environment on.
+func runKnowledge(execution, state string) int {
+	id, err := uuid.Parse(execution)
+	if err != nil || state == "" {
+		return fail(errors.New("--knowledge needs the ID of a run, and --state"))
+	}
+	return serve(mcp.NewKnowledge(func(ctx context.Context, tool string, args json.RawMessage) (json.RawMessage, error) {
+		ctx, cancel := context.WithTimeout(ctx, 50*time.Second)
+		defer cancel()
+		var out ipc.KnowledgeReply
+		err := ipc.Call(ctx, state, http.MethodPost, "/v1/knowledge", ipc.KnowledgeCall{ExecutionID: id, Tool: tool, Arguments: args}, &out)
+		return out.Result, err
+	}))
 }
 
 func envOr(name, def string) string {

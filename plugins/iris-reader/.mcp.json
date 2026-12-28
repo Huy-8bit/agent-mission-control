@@ -1,0 +1,15 @@
+{
+  "mcpServers": {
+    "iris": {
+      "command": "python3",
+      "args": ["${CLAUDE_PLUGIN_ROOT}/server.py"],
+      "env": {
+        "IRIS_READER_BASE_URL": "${user_config.base_url}",
+        "IRIS_READER_COMPANY_ID": "${user_config.company_id}",
+        "IRIS_READER_ALLOWED_ROUTES": "${user_config.allowed_routes}",
+        "IRIS_READER_CA_FILE": "${user_config.ca_file}",
+        "IRIS_READER_TIMEOUT": "${user_config.timeout_seconds}"
+      }
+    }
+  }
+}

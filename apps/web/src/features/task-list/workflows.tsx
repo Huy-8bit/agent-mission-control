@@ -23,7 +23,7 @@ export function WorkflowView({ paged, more }: { paged: Paged<Task>; more?: React
   if (!rows.length) return <Empty icon={Workflow} title={tx("No task with a workflow here")} className="h-full" action={more}>{tx("Choose a way of working when you create a task. Its stages, such as plan, build and review, are then shown here.")}</Empty>;
   return (
     <div className="min-h-0 flex-1 overflow-y-auto p-4">
-      <ul className="max-w-400 space-y-3">{rows.slice(0, n).map((t) => <FlowRow key={t.id} t={t} />)}</ul>
+      <ul className="space-y-3">{rows.slice(0, n).map((t) => <FlowRow key={t.id} t={t} />)}</ul>
       {(rows.length > n || paged.hasNextPage) && <div className="p-3 text-center"><Button disabled={paged.isFetchingNextPage} onClick={() => { setN(n + AT_ONCE); if (rows.length <= n + AT_ONCE && paged.hasNextPage) void paged.fetchNextPage(); }}>{tx("Load more")}</Button></div>}
     </div>
   );

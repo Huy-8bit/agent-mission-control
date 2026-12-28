@@ -37,6 +37,7 @@ const (
 	stopCancel   = event.StatusCancelled
 	stopTimeout  = event.ExecTimedOut
 	stopShutdown = event.ExecInterrupted
+	stopTool     = event.StatusFailed // an isolated run used a tool
 )
 
 type run struct {
@@ -52,6 +53,8 @@ type run struct {
 	stop     chan string // the first stop reason
 	finished chan struct{}
 	in       input
+	holds    holds
+	procs    pluginProcs
 }
 
 func (r *run) requestStop(reason string) {
@@ -86,17 +89,19 @@ type runner struct {
 	socket   string
 	amc      func() (string, error)
 	files    *files
+	plugins  *pluginStore
 	adapters map[string]contracts.Adapter
 	env      contracts.Env
 	pipe     *pipeline
 	red      *redact.Redactor
 	log      *slog.Logger
 
-	graceInt, graceTerm time.Duration
+	graceInt, graceTerm, confirm time.Duration
 
 	mu      sync.Mutex
 	active  map[uuid.UUID]*run
 	done    *recent
+	modes   *recent // changes of the permission mode that a provider got
 	closing bool
 }
 
@@ -198,6 +203,10 @@ func (r *runner) execEvent(x *run, key string, p event.Execution) event.Event {
 
 const maxAssistants = 2
 
+// maxIsolated is for runs without tools. They take no place of a conversation. The server
+// keeps to the same limits when it hands out runs.
+const maxIsolated = 1
+
 // assistantDir is the folder of all conversations with the assistant. It stays empty.
 func assistantDir(state string) (string, error) {
 	dir := filepath.Join(state, "assistant")
@@ -226,6 +235,14 @@ func (r *runner) admit(spec contracts.ExecSpec) (*run, error) {
 		return nil, errKnown
 	}
 	rules := r.rules()
+	if spec.Isolated {
+		if _, ok := a.(contracts.IsolatedExecutor); !ok {
+			return nil, fmt.Errorf("provider %q cannot run without tools", spec.Provider)
+		}
+		if !spec.Assistant || spec.Resume || len(spec.Attachments) > 0 {
+			return nil, errors.New("a run without tools is a new conversation with the assistant, without files")
+		}
+	}
 	if spec.Assistant {
 		if len(d.ExecutionModes) == 0 {
 			return nil, fmt.Errorf("provider %q cannot run the assistant", spec.Provider)
@@ -236,7 +253,7 @@ func (r *runner) admit(spec contracts.ExecSpec) (*run, error) {
 		if err != nil {
 			return nil, err
 		}
-		spec = contracts.ExecSpec{ExecutionID: spec.ExecutionID, TaskID: spec.TaskID, Provider: spec.Provider, Prompt: spec.Prompt, Cwd: dir, Assistant: true,
+		spec = contracts.ExecSpec{ExecutionID: spec.ExecutionID, TaskID: spec.TaskID, Provider: spec.Provider, Prompt: spec.Prompt, Cwd: dir, Assistant: true, Isolated: spec.Isolated,
 			PermissionMode: d.ExecutionModes[0].ID, Model: spec.Model, Effort: spec.Effort, Instructions: spec.Instructions, MaxDurationSec: spec.MaxDurationSec,
 			ExternalSessionID: spec.ExternalSessionID, Resume: spec.Resume, ApprovalTimeoutSec: spec.ApprovalTimeoutSec, Attachments: spec.Attachments}
 		if len(rules.AllowedRoots) > 0 {
@@ -258,11 +275,13 @@ func (r *runner) admit(spec contracts.ExecSpec) (*run, error) {
 		return fail("the collector is shutting down")
 	}
 	same, most := 0, r.policy.MaxConcurrent
-	if spec.Assistant {
+	if spec.Isolated {
+		most = maxIsolated
+	} else if spec.Assistant {
 		most = maxAssistants
 	}
 	for _, o := range r.active {
-		if o.spec.Assistant == spec.Assistant {
+		if o.spec.Assistant == spec.Assistant && o.spec.Isolated == spec.Isolated {
 			same++
 		}
 	}
@@ -284,6 +303,10 @@ func (r *runner) admit(spec contracts.ExecSpec) (*run, error) {
 
 func (r *runner) drop(x *run, remember bool) {
 	x.end()
+	x.in.mu.Lock()
+	early := x.in.early
+	x.in.early, x.in.over = nil, true
+	x.in.mu.Unlock()
 	os.RemoveAll(filepath.Join(r.dir, x.spec.ExecutionID.String()))
 	os.Remove(r.recordPath(x.spec.ExecutionID))
 	r.mu.Lock()
@@ -302,13 +325,20 @@ func (r *runner) drop(x *run, remember bool) {
 		r.pipe.release(x.session)
 	})
 	close(x.finished)
+	for _, j := range early { // the run never started
+		j.done(errEnded)
+	}
 }
 
 // launch runs the provider to its end and reports the result.
 func (r *runner) launch(x *run) {
 	defer r.drop(x, true)
 	res := r.execute(x)
-	ev := []event.Event{r.execEvent(x, "end", res)}
+	short := res
+	if !x.spec.Isolated { // the whole text is in the artifact; an isolated answer is read by a program
+		short.Result = redact.Cut(r.red.Text(res.Result), redact.MaxMessage)
+	}
+	ev := []event.Event{r.execEvent(x, "end", short)}
 	if art := r.artifacts(x, res); len(art) > 0 {
 		ev = append(art, ev...) // outputs first, so that they are there when the run ends
 	}
@@ -322,6 +352,25 @@ func failed(format string, a ...any) event.Execution {
 	return event.Execution{Status: event.StatusFailed, Error: fmt.Sprintf(format, a...)}
 }
 
+// servers are the tool servers of Mission Control in a normal run. Each source adds its
+// own. A conversation with the assistant has only hooks.Tools.
+func (r *runner) servers(x *run, amc string) (out []contracts.ToolServer) {
+	if x.spec.Assistant || x.spec.Isolated {
+		return nil
+	}
+	out = append(out, r.pluginServers(x, amc)...)
+	out = append(out, r.knowledgeServers(x, amc)...)
+	return out
+}
+
+// private are folders of the collector that an agent has no business in.
+func (r *runner) private(x *run) []string {
+	if x.spec.Assistant || x.spec.Isolated || r.plugins == nil {
+		return nil // has no files at all
+	}
+	return []string{r.plugins.dir}
+}
+
 func (r *runner) execute(x *run) event.Execution {
 	hooks := contracts.RunHooks{Dir: filepath.Join(r.dir, x.spec.ExecutionID.String())}
 	if err := os.MkdirAll(hooks.Dir, 0o700); err != nil {
@@ -332,13 +381,15 @@ func (r *runner) execute(x *run) event.Execution {
 		return failed("%v", err)
 	}
 	hooks.Command = []string{amc, "hook", x.spec.Provider, "--managed"}
-	if x.spec.Assistant {
+	if x.spec.Assistant && !x.spec.Isolated {
 		cmd := []string{amc, "mcp", "--assistant", x.spec.ExecutionID.String()}
 		if r.config != "" {
 			cmd = append(cmd, "--config", r.config)
 		}
 		hooks.Tools = &contracts.ToolServer{Name: assistant.Server, Command: cmd, ReadOnly: assistant.ReadOnly()}
 	}
+	hooks.Servers, hooks.Private = r.servers(x, amc), r.private(x)
+	defer x.endPlugins()
 	if err := r.files.fetch(x.ctx, x.spec.ExecutionID, x.spec.TaskID, x.spec.Attachments); err != nil {
 		r.report(x, "files", event.Delivery{Files: undelivered(x.spec.Attachments, err)})
 		return failed("cannot get the attached files: %v", err)
@@ -477,6 +528,7 @@ func (r *runner) result(x *run, o contracts.Outcome, stopped string, ps *os.Proc
 			stopCancel:   "Cancelled from Mission Control",
 			stopTimeout:  fmt.Sprintf("The time limit of %d seconds was reached", x.spec.MaxDurationSec),
 			stopShutdown: "The collector was shut down during the run",
+			stopTool:     "The agent used a tool in a run that has none",
 		}[stopped]
 	case o.Reported && o.Success && exit == 0:
 		res.Status = event.StatusCompleted
@@ -508,6 +560,9 @@ func (r *runner) line(x *run, p contracts.RunParser, b []byte) {
 	if c, ok := p.(contracts.Conversation); ok {
 		defer r.signals(x, c)
 	}
+	if s, ok := p.(contracts.ModeSwitcher); ok {
+		defer r.answers(x, s)
+	}
 	if err != nil {
 		r.log.Debug("unreadable line in the provider output", "execution", x.spec.ExecutionID, "error", err)
 	}
@@ -515,6 +570,10 @@ func (r *runner) line(x *run, p contracts.RunParser, b []byte) {
 		return
 	}
 	for i := range events {
+		if t := events[i].Type; x.spec.Isolated && (t == event.ToolStarted || t == event.CommandStarted) {
+			r.log.Error("a run without tools used one; it is stopped", "execution", x.spec.ExecutionID)
+			x.requestStop(stopTool)
+		}
 		events[i].ExecutionID = event.Ptr(x.spec.ExecutionID)
 		if events[i].TaskID == nil {
 			events[i].TaskID = event.Ptr(x.spec.TaskID)

@@ -99,7 +99,7 @@ func (f *fakeTelegram) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				}
 			}
 			f.mu.Unlock()
-			if out = l; len(l) > 0 || r.Context().Err() != nil {
+			if out = l; len(l) > 0 || in["timeout"] == 0.0 || r.Context().Err() != nil {
 				break
 			}
 			time.Sleep(10 * time.Millisecond)

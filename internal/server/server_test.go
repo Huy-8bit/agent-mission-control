@@ -303,12 +303,14 @@ type machine struct {
 	token string
 	n     int
 	live  bool // the provider takes messages while it works
+	tools bool // normal runs of the provider take tool servers
 }
 
 func (e *env) machine(name string, execution bool) *machine {
 	e.t.Helper()
 	m := &machine{e: e, id: uuid.New(), token: e.token("collector", nil)}
 	e.call(m.token, "POST", "/collector/register", map[string]any{"machine_id": m.id, "hostname": name, "os": "linux", "arch": "arm64", "version": "test"}, 200)
+	e.s.plugins.forgetUnsent(m.id) // the question of every registration, which only the tests of plugins want
 	m.heartbeat(execution)
 	return m
 }
@@ -320,11 +322,16 @@ func (m *machine) heartbeat(execution bool) {
 	if m.live {
 		live = "full"
 	}
+	tools := "unsupported"
+	if m.tools {
+		tools = "full"
+	}
 	m.e.call(m.token, "POST", "/collector/heartbeat", map[string]any{"version": "test",
 		"health": map[string]any{"execution_enabled": execution, "allowed_roots": []string{"/work"}, "max_executions": 2, "spool_bytes": 0, "spool_events": 0},
 		"providers": []any{map[string]any{"descriptor": map[string]any{"id": "fake", "name": "Fake agent", "execution_modes": []any{map[string]any{"id": "ask", "label": "Ask", "description": "Ask first"}},
 			"capabilities": map[string]any{"task_execution": cap("full"), "session_cancel": cap("full"), "session_resume": cap("full"), "approvals": cap("full"),
-				"subagent_observation": cap("full"), "live_messages": cap(live), "image_input": cap(live), "file_input": cap(live)}},
+				"subagent_observation": cap("full"), "live_messages": cap(live), "image_input": cap(live), "file_input": cap(live),
+				"tool_servers": cap("full"), "run_tools": cap(tools), "approval_handling": cap("full")}},
 			"status": map[string]any{"installed": true, "version": "1.0"}}}}, 200)
 }
 

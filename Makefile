@@ -30,9 +30,9 @@ apps/web/node_modules: apps/web/package-lock.json
 	cd apps/web && npm ci --no-audit --no-fund
 	@touch $@
 
-.PHONY: check lint test test-web test-db test-db-stop e2e bench
+.PHONY: check lint test test-web test-plugins test-db test-db-stop e2e bench
 check: ## All checks that a change must pass
-	$(MAKE) -j3 lint test test-web
+	$(MAKE) -j4 lint test test-web test-plugins
 lint: ## Formatting and static checks
 	@test -z "$$(gofmt -l cmd internal providers integrations migrations tests)" || { gofmt -l cmd internal providers integrations migrations tests; exit 1; }
 	go vet ./...
@@ -40,6 +40,8 @@ test: test-db ## Go tests, with a real PostgreSQL
 	AMC_REQUIRE_DB=1 go test -race ./...
 test-web: apps/web/node_modules ## Type check, lint and test the web app
 	cd apps/web && npm run typecheck && npm run lint && npm test
+test-plugins: ## Test the sample plugins against fake services on this machine
+	PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s plugins/tests
 test-db: ## Start a throwaway PostgreSQL for tests on port 55437
 	@docker start $(TEST_DB) >/dev/null 2>&1 || docker run -d --name $(TEST_DB) -e POSTGRES_USER=amc -e POSTGRES_PASSWORD=amc -e POSTGRES_DB=amc_test \
 	  --tmpfs /var/lib/postgresql/data:size=2g -p 127.0.0.1:55437:5432 postgres:17-alpine -c fsync=off -c max_connections=200 >/dev/null

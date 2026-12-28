@@ -36,7 +36,7 @@ export function TaskPicker({ exclude = [], workspace, trigger, onPick }: Base) {
   return (
     <Picker trigger={trigger} placeholder={tx("Find a task")} text={text} setText={setText} busy={q.isFetching}>
       {(close) => q.rows.filter((t) => !exclude.includes(t.id)).slice(0, 40).map((t) => (
-        <Command.Item key={t.id} value={t.id} className={row} onSelect={() => { onPick(t.id, t.title); close(); }}><Status status={t.status} compact /><span className="truncate">{t.title}</span></Command.Item>
+        <Command.Item key={t.id} value={t.id} className={row} onSelect={() => { onPick(t.id, t.title); close(); }}><Status status={t.status} compact /><span className="min-w-0 py-0.5 [overflow-wrap:anywhere]">{t.title}</span></Command.Item>
       ))}
     </Picker>
   );
@@ -49,7 +49,7 @@ export function SessionPicker({ exclude = [], workspace, trigger, onPick }: Base
     <Picker trigger={trigger} placeholder={tx("Find a session")} text={text} setText={setText} busy={q.isFetching}>
       {(close) => q.rows.filter((s) => !exclude.includes(s.id)).slice(0, 40).map((s) => (
         <Command.Item key={s.id} value={s.id} className={row} onSelect={() => { onPick(s.id, s.title ?? shortId(s.external_id)); close(); }}>
-          <Status status={s.status} compact /><span className="truncate">{s.title ?? tx("Session {0}", shortId(s.external_id))}</span><span className="ml-auto shrink-0 text-xs text-ink-3">{s.repository?.name}</span>
+          <Status status={s.status} compact /><span className="min-w-0 py-0.5 [overflow-wrap:anywhere]">{s.title ?? tx("Session {0}", shortId(s.external_id))}</span><span className="ml-auto shrink-0 text-xs text-ink-3">{s.repository?.name}</span>
         </Command.Item>
       ))}
     </Picker>
@@ -58,7 +58,7 @@ export function SessionPicker({ exclude = [], workspace, trigger, onPick }: Base
 
 export function TaskName({ id }: { id: string }) {
   const q = useTask(id);
-  return <span className="truncate">{q.data?.title ?? shortId(id)}</span>;
+  return <span className="min-w-0 [overflow-wrap:anywhere]">{q.data?.title ?? shortId(id)}</span>;
 }
 
 /** One optional task, as a form control. */

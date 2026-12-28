@@ -95,12 +95,14 @@ export default function InboxPage() {
     <Page>
       <PageHeader docTitle={title}
         title={<>{/* On a phone an open item has its own way back, to the list. */}<Button asChild variant="ghost" size="icon" className={cn("-ml-1.5", chosen && view !== "old" && "max-lg:hidden")}><Link to={to(view === "needs" ? "/overview" : "/inbox")} aria-label={back} title={back}><ArrowLeft /></Link></Button>{title}{view === "needs" && count > 0 && <span className="tnum text-base font-normal text-ink-3">{count}</span>}</>}
-        actions={<div role="group" aria-label={tx("Show")} className="flex items-center gap-1">{other("aside", tx("Aside"))}{other("old", tx("Old notifications"))}</div>} />
+        >
+        <div role="group" aria-label={tx("Show")} className="flex flex-wrap items-center gap-1">{other("aside", tx("Aside"))}{other("old", tx("Old notifications"))}</div>
+      </PageHeader>
       {view === "old" ? <OldNotices /> : !q.data ? (q.error ? <ErrorState error={q.error} retry={() => void q.refetch()} /> : <RowSkeleton rows={10} />) : !current ? (
         <Empty icon={aside ? MailOpen : CheckCheck} title={EMPTY[view][0]} className="h-full">{EMPTY[view][1]}</Empty>
       ) : (
         <PanelGroup direction="horizontal" autoSaveId="amc.inbox" className="min-h-0 flex-1">
-          <Panel id="list" order={1} defaultSize={34} minSize={22} className={cn("bg-surface", chosen && "max-lg:hidden")}>
+          <Panel id="list" order={1} defaultSize={30} minSize={20} maxSize={60} className={cn("bg-surface", chosen && "max-lg:hidden")}>
             <div ref={list} className="h-full overflow-y-auto">
               {groups.map((g) => {
                 const part = PART[g.id];
@@ -128,7 +130,7 @@ export default function InboxPage() {
             </div>
           </Panel>
           <ResizeHandle className="max-lg:hidden" />
-          <Panel id="detail" order={2} defaultSize={66} minSize={40} className={cn(!chosen && "max-lg:hidden")}>
+          <Panel id="detail" order={2} defaultSize={70} minSize={40} className={cn(!chosen && "max-lg:hidden")}>
             <InboxDetail key={current.key} i={current} aside={aside} settled={!rows.includes(current)} onDone={() => next(current)} onAside={onAside} onBack={() => pick(undefined)} />
           </Panel>
         </PanelGroup>

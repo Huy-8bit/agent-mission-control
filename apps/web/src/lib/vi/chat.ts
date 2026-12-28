@@ -149,4 +149,9 @@ export const chat: Record<string, string> = {
   "Show the conversations": "Hiện danh sách trò chuyện",
   "Find a conversation": "Tìm cuộc trò chuyện",
   "Your conversations appear here.": "Các cuộc trò chuyện của bạn nằm ở đây.",
+  // the assistant beside the page
+  "Needs a wider window": "Cần cửa sổ rộng hơn",
+  "Pin beside the page": "Ghim cạnh trang",
+  "Pin beside the page, so that it covers nothing": "Ghim cạnh trang để không che gì",
+  "Unpin: show as a floating window": "Bỏ ghim: hiện dạng cửa sổ nổi",
 };

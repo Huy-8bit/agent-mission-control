@@ -34,6 +34,7 @@ type Principal struct {
 	TokenID   uuid.UUID
 	Machine   *uuid.UUID
 	Workspace *uuid.UUID
+	Local     bool // nobody signed in; the server trusts this machine
 }
 
 func who(ctx context.Context) Principal {
@@ -77,7 +78,7 @@ func (s *Server) local(r *http.Request, a access) (Principal, error) {
 	}
 	switch a {
 	case readers, admins:
-		return Principal{Role: "admin", Name: "Local user"}, nil
+		return Principal{Role: "admin", Name: "Local user", Local: true}, nil
 	case mcpClients:
 		return Principal{Role: "mcp", Name: "Local MCP client", Workspace: &store.Inbox}, nil
 	}
@@ -206,6 +207,9 @@ func CreateLoginCode(ctx context.Context, pool *pgxpool.Pool, publicURL string) 
 }
 
 func (s *Server) createLoginCode(w http.ResponseWriter, r *http.Request) error {
+	if err := personGuard(r, "Only a person creates a login. Use the app or an admin token."); err != nil {
+		return err
+	}
 	code, link, exp, err := CreateLoginCode(r.Context(), s.pool, s.cfg.PublicURL.String())
 	if err != nil {
 		return err

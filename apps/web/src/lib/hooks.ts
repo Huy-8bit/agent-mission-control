@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import { useSearchParams } from "react-router";
+import { useLocation, useSearchParams } from "react-router";
 import { tx } from "@/lib/i18n";
+import { useLastWorkspace } from "@/lib/nav";
+import { remember } from "@/lib/view-state";
 
 /** One shared clock per interval, so a thousand "3m ago" cells need one timer. */
 function makeClock(interval: number) {
@@ -37,27 +39,43 @@ export function useNow(rate: "second" | "slow" | "off" = "slow"): number {
   return useSyncExternalStore(rate === "off" ? still : c.subscribe, c.get);
 }
 
-/** Filters live in the URL. Changing one replaces the history entry. */
+/** Marks an address that `set` wrote: the person just chose it, so nothing remembered is added to it. */
+export const CHOSEN = { amc: "set" } as const;
+
+/** Filters live in the URL. Changing one replaces the history entry, and is remembered for the next visit. */
 export function useFilters() {
   const [params, setParams] = useSearchParams();
+  const { pathname } = useLocation();
+  const last = useLastWorkspace((s) => s.id);
   const get = useCallback((k: string) => params.get(k) ?? undefined, [params]);
   const set = useCallback(
     (patch: Record<string, string | undefined | null>, opts: { push?: boolean } = {}) => {
       setParams(
         (prev) => {
           const next = new URLSearchParams(prev);
+          const kept = remember(pathname, patch, prev, prev.get("workspace") ?? last);
           for (const [k, v] of Object.entries(patch)) {
             if (v) next.set(k, v);
-            else next.delete(k);
+            else if (!kept.has(k)) next.delete(k);
           }
           return next;
         },
-        { replace: !opts.push },
+        { replace: !opts.push, state: CHOSEN },
       );
     },
-    [setParams],
+    [setParams, pathname, last],
   );
   return useMemo(() => ({ get, set, params }), [get, set, params]);
+}
+
+/** Whether a media query holds. False where the browser cannot tell. */
+export function useMedia(query: string): boolean {
+  const subscribe = useCallback((fn: () => void) => {
+    const m = window.matchMedia?.(query);
+    m?.addEventListener?.("change", fn);
+    return () => m?.removeEventListener?.("change", fn);
+  }, [query]);
+  return useSyncExternalStore(subscribe, () => !!window.matchMedia?.(query).matches);
 }
 
 export function useDebounced<T>(value: T, delay = 250): T {
@@ -104,27 +122,55 @@ export function useListKeys(count: number, onOpen: (index: number) => void, onMo
   return [Math.min(index, count - 1), setIndex] as const;
 }
 
+// Every component that uses a key sees each change of it, also one made in another tab.
+const storedSubs = new Set<() => void>();
+/** What could not be written, so that it still holds until the page is closed. */
+const unsaved = new Map<string, string | null>();
+function readStored(key: string): string | null {
+  if (unsaved.has(key)) return unsaved.get(key) ?? null;
+  try {
+    return localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+}
+function subscribeStored(fn: () => void) {
+  storedSubs.add(fn);
+  window.addEventListener("storage", fn);
+  return () => {
+    storedSubs.delete(fn);
+    window.removeEventListener("storage", fn);
+  };
+}
+const kindOf = (x: unknown) => (Array.isArray(x) ? "array" : x === null ? "null" : typeof x);
+
+/** A value kept in the browser. What is broken, or of another kind than `initial`, counts as not kept. */
 export function useStored<T>(key: string, initial: T): [T, (v: T) => void] {
-  const [v, setV] = useState<T>(() => {
+  const raw = useSyncExternalStore(subscribeStored, () => readStored(key));
+  const kept = useMemo(() => {
+    if (raw === null) return undefined;
     try {
-      const raw = localStorage.getItem(key);
-      return raw === null ? initial : (JSON.parse(raw) as T);
+      return { value: JSON.parse(raw) as unknown };
     } catch {
-      return initial;
+      return undefined;
     }
-  });
+  }, [raw]);
+  const fits = kept && (initial === null || initial === undefined || kindOf(kept.value) === kindOf(initial));
   const set = useCallback(
     (next: T) => {
-      setV(next);
+      const text = next === undefined ? null : JSON.stringify(next);
       try {
-        localStorage.setItem(key, JSON.stringify(next));
+        if (text === null) localStorage.removeItem(key);
+        else localStorage.setItem(key, text);
+        unsaved.delete(key);
       } catch {
-        /* not persisted */
+        unsaved.set(key, text);
       }
+      for (const fn of storedSubs) fn();
     },
     [key],
   );
-  return [v, set];
+  return [fits ? (kept.value as T) : initial, set];
 }
 
 export function useDocumentTitle(title: string | null | undefined) {

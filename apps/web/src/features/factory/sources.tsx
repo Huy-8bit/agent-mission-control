@@ -25,9 +25,9 @@ export function SourceEditor({ value, onChange, full, placeholder, disabled }: {
       {value.length > 0 && (
         <ul className="space-y-1.5">
           {value.map((k) => (
-            <li key={k.path} className="flex items-center gap-2">
-              <span className="mono w-2/5 truncate" title={k.path}>{k.path}</span>
-              <Input disabled={disabled} aria-label={tx("What is in {0}", k.path)} placeholder={tx("What it holds, when to read it")} value={k.about} onChange={(e) => onChange(value.map((y) => (y.path === k.path ? { ...y, about: e.target.value } : y)))} />
+            <li key={k.path} className="flex flex-wrap items-center gap-2">
+              <span className="mono min-w-0 basis-full [overflow-wrap:anywhere] sm:basis-2/5">{k.path}</span>
+              <Input className="flex-1" disabled={disabled} aria-label={tx("What is in {0}", k.path)} placeholder={tx("What it holds, when to read it")} value={k.about} onChange={(e) => onChange(value.map((y) => (y.path === k.path ? { ...y, about: e.target.value } : y)))} />
               {!disabled && <Button variant="ghost" size="iconSm" aria-label={tx("Remove {0}", k.path)} onClick={() => onChange(value.filter((y) => y.path !== k.path))}><X /></Button>}
             </li>
           ))}

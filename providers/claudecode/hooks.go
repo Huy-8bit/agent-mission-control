@@ -355,6 +355,11 @@ func (a *Adapter) EncodeDecision(status, reason string) []byte {
 		if reason != "" {
 			d["message"] = "Rejected in Mission Control: " + clip(reason, 2000)
 		}
+	case event.ApprovalWithdrawn:
+		// The provider does not look at a waiting request again, so the agent has to.
+		d["behavior"] = "deny"
+		d["message"] = "The person changed the permission mode while this waited for an answer. Nobody refused the action. " +
+			"If you still need it, do it again now: the new mode decides."
 	default:
 		return nil
 	}

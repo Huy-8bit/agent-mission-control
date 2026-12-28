@@ -5,7 +5,7 @@ import { toast } from "sonner";
 import type { Machine, Settings, Token } from "@/api/types";
 import { errorText, useAudit, useCreateToken, useDeadLetters, useIsAdmin, useMachines, useRenameMachine, useRetryDeadLetter, useRevokeToken, useSaveSettings, useSettings, useSystem, useTokens, useWorkspaces } from "@/api/queries";
 import { ChooseFolder } from "@/features/tasks/exec-fields";
-import { Body, CopyText, Disclosure, Json, KV, PageHeader, Section, useCopy } from "@/components/layout";
+import { Body, CARD, CopyText, Disclosure, Json, KV, PageHeader, Section, useCopy } from "@/components/layout";
 import { Empty, ErrorState, Gate, RowSkeleton } from "@/components/states";
 import { StatusIcon, Unknown, Val } from "@/components/status";
 import { RelTime } from "@/components/time";
@@ -16,6 +16,7 @@ import { ConfirmButton, Dialog } from "@/components/ui/overlay";
 import { workspaceName } from "@/features/shell/place";
 import { DENSITIES, THEMES } from "@/features/shell/topbar";
 import { AppUpdate } from "@/features/app/update";
+import { PowerControls } from "@/features/power/controls";
 import { SettingsFrame } from "@/features/settings/frame";
 import { SettingsForm } from "@/features/workspaces/settings-form";
 import { cn } from "@/lib/cn";
@@ -26,7 +27,7 @@ import { useDensity, useTheme, type Density, type ThemeChoice } from "@/stores/u
 
 const SECTIONS: { id: string; label: string; help: string; body: () => ReactNode }[] = [
   { id: "appearance", label: tx("Appearance"), help: tx("How Mission Control looks in this browser"), body: Appearance },
-  { id: "machines", label: tx("Machines"), help: tx("The computers that run agents, and whether they are connected"), body: Machines },
+  { id: "machines", label: tx("Machines"), help: tx("The computers that run agents, whether they are connected, and putting them to sleep or switching them off"), body: Machines },
   { id: "execution", label: tx("Execution"), help: tx("How many tasks may run at once, and how long one waits for your answer"), body: ExecutionSettings },
   { id: "retention", label: tx("Retention"), help: tx("How long history and files are kept before they are removed"), body: Retention },
   { id: "notifications", label: tx("Notifications"), help: tx("Choose what you want to be told about"), body: NotificationSettings },
@@ -44,7 +45,7 @@ export default function SettingsPage() {
   return (
     <SettingsFrame>
       <PageHeader title={s.label} intro={s.help} docTitle={tx("{0} settings", s.label)} />
-      <Body width="read"><s.body key={s.id} /></Body>
+      <Body><s.body key={s.id} /></Body>
     </SettingsFrame>
   );
 }
@@ -52,18 +53,16 @@ export default function SettingsPage() {
 // ---- appearance
 
 const Choice = ({ label, help, children }: { label: string; help: string; children: ReactNode }) => (
-  <div className="flex flex-wrap items-center gap-x-6 gap-y-2 py-3 first:pt-0 last:pb-0"><div className="min-w-0 flex-1 basis-60"><p className="font-medium">{label}</p><p className="text-sm text-ink-3">{help}</p></div>{children}</div>
+  <div className={cn(CARD, "flex flex-col items-start justify-between gap-3 p-4")}><div className="min-w-0"><p className="font-medium">{label}</p><p className="text-sm text-ink-3">{help}</p></div>{children}</div>
 );
 function Appearance() {
   const theme = useTheme();
   const { density, setDensity } = useDensity();
   return (
-    <div className="rounded-lg border bg-surface p-3">
-      <div className="divide-y">
+    <div className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,360px),1fr))] gap-4">
         <Choice label={tx("Theme")} help={tx("Follow the system, or always dark or light.")}><Segmented<ThemeChoice> label={tx("Theme")} value={theme.choice} onChange={theme.setChoice} options={THEMES.map((t) => ({ value: t.id, label: <><t.icon />{t.label}</> }))} /></Choice>
         <Choice label={tx("Density")} help={tx("Compact shows more rows at the same time.")}><Segmented<Density> label={tx("Density")} value={density} onChange={setDensity} options={DENSITIES.map((d) => ({ value: d.id, label: <><d.icon />{d.label}</> }))} /></Choice>
         <Choice label={tx("Language")} help={tx("Changing it loads the page again.")}><Segmented<Lang> label={tx("Language of the interface")} value={lang} onChange={setLang} options={[{ value: "vi", label: "Tiếng Việt" }, { value: "en", label: "English" }]} /></Choice>
-      </div>
     </div>
   );
 }
@@ -72,7 +71,7 @@ function Appearance() {
 
 function Machines() {
   const q = useMachines();
-  return <Gate q={q}>{(rows) => rows.length ? <div className="space-y-4">{rows.map((m) => <MachineCard key={m.id} m={m} />)}</div> : <Empty icon={ServerCog} title={tx("No machines")}>{tx("A machine appears when its collector connects. The steps are under Integrations.")}</Empty>}</Gate>;
+  return <Gate q={q}>{(rows) => rows.length ? <div className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,720px),1fr))] items-start gap-4">{rows.map((m) => <MachineCard key={m.id} m={m} />)}</div> : <Empty icon={ServerCog} title={tx("No machines")}>{tx("A machine appears when its collector connects. The steps are under Integrations.")}</Empty>}</Gate>;
 }
 function MachineCard({ m }: { m: Machine }) {
   const [edit, setEdit] = useState(false);
@@ -84,7 +83,8 @@ function MachineCard({ m }: { m: Machine }) {
   return (
     <Section title={<span className="flex items-center gap-2"><StatusIcon status={m.connected ? "COMPLETED" : "STALE"} />{m.display_name || m.hostname}<span className="font-normal text-ink-3">{m.connected ? tx("Connected") : <>{tx("Offline, last seen")} <RelTime at={m.last_seen_at} className="tnum" /></>}</span></span>} actions={admin && <Button size="sm" variant="ghost" onClick={() => { setName(m.display_name); setEdit(true); }}><Pencil />{tx("Rename")}</Button>}>
       {h.last_error && <p className="mb-3 flex items-start gap-2 text-err"><TriangleAlert className="mt-0.5 size-3.5 shrink-0" /><span className="mono [overflow-wrap:anywhere]">{h.last_error}</span></p>}
-      <div className="grid items-start gap-x-8 gap-y-3 md:grid-cols-2">
+      <PowerControls m={m} />
+      <div className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,320px),1fr))] items-start gap-x-8 gap-y-3">
         <KV items={[
           [tx("Host"), <span key="h" className="mono">{m.hostname}</span>], [tx("Operating system"), `${m.os} ${m.arch}`], [tx("Collector"), <span key="v" className="mono">{m.collector_version}</span>],
           [tx("Uptime"), n(h.uptime_sec, (x) => formatDuration(x * 1000) ?? "")], [tx("Memory"), n(h.rss_bytes, formatBytes)], [tx("Capture level"), <Val key="c">{h.capture === "metadata" ? tx("Metadata only, no content") : h.capture === "standard" ? tx("Standard, redacted and shortened") : null}</Val>],
@@ -120,7 +120,7 @@ function SettingsEditor({ title, check, children }: { title: string; check?: (s:
         const dirty = JSON.stringify(cur) !== JSON.stringify(saved);
         return (
           <Section title={title} actions={admin && dirty && <><Button size="sm" variant="ghost" onClick={() => setS(saved)}>{tx("Reset")}</Button><Button size="sm" variant="primary" disabled={save.isPending || check?.(cur) === false} onClick={() => save.mutate(cur)}>{tx("Save")}</Button></>}>
-            <div className="max-w-140 space-y-3">{children(cur, (p) => setS({ ...cur, ...p }), !admin)}</div>
+            <div className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,300px),1fr))] items-start gap-x-6 gap-y-3">{children(cur, (p) => setS({ ...cur, ...p }), !admin)}</div>
           </Section>
         );
       }}
@@ -138,7 +138,7 @@ function ExecutionSettings() {
   const [id, setId] = useState<string>();
   const w = ws.data?.find((x) => x.id === id) ?? ws.data?.[0];
   return (
-    <div className="space-y-4">
+    <div className="grid items-start gap-4 @min-[1100px]:grid-cols-2">
       <SettingsEditor title={tx("All workspaces")} check={(s) => whole(s.max_concurrent_executions, 1, 32) && whole(s.approval_timeout_sec, 30, 3600) && whole(s.stale_after_min, 5)}>
         {(s, set, disabled) => <>
           <NumberField label={tx("Executions at the same time")} help={tx("Over all machines. Each collector has its own limit as well.")} min={1} max={32} disabled={disabled} value={s.max_concurrent_executions} onChange={(v) => set({ max_concurrent_executions: v })} />
@@ -146,7 +146,7 @@ function ExecutionSettings() {
           <NumberField label={tx("Mark sessions as stale after, minutes")} help={tx("Without activity for this long, a session is shown as stale. This is an inferred status.")} min={5} disabled={disabled} value={s.stale_after_min} onChange={(v) => set({ stale_after_min: v })} />
         </>}
       </SettingsEditor>
-      {w && <><Select size="sm" label={tx("Workspace")} className="w-60" value={w.id} onChange={setId} options={(ws.data ?? []).map((x) => ({ value: x.id, label: workspaceName(x) }))} /><SettingsForm key={w.id} w={w} /></>}
+      {w && <div className="min-w-0 space-y-2"><Select size="sm" label={tx("Workspace")} className="w-72 max-w-full" value={w.id} onChange={setId} options={(ws.data ?? []).map((x) => ({ value: x.id, label: workspaceName(x) }))} /><SettingsForm key={w.id} w={w} /></div>}
     </div>
   );
 }
@@ -163,7 +163,7 @@ function Retention() {
 }
 function NotificationSettings() {
   const rows = [["approval", tx("Approval requested"), tx("An agent asks for permission.")], ["task_failed", tx("Task failed"), tx("A run ended with an error.")], ["task_waiting", tx("Task waits for you"), tx("A run finished and needs a review, or the agent asked something.")], ["machine_offline", tx("Machine offline"), tx("A collector stopped sending its heartbeat.")]] as const;
-  return <SettingsEditor title={tx("Raise a notification for")}>{(s, set, disabled) => <div className="divide-y">{rows.map(([k, label, help]) => <SwitchRow key={k} label={label} help={help} disabled={disabled} checked={s.notify[k]} onCheckedChange={(v) => set({ notify: { ...s.notify, [k]: v } })} />)}</div>}</SettingsEditor>;
+  return <SettingsEditor title={tx("Raise a notification for")}>{(s, set, disabled) => <div className="col-span-full grid grid-cols-[repeat(auto-fill,minmax(min(100%,360px),1fr))] gap-x-6">{rows.map(([k, label, help]) => <SwitchRow key={k} label={label} help={help} disabled={disabled} checked={s.notify[k]} onCheckedChange={(v) => set({ notify: { ...s.notify, [k]: v } })} />)}</div>}</SettingsEditor>;
 }
 
 // ---- tokens
@@ -242,7 +242,7 @@ function Audit() {
     <Section title={tx("Changes")} flush actions={<Button size="sm" variant="ghost" onClick={() => void q.refetch()}><RefreshCw />{tx("Refresh")}</Button>}>
       {q.rows.length ? <ul>{q.rows.map((a) => (
         <li key={a.id} className="flex flex-wrap items-start gap-x-3 border-b px-3 py-1.5 last:border-0">
-          <span className="w-18 shrink-0"><RelTime at={a.at} /></span><span className="w-28 shrink-0 truncate">{a.actor}</span><span className="mono w-48 shrink-0 truncate pt-px">{a.action}</span>
+          <span className="w-18 shrink-0"><RelTime at={a.at} /></span><span className="w-40 shrink-0 [overflow-wrap:anywhere]">{a.actor}</span><span className="mono w-64 max-w-full shrink-0 pt-px [overflow-wrap:anywhere]">{a.action}</span>
           <span className="flex min-w-0 flex-1 items-center gap-2 text-ink-2">{a.target_type}{a.target_id && <CopyText text={a.target_id} short />}</span>
           {a.detail && Object.keys(a.detail).length > 0 && <div className="w-full pl-21"><Disclosure summary={tx("Detail")}><Json value={a.detail} /></Disclosure></div>}
         </li>
@@ -279,7 +279,7 @@ function SystemHealth() {
       {(s) => (
         <div className="space-y-4">
           <AppUpdate />
-          <div className="grid items-start gap-4 md:grid-cols-2">
+          <div className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,400px),1fr))] items-start gap-4">
             <Section title={tx("Server")} actions={<Button size="sm" variant="ghost" disabled={q.isFetching} onClick={() => void q.refetch()}><RefreshCw />{tx("Refresh")}</Button>}><KV items={[[tx("Version"), <span key="v" className="mono">{s.version}</span>], [tx("Started"), <RelTime key="s" at={s.started_at} />], [tx("Open streams"), num(s.stream_clients)]]} /></Section>
             <Section title={<span className="flex items-center gap-1.5"><StatusIcon status={s.database.ok ? "COMPLETED" : "FAILED"} />{tx("Database")}</span>}><KV items={[[tx("State"), s.database.ok ? tx("Reachable") : tx("Not reachable")], [tx("Size"), formatBytes(s.database.size_bytes)], [tx("Events"), <span key="e">{num(s.database.events)} <span className="text-ink-3">{tx("estimated")}</span></span>], [tx("Oldest event"), <RelTime key="o" at={s.database.oldest_event_at} why={tx("No events stored.")} />], [tx("Schema"), num(s.database.schema_version)]]} /></Section>
             <Section title={tx("Ingest")}><KV items={[[tx("Queue"), <span key="q" className="tnum">{formatInt(s.ingest.queue_length)} {tx("of")} {formatInt(s.ingest.queue_capacity)}</span>], [tx("Accepted"), num(s.ingest.accepted)], [tx("Duplicates"), num(s.ingest.duplicates)], [tx("Dead letters"), s.ingest.dead_letters ? <Link key="d" to="/settings/dead-letters" className="tnum text-err hover:underline">{plural(s.ingest.dead_letters, "event")}</Link> : num(0)], [tx("Last batch"), tx("{0} ms", s.ingest.last_batch_ms.toFixed(1))], [tx("Last sequence"), num(s.ingest.last_seq)]]} /></Section>

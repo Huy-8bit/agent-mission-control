@@ -187,7 +187,7 @@ type view struct {
 	Page        string     `json:"page,omitempty"`
 }
 
-const messageDoc = `to_jsonb(m) - 'task_id' - 'scope' - 'given_at' || jsonb_build_object('agent_name', (SELECT coalesce(g.name, g.agent_type) FROM agents g WHERE g.id = m.agent_id),
+const messageDoc = `to_jsonb(m) - 'task_id' - 'scope' - 'given_at' - 'permission_via' || jsonb_build_object('agent_name', (SELECT coalesce(g.name, g.agent_type) FROM agents g WHERE g.id = m.agent_id),
  'attachments', coalesce((SELECT jsonb_agg(` + attachmentDoc + ` ORDER BY a.created_at, a.id) FROM attachments a JOIN attachment_links l ON l.attachment_id = a.id AND l.target = 'message' AND l.target_id = m.id), '[]'))`
 
 type messageInput struct {
@@ -201,6 +201,7 @@ type messageInput struct {
 	AttachmentIDs  []uuid.UUID `json:"attachment_ids"`
 	Mechanism      string      `json:"mechanism"`
 	Scope          *view       `json:"scope"`
+	via            string      // how it came, for the record of a mode
 }
 
 func (s *Server) sendMessage(w http.ResponseWriter, r *http.Request) error {
@@ -212,6 +213,10 @@ func (s *Server) sendMessage(w http.ResponseWriter, r *http.Request) error {
 	if err := readJSON(r, smallBody, &in); err != nil {
 		return err
 	}
+	if err := s.guardMode(r, id, in.PermissionMode); err != nil {
+		return err
+	}
+	in.via = viaOf(r)
 	msg, err := s.message(r.Context(), id, in)
 	if err != nil {
 		return err
@@ -260,9 +265,12 @@ func (s *Server) message(ctx context.Context, id uuid.UUID, in messageInput) (uu
 	}
 	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		target := "main_agent"
-		var chat bool
-		if err := tx.QueryRow(ctx, `SELECT assistant FROM tasks WHERE id = $1`, id).Scan(&chat); err != nil {
+		var chat, hidden bool
+		if err := tx.QueryRow(ctx, `SELECT assistant, hidden FROM tasks WHERE id = $1`, id).Scan(&chat, &hidden); err != nil {
 			return err
+		}
+		if hidden {
+			return conflict("Mission Control uses this task itself. It takes no messages.")
 		}
 		if chat {
 			target = "assistant"
@@ -272,9 +280,9 @@ func (s *Server) message(ctx context.Context, id uuid.UUID, in messageInput) (uu
 		if _, err := tx.Exec(ctx, `INSERT INTO conversations (task_id, agent_id) VALUES ($1, $2) ON CONFLICT DO NOTHING`, id, c.AgentID); err != nil {
 			return err
 		}
-		if _, err := tx.Exec(ctx, `INSERT INTO task_messages (id, task_id, session_id, text, model, effort, permission_mode, conversation_id, agent_id, target, sender_type, sender, mechanism, status, execution_id, scope)
-SELECT $1, $2, $3, $4, $5, $6, $7, c.id, $8, $9, $10, $11, $12, $13, $14, $15 FROM conversations c WHERE c.task_id = $2 AND c.agent_id IS NOT DISTINCT FROM $8`,
-			msg, id, c.SessionID, in.Text, in.Model, in.Effort, in.PermissionMode, c.AgentID, target, sender, p.Name, via, status, ex, in.Scope); err != nil {
+		if _, err := tx.Exec(ctx, `INSERT INTO task_messages (id, task_id, session_id, text, model, effort, permission_mode, conversation_id, agent_id, target, sender_type, sender, mechanism, status, execution_id, scope, permission_via)
+SELECT $1, $2, $3, $4, $5, $6, $7, c.id, $8, $9, $10, $11, $12, $13, $14, $15, nullif($16, '') FROM conversations c WHERE c.task_id = $2 AND c.agent_id IS NOT DISTINCT FROM $8`,
+			msg, id, c.SessionID, in.Text, in.Model, in.Effort, in.PermissionMode, c.AgentID, target, sender, p.Name, via, status, ex, in.Scope, in.via); err != nil {
 			return err
 		}
 		if len(in.AttachmentIDs) == 0 {
@@ -392,7 +400,11 @@ func (s *Server) deliver(ctx context.Context, taskID uuid.UUID) error {
 	if err := s.pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM executions WHERE task_id = $1 AND status IN ('QUEUED', 'DISPATCHED', 'RUNNING'))`, taskID).Scan(&active); err != nil || active {
 		return err
 	}
-	rows, err := s.pool.Query(ctx, `SELECT id, session_id, text, model, effort, permission_mode, agent_id, scope FROM task_messages WHERE task_id = $1 AND status = 'QUEUED' ORDER BY created_at, id`, taskID)
+	// The mode that came with a message counts for its run, unless the person changed the mode
+	// of the task after writing it.
+	rows, err := s.pool.Query(ctx, `SELECT m.id, m.session_id, m.text, m.model, m.effort, CASE WHEN EXISTS (SELECT 1 FROM permission_changes c WHERE (c.task_id = t.id OR t.stage IS NOT NULL AND c.task_id = t.parent_task_id)
+  AND c.status <> 'FAILED' AND NOT c.one_run AND c.requested_at > m.created_at) THEN '' ELSE m.permission_mode END, m.agent_id, m.scope, m.sender, coalesce(m.permission_via, '')
+FROM task_messages m JOIN tasks t ON t.id = m.task_id WHERE m.task_id = $1 AND m.status = 'QUEUED' ORDER BY m.created_at, m.id`, taskID)
 	if err != nil {
 		return err
 	}
@@ -401,6 +413,7 @@ func (s *Server) deliver(ctx context.Context, taskID uuid.UUID) error {
 		Text, Model, Effort, Mode string
 		Agent                     *uuid.UUID
 		Scope                     *view
+		By, Via                   string
 	}
 	list, err := pgx.CollectRows(rows, pgx.RowToStructByPos[waiting])
 	if err != nil || len(list) == 0 {
@@ -418,6 +431,7 @@ func (s *Server) deliver(ctx context.Context, taskID uuid.UUID) error {
 		}
 		res.messages, texts = append(res.messages, m.ID), append(texts, m.Text+more)
 		res.model, res.effort, res.mode = m.Model, m.Effort, m.Mode // the newest choice counts
+		res.by, res.via = m.By, m.Via
 	}
 	res.prompt = strings.Join(texts, "\n\n")
 	_, err = s.resume(ctx, list[0].Session, taskID, res)

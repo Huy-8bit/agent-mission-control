@@ -1,6 +1,6 @@
 import { Command } from "cmdk";
 import { Dialog as D } from "radix-ui";
-import { FolderKanban, Keyboard, Layers, MessageCircle, Moon, PanelLeft, Plus, Rows2, Rows3, Search, Sun } from "lucide-react";
+import { FolderKanban, Keyboard, Layers, MessageCircle, Moon, PanelLeft, Plus, Power, Rows2, Rows3, Search, Sun } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { useNavigate } from "react-router";
 import { useIsAdmin, useProjects, useSessions, useTasks, useWorkspaces } from "@/api/queries";
@@ -50,7 +50,7 @@ function Body({ close }: { close: () => void }) {
   const go = (path: string) => run(() => void navigate(to(path)));
   const dark = theme.resolved === "dark", compact = density === "compact";
   const actions = [
-    ...(admin ? [{ label: tx("New task"), icon: Plus, key: "n", fn: () => ui.openCreateTask() }] : []),
+    ...(admin ? [{ label: tx("New task"), icon: Plus, key: "n", fn: () => ui.openCreateTask() }, { label: tx("Sleep, restart or shut down a computer"), icon: Power, fn: () => void navigate(to("/settings/machines")) }] : []),
     { label: tx("Open the assistant"), icon: MessageCircle, key: "i", fn: () => ui.setAssistant({ open: true }) },
     { label: dark ? tx("Use light theme") : tx("Use dark theme"), icon: dark ? Sun : Moon, fn: () => theme.setChoice(dark ? "light" : "dark") },
     { label: compact ? tx("Use comfortable density") : tx("Use compact density"), icon: compact ? Rows2 : Rows3, fn: () => setDensity(compact ? "comfortable" : "compact") },
@@ -72,13 +72,13 @@ function Body({ close }: { close: () => void }) {
       <Command.List className="max-h-[56vh] overflow-y-auto p-1.5">
         <Command.Empty className="py-8 text-center text-sm text-ink-3">{tasks.isFetching || sessions.isFetching ? tx("Searching") : tx("Nothing matches “{0}”", text)}</Command.Empty>
         {searching && tasks.rows.length > 0 && (
-          <Group heading={tx("Tasks")}>{tasks.rows.map((t) => <Item key={t.id} value={`t-${t.id}`} onSelect={go(`/tasks/${t.id}`)} note={places.repository(t.repository_id) ?? places.workspace(t.workspace_id)}><Status status={t.status} compact /><span className="truncate">{t.title}</span></Item>)}</Group>
+          <Group heading={tx("Tasks")}>{tasks.rows.map((t) => <Item key={t.id} value={`t-${t.id}`} onSelect={go(`/tasks/${t.id}`)} note={places.repository(t.repository_id) ?? places.workspace(t.workspace_id)}><Status status={t.status} compact /><span className="min-w-0 py-0.5 [overflow-wrap:anywhere]">{t.title}</span></Item>)}</Group>
         )}
         {searching && sessions.rows.length > 0 && (
-          <Group heading={tx("Sessions")}>{sessions.rows.map((s) => <Item key={s.id} value={`s-${s.id}`} onSelect={go(`/sessions/${s.id}`)} note={s.repository?.name}><Status status={s.status} compact /><span className="truncate">{s.title ?? tx("Session {0}", shortId(s.external_id))}</span></Item>)}</Group>
+          <Group heading={tx("Sessions")}>{sessions.rows.map((s) => <Item key={s.id} value={`s-${s.id}`} onSelect={go(`/sessions/${s.id}`)} note={s.repository?.name}><Status status={s.status} compact /><span className="min-w-0 py-0.5 [overflow-wrap:anywhere]">{s.title ?? tx("Session {0}", shortId(s.external_id))}</span></Item>)}</Group>
         )}
         {spaces.length > 0 && <Group heading={tx("Switch workspace")}>{spaces.map((w) => <Item key={w.id} value={`w-${w.id}`} onSelect={run(() => switchTo(w.id))}><Layers className="text-ink-3" /><span className="truncate">{workspaceName(w)}</span></Item>)}</Group>}
-        {found.length > 0 && <Group heading={tx("Projects")}>{found.map((p) => <Item key={p.id} value={`p-${p.id}`} onSelect={run(() => void navigate(`/overview?workspace=${p.workspace_id}&project=${p.id}`))} note={places.workspace(p.workspace_id)}><FolderKanban className="text-ink-3" /><span className="truncate">{p.name}</span></Item>)}</Group>}
+        {found.length > 0 && <Group heading={tx("Projects")}>{found.map((p) => <Item key={p.id} value={`p-${p.id}`} onSelect={run(() => void navigate(`/overview?workspace=${p.workspace_id}&project=${p.id}`))} note={places.workspace(p.workspace_id)}><FolderKanban className="text-ink-3" /><span className="min-w-0 py-0.5 [overflow-wrap:anywhere]">{p.name}</span></Item>)}</Group>}
         {actions.length > 0 && <Group heading={tx("Actions")}>{actions.map((a) => <Item key={a.label} value={a.label} onSelect={run(a.fn)} hint={a.key}><a.icon className="text-ink-3" />{a.label}</Item>)}</Group>}
         {pages(tx("Go to"), PLACES)}
         {pages(tx("Detailed views"), NAV_ITEMS.slice(PLACES.length))}

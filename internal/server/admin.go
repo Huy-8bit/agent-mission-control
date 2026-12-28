@@ -66,13 +66,15 @@ type workspaceInput struct {
 	Name        *string `json:"name"`
 	Description *string `json:"description"`
 	// What every project of the workspace has in common.
-	Knowledge *[]knowledge `json:"knowledge,omitempty"`
-	Rules     *string      `json:"rules,omitempty"`
-	Settings  *struct {
-		MaxConcurrentExecutions *int    `json:"max_concurrent_executions,omitempty"`
-		DefaultPermissionMode   *string `json:"default_permission_mode,omitempty"`
-		ExecutionEnabled        *bool   `json:"execution_enabled,omitempty"`
-	} `json:"settings"`
+	Knowledge *[]knowledge       `json:"knowledge,omitempty"`
+	Rules     *string            `json:"rules,omitempty"`
+	Settings  *workspaceSettings `json:"settings"`
+}
+
+type workspaceSettings struct {
+	MaxConcurrentExecutions *int    `json:"max_concurrent_executions,omitempty"`
+	DefaultPermissionMode   *string `json:"default_permission_mode,omitempty"`
+	ExecutionEnabled        *bool   `json:"execution_enabled,omitempty"`
 }
 
 func (in *workspaceInput) check() error {
@@ -115,12 +117,7 @@ func (s *Server) createWorkspace(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	id := uuid.New()
-	var settings any = json.RawMessage("{}")
-	if in.Settings != nil {
-		settings = in.Settings
-	}
-	if _, err := s.pool.Exec(r.Context(), `INSERT INTO workspaces (id, org_id, name, description, settings, knowledge, rules) VALUES ($1, $2, $3, coalesce($4, ''), $5, coalesce($6::jsonb, '[]'), coalesce($7, ''))`,
-		id, store.DefaultOrg, in.Name, in.Description, settings, in.Knowledge, in.Rules); err != nil {
+	if err := insertWorkspace(r.Context(), s.pool, id, &in); err != nil {
 		if isUnique(err) {
 			return &apiError{Status: 409, Code: "conflict", Message: "A workspace with this name exists.", Fields: map[string]string{"name": "This name is taken"}}
 		}
@@ -136,29 +133,72 @@ func (s *Server) createWorkspace(w http.ResponseWriter, r *http.Request) error {
 	return nil
 }
 
+func insertWorkspace(ctx context.Context, q execer, id uuid.UUID, in *workspaceInput) error {
+	var settings any = json.RawMessage("{}")
+	if in.Settings != nil {
+		settings = in.Settings
+	}
+	_, err := q.Exec(ctx, `INSERT INTO workspaces (id, org_id, name, description, settings, knowledge, rules) VALUES ($1, $2, $3, coalesce($4, ''), $5, coalesce($6::jsonb, '[]'), coalesce($7, ''))`,
+		id, store.DefaultOrg, in.Name, in.Description, settings, in.Knowledge, in.Rules)
+	return err
+}
+
+// updateWorkspace changes what is set in the input.
+func updateWorkspace(ctx context.Context, q execer, id uuid.UUID, in *workspaceInput) error {
+	var settings any
+	if in.Settings != nil {
+		settings = in.Settings
+	}
+	tag, err := q.Exec(ctx, `UPDATE workspaces SET name = coalesce($2, name), description = coalesce($3, description), settings = coalesce($4, settings), knowledge = coalesce($5::jsonb, knowledge), rules = coalesce($6, rules)
+WHERE id = $1 AND archived_at IS NULL`, id, in.Name, in.Description, settings, in.Knowledge, in.Rules)
+	if err == nil && tag.RowsAffected() == 0 {
+		return notFound("workspace")
+	}
+	return err
+}
+
 func (s *Server) patchWorkspace(w http.ResponseWriter, r *http.Request) error {
 	id, err := pathID(r, "id")
 	if err != nil {
 		return err
 	}
-	var in workspaceInput
-	if err := readJSON(r, smallBody, &in); err != nil {
+	var raw json.RawMessage
+	if err := readJSON(r, smallBody, &raw); err != nil {
 		return err
+	}
+	var in workspaceInput
+	if err := json.Unmarshal(raw, &in); err != nil {
+		return badRequest("The body is not valid JSON for this request: %s", err)
 	}
 	if err := in.check(); err != nil {
 		return err
 	}
-	var settings any
+	if in.Knowledge != nil {
+		var sent struct {
+			Knowledge sentSources `json:"knowledge"`
+		}
+		var old []knowledge
+		if err := json.Unmarshal(raw, &sent); err != nil {
+			return badRequest("The body is not valid JSON for this request: %s", err)
+		}
+		if err := s.pool.QueryRow(r.Context(), `SELECT knowledge FROM workspaces WHERE id = $1`, id).Scan(&old); err != nil {
+			return err
+		}
+		sent.Knowledge.keep(*in.Knowledge, old)
+	}
 	if in.Settings != nil {
-		settings = in.Settings
+		var mode string
+		if err := s.pool.QueryRow(r.Context(), `SELECT coalesce(settings ->> 'default_permission_mode', '') FROM workspaces WHERE id = $1`, id).Scan(&mode); err != nil {
+			return err
+		}
+		if mode != deref(in.Settings.DefaultPermissionMode) {
+			if err := personGuard(r, "Only a person changes the default permission mode. Use the app or an admin token."); err != nil {
+				return err
+			}
+		}
 	}
-	tag, err := s.pool.Exec(r.Context(), `UPDATE workspaces SET name = coalesce($2, name), description = coalesce($3, description), settings = coalesce($4, settings), knowledge = coalesce($5::jsonb, knowledge), rules = coalesce($6, rules)
-WHERE id = $1 AND archived_at IS NULL`, id, in.Name, in.Description, settings, in.Knowledge, in.Rules)
-	if err != nil {
+	if err := updateWorkspace(r.Context(), s.pool, id, &in); err != nil {
 		return err
-	}
-	if tag.RowsAffected() == 0 {
-		return notFound("workspace")
 	}
 	s.auditRequest(r, "workspace.update", "workspace", id, nil)
 	s.changed("workspaces")
@@ -315,7 +355,8 @@ func (s *Server) patchRepository(w http.ResponseWriter, r *http.Request) error {
 // --- machines and providers ---
 
 const machineDoc = `SELECT jsonb_build_object('id', m.id, 'hostname', m.hostname, 'display_name', m.display_name, 'os', m.os, 'arch', m.arch, 'collector_version', m.collector_version,
- 'connected', amc_machine_connected(m.last_seen_at), 'last_seen_at', m.last_seen_at, 'created_at', m.created_at, 'health', m.health) FROM machines m WHERE NOT m.virtual`
+ 'connected', amc_machine_connected(m.last_seen_at), 'last_seen_at', m.last_seen_at, 'created_at', m.created_at, 'health', m.health,
+ 'power', (SELECT ` + powerDoc + ` FROM power_requests r WHERE r.machine_id = m.id AND ` + powerOpen + `)) FROM machines m WHERE NOT m.virtual`
 
 func (s *Server) listMachines(w http.ResponseWriter, r *http.Request) error {
 	return s.sendList(w, r, machineDoc+` ORDER BY lower(m.display_name)`)
@@ -413,9 +454,18 @@ func (s *Server) loadSettings(ctx context.Context) (Settings, error) {
 	if s.settings.v != nil {
 		return *s.settings.v, nil
 	}
+	v, err := readSettings(ctx, s.pool)
+	if err != nil {
+		return v, err
+	}
+	s.settings.v = &v
+	return v, nil
+}
+
+func readSettings(ctx context.Context, q querier) (Settings, error) {
 	v := defaultSettings()
 	var raw json.RawMessage
-	err := s.pool.QueryRow(ctx, `SELECT value FROM settings WHERE key = 'settings'`).Scan(&raw)
+	err := q.QueryRow(ctx, `SELECT value FROM settings WHERE key = 'settings'`).Scan(&raw)
 	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 		return v, err
 	}
@@ -424,8 +474,12 @@ func (s *Server) loadSettings(ctx context.Context) (Settings, error) {
 			return v, err
 		}
 	}
-	s.settings.v = &v
 	return v, nil
+}
+
+func saveSettings(ctx context.Context, q execer, v *Settings) error {
+	_, err := q.Exec(ctx, `INSERT INTO settings (key, value) VALUES ('settings', $1) ON CONFLICT (key) DO UPDATE SET value = excluded.value`, v)
+	return err
 }
 
 func (s *Server) getSettings(w http.ResponseWriter, r *http.Request) error {
@@ -437,12 +491,8 @@ func (s *Server) getSettings(w http.ResponseWriter, r *http.Request) error {
 	return nil
 }
 
-func (s *Server) putSettings(w http.ResponseWriter, r *http.Request) error {
+func (in *Settings) check() error {
 	v := defaultSettings()
-	var in Settings
-	if err := readJSON(r, smallBody, &in); err != nil {
-		return err
-	}
 	for k := range in.Notify {
 		if _, ok := v.Notify[k]; !ok {
 			return invalidField("notify", "Unknown notification: "+k)
@@ -464,7 +514,18 @@ func (s *Server) putSettings(w http.ResponseWriter, r *http.Request) error {
 	case in.StaleAfterMin < 5 || in.StaleAfterMin > 10080:
 		return invalidField("stale_after_min", "Must be 5 to 10080")
 	}
-	if _, err := s.pool.Exec(r.Context(), `INSERT INTO settings (key, value) VALUES ('settings', $1) ON CONFLICT (key) DO UPDATE SET value = excluded.value`, in); err != nil {
+	return nil
+}
+
+func (s *Server) putSettings(w http.ResponseWriter, r *http.Request) error {
+	var in Settings
+	if err := readJSON(r, smallBody, &in); err != nil {
+		return err
+	}
+	if err := in.check(); err != nil {
+		return err
+	}
+	if err := saveSettings(r.Context(), s.pool, &in); err != nil {
 		return err
 	}
 	s.settings.mu.Lock()
@@ -485,6 +546,9 @@ func (s *Server) listTokens(w http.ResponseWriter, r *http.Request) error {
 }
 
 func (s *Server) createToken(w http.ResponseWriter, r *http.Request) error {
+	if err := personGuard(r, "Only a person creates a token. Use the app, an admin token or amc-server token create."); err != nil {
+		return err
+	}
 	var in struct {
 		Name        string     `json:"name"`
 		Role        string     `json:"role"`

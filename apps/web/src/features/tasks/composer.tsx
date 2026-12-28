@@ -21,7 +21,7 @@ export function Composer({ taskId, session, active, messages }: { taskId: string
     <>
       {waiting.length > 0 && (
         <ul aria-label={tx("Messages that were not sent yet")} className="shrink-0 space-y-1 border-t bg-surface px-4 py-2">
-          {waiting.map((m) => <li key={m.id} className="flex max-w-240 flex-wrap items-center gap-x-2 text-sm"><span className="min-w-0 flex-1 truncate">{ownWords(m.text)}</span><MessageState m={m} />{taskId && <Button variant="ghost" size="sm" disabled={drop.isPending} onClick={() => drop.mutate({ id: taskId, message_id: m.id })}>{tx("Take back")}</Button>}</li>)}
+          {waiting.map((m) => <li key={m.id} className="mx-auto flex max-w-280 flex-wrap items-center gap-x-2 text-sm"><span className="min-w-0 flex-1 [overflow-wrap:anywhere] whitespace-pre-wrap">{ownWords(m.text)}</span><MessageState m={m} />{taskId && <Button variant="ghost" size="sm" disabled={drop.isPending} onClick={() => drop.mutate({ id: taskId, message_id: m.id })}>{tx("Take back")}</Button>}</li>)}
         </ul>
       )}
       <MessageBox taskId={taskId} sessionId={session?.id} active={active} compose={compose} />

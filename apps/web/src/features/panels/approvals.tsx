@@ -15,6 +15,7 @@ import { formatDuration, ms } from "@/lib/format";
 import { useNow } from "@/lib/hooks";
 import { useNames, useTo } from "@/lib/nav";
 import { tr, tx } from "@/lib/i18n";
+import { PowerAsk, usePowerAsk } from "../power/ask";
 import { useSupervisor } from "../team/use-supervisor";
 
 export function Countdown({ at }: { at: string }) {
@@ -33,6 +34,8 @@ export function ApprovalActions({ a, size = "md" }: { a: Approval; size?: "sm" |
   const [reason, setReason] = useState("");
   const decide = useDecideApproval();
   const admin = useIsAdmin();
+  // No yes before the card can say what it does. A no is always possible.
+  const { ready } = usePowerAsk(a);
   const now = useNow(a.status === "PENDING" && a.decidable && a.expires_at ? "second" : "off");
   if (a.status !== "PENDING") return null;
   if (!a.decidable) {
@@ -48,11 +51,11 @@ export function ApprovalActions({ a, size = "md" }: { a: Approval; size?: "sm" |
   const send = (decision: "approve" | "reject") => decide.mutate({ id: a.id, decision, reason: reason.trim() }, { onSettled: () => setAsk(null) });
   return (
     <span className="inline-flex gap-1.5">
-      <Button size={size} variant={high ? "default" : "primary"} disabled={decide.isPending} onClick={() => (high ? setAsk("approve") : send("approve"))}><Check />{tx("Approve")}{high && "…"}</Button>
+      <Button size={size} variant={high ? "default" : "primary"} disabled={decide.isPending || !ready} onClick={() => (high ? setAsk("approve") : send("approve"))}><Check />{tx("Approve")}{high && "…"}</Button>
       <Button size={size} variant="danger" disabled={decide.isPending} onClick={() => setAsk("reject")}><X />{tx("Reject…")}</Button>
       <Dialog open={ask !== null} onOpenChange={(v) => !v && setAsk(null)} title={ask === "approve" ? tx("Approve a high-risk action?") : tx("Reject this action?")}
         description={ask === "approve" ? tx("The agent runs this as soon as you approve. It cannot be taken back here.") : tx("The agent is told that the action was refused, and continues without it.")}
-        footer={<><Button onClick={() => setAsk(null)}>{tx("Cancel")}</Button><Button variant={ask === "approve" ? "dangerSolid" : "primary"} disabled={decide.isPending} onClick={() => ask && send(ask)}>{ask === "approve" ? tx("Approve and run") : tx("Reject")}</Button></>}>
+        footer={<><Button onClick={() => setAsk(null)}>{tx("Cancel")}</Button><Button variant={ask === "approve" ? "dangerSolid" : "primary"} disabled={decide.isPending || (ask === "approve" && !ready)} onClick={() => ask && send(ask)}>{ask === "approve" ? tx("Approve and run") : tx("Reject")}</Button></>}>
         <div className="space-y-3">
           <TextBlock mono text={commandOf(a)} max={2000} />
           {ask === "approve" && a.risk && <RiskReasons risk={a.risk} />}
@@ -83,6 +86,9 @@ export function ApprovalCard({ a, hideTask }: { a: Approval; hideTask?: boolean 
   const to = useTo();
   const pending = a.status === "PENDING";
   const cmd = commandOf(a);
+  // Names and the warning in place of the raw request.
+  const asksPower = usePowerAsk(a);
+  const power = asksPower.power;
   // The provider names every main agent alike.
   const main = a.agent_name === "Main agent";
   const leads = useSupervisor(main ? a.task_id : undefined);
@@ -91,20 +97,23 @@ export function ApprovalCard({ a, hideTask }: { a: Approval; hideTask?: boolean 
     <article aria-label={a.action} className={cn("rounded-lg border bg-surface", pending && "border-line-strong")}>
       <header className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b px-3 py-2">
         <Status status={a.status} />
-        <span className="font-medium">{a.tool_name}</span>
+        <span className="font-medium [overflow-wrap:anywhere]">{power ? tx("Sleep, restart or shut down a computer") : a.tool_name}</span>
+        {power && <span className="mono text-xs text-ink-3 [overflow-wrap:anywhere]">{a.tool_name}</span>}
         {a.simulated && <SimulatedBadge />}
         <span className="ml-auto flex items-center gap-3">{pending && a.expires_at && <Countdown at={a.expires_at} />}<RelTime at={a.requested_at} /></span>
       </header>
       <div className="space-y-2.5 px-3 py-2.5">
-        {a.action !== cmd && <p className="[overflow-wrap:anywhere]">{a.action}</p>}
-        <TextBlock mono text={cmd} max={600} />
+        {power ? <PowerAsk a={a} ask={asksPower} /> : <>
+          {a.action !== cmd && <p className="[overflow-wrap:anywhere]">{a.action}</p>}
+          <TextBlock mono text={cmd} max={600} />
+        </>}
         {a.risk && <RiskReasons risk={a.risk} />}
         <KV items={[
           [tx("Agent"), <Val key="a" why={tx("The provider did not say which agent asked.")}>{asker}</Val>],
-          ...(hideTask ? [] : [[tx("Task"), a.task_id ? <Link key="t" className="truncate text-accent hover:underline" to={to(`/tasks/${a.task_id}`)}>{a.task_title ?? tx("Open task")}</Link> : <span key="t" className="text-ink-3">{tx("Not linked to a task")}</span>] as [string, React.ReactNode]]),
+          ...(hideTask ? [] : [[tx("Task"), a.task_id ? <Link key="t" className="min-w-0 [overflow-wrap:anywhere] text-accent hover:underline" to={to(`/tasks/${a.task_id}`)}>{a.task_title ?? tx("Open task")}</Link> : <span key="t" className="text-ink-3">{tx("Not linked to a task")}</span>] as [string, React.ReactNode]]),
           [tx("Session"), <Link key="s" className="text-accent hover:underline" to={to(`/sessions/${a.session_id}`)}>{tx("Session of {0}", names.provider(a.provider))}</Link>],
           ...(a.reason ? [[tx("Reason given"), a.reason] as [string, React.ReactNode]] : []),
-          ...(!pending ? [[tx("Answered"), <span key="r">{a.resolved_by ? tx("by {0}, ", a.resolved_by) : ""}<RelTime at={a.resolved_at} />{a.resolution_reason && <span className="text-ink-2"> · {tr(a.resolution_reason)}</span>}</span>] as [string, React.ReactNode]] : []),
+          ...(!pending ? [[a.status === "WITHDRAWN" ? tx("Taken back") : tx("Answered"), <span key="r">{a.resolved_by ? tx("by {0}, ", a.resolved_by) : ""}<RelTime at={a.resolved_at} />{a.resolution_reason && <span className="text-ink-2"> · {tr(a.resolution_reason)}</span>}</span>] as [string, React.ReactNode]] : []),
         ]} />
         {a.input && <Disclosure summary={tx("Full input")}><Json value={a.input} /></Disclosure>}
       </div>
@@ -119,5 +128,5 @@ export function ApprovalsPanel({ scope }: { scope: { session_id?: string; task_i
   if (!q.data) return q.error ? <ErrorState error={q.error} retry={() => void q.refetch()} /> : <RowSkeleton />;
   if (!q.rows.length) return <Empty title={tx("No approval requests")}>{tx("When the agent asks for permission, the request appears here.")}</Empty>;
   const sorted = [...q.rows].sort((a, b) => Number(b.status === "PENDING") - Number(a.status === "PENDING"));
-  return <div className="h-full overflow-y-auto p-4"><div className="max-w-240 space-y-3">{sorted.map((a) => <ApprovalCard key={a.id} a={a} hideTask={!!scope.task_id} />)}{q.hasNextPage && <Button onClick={() => void q.fetchNextPage()}>{tx("Load more")}</Button>}</div></div>;
+  return <div className="@container h-full overflow-y-auto p-4"><div className="max-w-400 space-y-3"><div className={cn("grid items-start gap-3", sorted.length > 1 && "@6xl:grid-cols-2")}>{sorted.map((a) => <ApprovalCard key={a.id} a={a} hideTask={!!scope.task_id} />)}</div>{q.hasNextPage && <Button onClick={() => void q.fetchNextPage()}>{tx("Load more")}</Button>}</div></div>;
 }

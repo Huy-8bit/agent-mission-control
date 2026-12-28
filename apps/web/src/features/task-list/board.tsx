@@ -42,7 +42,7 @@ export function Board({ paged, hide, groupOf, byStatus, empty }: { paged: Paged<
       {rows.length ? (
         <div className="flex min-h-0 flex-1 gap-3 overflow-x-auto px-5 pt-2 pb-4 max-sm:snap-x max-sm:snap-mandatory">
           {columns.map((c) => (
-            <section key={c.id} aria-label={c.label} className="flex max-w-100 min-w-56 flex-1 basis-0 flex-col rounded-xl bg-hover px-2 max-sm:min-w-[82%] max-sm:snap-start">
+            <section key={c.id} aria-label={c.label} className="flex min-w-56 flex-1 basis-0 flex-col rounded-xl bg-hover px-2 max-sm:min-w-[82%] max-sm:snap-start">
               <h2 className="flex h-10 shrink-0 items-center gap-2 px-1 text-sm font-semibold">{c.status && <StatusIcon status={c.status} className="animate-none" />}{c.label}<span className="tnum ml-auto font-normal text-ink-3">{c.tasks.length}</span></h2>
               <div className="min-h-0 flex-1 space-y-2 overflow-y-auto pb-2">
                 {c.tasks.slice(0, EACH).map((t) => <TaskCard key={t.id} t={t} status={!byStatus} />)}

@@ -62,9 +62,11 @@ function Chat({ t, onStarted, autoFocus }: { t: TaskDetail | undefined; onStarte
   const run = t && lastRun(t);
   const active = t?.executions.find((x) => ["QUEUED", "DISPATCHED", "RUNNING"].includes(x.status));
   const failed = run && !active && ["FAILED", "INTERRUPTED"].includes(run.status) ? run : undefined;
-  const target = targets.data?.find((x) => (t ? x.machine_id === run?.machine_id && x.provider === run.provider : x.available));
+  const target = targets.data?.find((x) => (t ? x.machine_id === run?.machine_id && x.provider === run.provider : x.available && x.assistant));
   const off = !!targets.data && !target?.available;
+  const unfit = off && !t && !!targets.data?.some((x) => x.available);
   const why = !admin ? tx("Only an admin can use the assistant.")
+    : unfit ? tx("No connected AI tool can run the assistant. It needs one that asks you before each change.")
     : off ? tx("The assistant works on your machine, and its collector is not connected or may not run agents. Type amc in a terminal.")
     : c?.mechanism === "none" ? tr(c.reason)
     : null;

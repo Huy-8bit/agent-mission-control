@@ -4,6 +4,8 @@ package extract
 
 import (
 	"archive/zip"
+	"bytes"
+	"context"
 	"encoding/xml"
 	"errors"
 	"fmt"
@@ -29,59 +31,106 @@ func Kind(file string) string {
 		return ""
 	}
 	defer z.Close()
-	for name, kind := range map[string]string{"word/document.xml": "docx", "xl/workbook.xml": "xlsx", "ppt/presentation.xml": "pptx"} {
-		if find(&z.Reader, name) != nil {
-			return kind
-		}
-	}
-	return ""
+	return kindOf(&z.Reader)
 }
 
-func find(z *zip.Reader, name string) *zip.File {
+func kindOf(z *zip.Reader) string {
+	kind := ""
 	for _, f := range z.File {
-		if f.Name == name {
-			return f
+		switch f.Name {
+		case "word/document.xml":
+			return "docx"
+		case "xl/workbook.xml":
+			kind = "xlsx"
+		case "ppt/presentation.xml":
+			if kind == "" {
+				kind = "pptx"
+			}
 		}
 	}
-	return nil
+	return kind
 }
 
 type reader struct {
-	z    *zip.Reader
-	left int64 // unpacked bytes that may still be read
-	out  strings.Builder
-	full bool
+	ctx   context.Context
+	z     *zip.Reader
+	index map[string]*zip.File
+	left  int64 // unpacked bytes that may still be read
+	piece int64 // of these, for one piece of XML, which is held in memory
+	out   strings.Builder
+	to    io.Writer // instead of out, and then without a limit
+	full  bool      // no more text is wanted
+	err   error     // why
+}
+
+func newReader(z *zip.Reader) *reader {
+	r := &reader{ctx: context.Background(), z: z, index: make(map[string]*zip.File, len(z.File)), left: maxEntry}
+	for _, f := range z.File {
+		if r.index[f.Name] == nil {
+			r.index[f.Name] = f
+		}
+	}
+	return r
 }
 
 func (r *reader) write(s string) {
-	if r.out.Len()+len(s) > MaxText {
+	switch {
+	case r.full || s == "":
+	case r.to != nil:
+		_, err := io.WriteString(r.to, s)
+		r.fail(err)
+	case r.out.Len()+len(s) > MaxText:
 		r.full = true
-		return
-	}
-	if !r.full {
+	default:
 		r.out.WriteString(s)
 	}
 }
 
-var errLarge = errors.New("the document is too large when it is unpacked")
+func (r *reader) fail(err error) {
+	if err != nil && !r.full {
+		r.full, r.err = true, err
+	}
+}
+
+// ErrDisk says that the texts of a workbook could not be put aside.
+var ErrDisk = errors.New("the texts of the workbook cannot be kept")
+
+// ErrLarge says that only a part of the document was read, because reading on could take
+// all memory or never end.
+var ErrLarge = errors.New("the document is too large when it is unpacked")
+
+// maxPiece bounds what is in memory at one time: a text, a row or an attribute.
+const (
+	maxPiece = 32 << 20
+	maxDepth = 10_000 // elements in elements
+)
 
 type limited struct {
-	r    io.Reader
-	left *int64
+	in io.Reader
+	r  *reader
 }
 
 func (l limited) Read(p []byte) (int, error) {
-	if *l.left <= 0 {
-		return 0, errLarge
+	most := min(l.r.left, l.r.piece)
+	if err := l.r.ctx.Err(); err != nil {
+		l.r.fail(err)
+		return 0, err
+	} else if most <= 0 {
+		l.r.fail(ErrLarge)
+		return 0, ErrLarge
 	}
-	n, err := l.r.Read(p[:min(int64(len(p)), *l.left)])
-	*l.left -= int64(n)
+	n, err := l.in.Read(p[:min(int64(len(p)), most)])
+	if err != nil && !errors.Is(err, io.EOF) {
+		l.r.fail(err)
+	}
+	l.r.left -= int64(n)
+	l.r.piece -= int64(n)
 	return n, err
 }
 
 // tokens calls f for the elements and the text of one part, until f returns false.
 func (r *reader) tokens(name string, f func(xml.Token) bool) error {
-	e := find(r.z, name)
+	e := r.index[name]
 	if e == nil {
 		return fmt.Errorf("the part %s is missing", name)
 	}
@@ -90,8 +139,9 @@ func (r *reader) tokens(name string, f func(xml.Token) bool) error {
 		return err
 	}
 	defer in.Close()
-	d := xml.NewDecoder(limited{in, &r.left})
+	d, depth := xml.NewDecoder(limited{in, r}), 0
 	for {
+		r.piece = maxPiece
 		t, err := d.Token()
 		if errors.Is(err, io.EOF) {
 			return nil
@@ -99,44 +149,72 @@ func (r *reader) tokens(name string, f func(xml.Token) bool) error {
 		if err != nil {
 			return err
 		}
+		switch t.(type) {
+		case xml.StartElement:
+			if depth++; depth > maxDepth {
+				r.fail(ErrLarge)
+				return ErrLarge
+			}
+		case xml.EndElement:
+			depth--
+		}
 		if !f(t) || r.full {
-			return nil
+			return r.err
 		}
 	}
 }
 
 // Office returns the text of a DOCX, XLSX or PPTX file, and whether it was shortened.
 func Office(file string) (text string, cut bool, err error) {
-	kind := Kind(file)
 	z, err := zip.OpenReader(file)
 	if err != nil {
 		return "", false, err
 	}
 	defer z.Close()
+	return office(&z.Reader)
+}
+
+// OfficeBytes is Office for a file in memory.
+func OfficeBytes(b []byte) (text string, cut bool, err error) {
+	z, err := zip.NewReader(bytes.NewReader(b), int64(len(b)))
+	if err != nil {
+		return "", false, err
+	}
+	return office(z)
+}
+
+// ErrFormat says that a file is no document of these kinds, so nothing of it was read.
+var ErrFormat = errors.New("the format is not known")
+
+func office(z *zip.Reader) (text string, cut bool, err error) {
 	if len(z.File) > maxFiles {
 		return "", false, errors.New("the document has too many parts")
 	}
-	r := &reader{z: &z.Reader, left: maxEntry}
-	switch kind {
+	r := newReader(z)
+	if err := r.main(); err != nil {
+		return "", false, err
+	}
+	return strings.TrimSpace(r.out.String()), r.full, nil
+}
+
+func (r *reader) main() (err error) {
+	switch kindOf(r.z) {
 	case "docx":
-		err = r.paragraphs("word/document.xml")
+		_, err = r.flow("word/document.xml", shown)
 	case "pptx":
 		slides := r.parts("ppt/slides/slide")
 		for i, p := range slides {
 			r.write(fmt.Sprintf("\n## Slide %d\n\n", i+1))
-			if err = r.paragraphs(p); err != nil {
+			if _, err = r.flow(p, shown); err != nil {
 				break
 			}
 		}
 	case "xlsx":
 		err = r.sheets()
 	default:
-		err = errors.New("the format is not known")
+		err = ErrFormat
 	}
-	if err != nil {
-		return "", false, err
-	}
-	return strings.TrimSpace(r.out.String()), r.full, nil
+	return err
 }
 
 // parts lists numbered parts in the order of their numbers.
@@ -158,49 +236,6 @@ func (r *reader) parts(prefix string) []string {
 	return out
 }
 
-// paragraphs works for Word and PowerPoint: both have p, t, tab, br and tables of tr and tc.
-func (r *reader) paragraphs(name string) error {
-	text, cells := false, 0
-	return r.tokens(name, func(t xml.Token) bool {
-		switch t := t.(type) {
-		case xml.StartElement:
-			switch t.Name.Local {
-			case "t":
-				text = true
-			case "tab":
-				r.write("\t")
-			case "br":
-				r.write("\n")
-			case "tc":
-				if cells++; cells > 1 {
-					r.write("\t| ")
-				}
-			case "tr":
-				cells = 0
-			}
-		case xml.EndElement:
-			switch t.Name.Local {
-			case "t":
-				text = false
-			case "p":
-				if cells == 0 {
-					r.write("\n")
-				} else {
-					r.write(" ")
-				}
-			case "tr":
-				cells = 0
-				r.write("\n")
-			}
-		case xml.CharData:
-			if text {
-				r.write(string(t))
-			}
-		}
-		return true
-	})
-}
-
 func attr(e xml.StartElement, name string) string {
 	for _, a := range e.Attr {
 		if a.Name.Local == name {
@@ -211,32 +246,64 @@ func attr(e xml.StartElement, name string) string {
 }
 
 func (r *reader) sheets() error {
-	var shared []string
-	if find(r.z, "xl/sharedStrings.xml") != nil {
-		var b strings.Builder
-		text := false
-		if err := r.tokens("xl/sharedStrings.xml", func(t xml.Token) bool {
-			switch t := t.(type) {
-			case xml.StartElement:
-				text = t.Name.Local == "t"
-				if t.Name.Local == "si" {
-					b.Reset()
-				}
-			case xml.EndElement:
-				text = false
-				if t.Name.Local == "si" {
-					shared = append(shared, b.String())
-				}
-			case xml.CharData:
-				if text {
-					b.Write(t)
-				}
-			}
-			return true
-		}); err != nil {
+	shared := &texts{}
+	defer shared.close()
+	if err := r.shared(shared); err != nil {
+		return err
+	}
+	list, err := r.listed()
+	if err != nil {
+		return err
+	}
+	for _, s := range list {
+		if r.index[s.part] == nil {
+			continue // a chart sheet, for example
+		}
+		r.write("\n## " + s.name + "\n\n")
+		if err := r.cells(s.part, shared); err != nil {
 			return err
 		}
 	}
+	return nil
+}
+
+// shared keeps the texts that the cells of all sheets name by a number.
+func (r *reader) shared(to *texts) error {
+	if r.index["xl/sharedStrings.xml"] == nil {
+		return nil
+	}
+	var b strings.Builder
+	text := false
+	return r.tokens("xl/sharedStrings.xml", func(t xml.Token) bool {
+		switch t := t.(type) {
+		case xml.StartElement:
+			text = t.Name.Local == "t"
+			if t.Name.Local == "si" {
+				b.Reset()
+			}
+		case xml.EndElement:
+			text = false
+			if t.Name.Local == "si" {
+				if err := to.add(b.String()); err != nil {
+					r.fail(err)
+					return false
+				}
+			}
+		case xml.CharData:
+			if text && b.Len() < maxPiece {
+				b.Write(t)
+			} else if text {
+				r.fail(ErrLarge)
+			}
+		}
+		return true
+	})
+}
+
+type sheet struct{ name, part string }
+
+// listed are the sheets of a workbook, hidden ones too, in their order.
+func (r *reader) listed() (list []sheet, err error) {
 	target := map[string]string{}
 	if err := r.tokens("xl/_rels/workbook.xml.rels", func(t xml.Token) bool {
 		if e, ok := t.(xml.StartElement); ok && e.Name.Local == "Relationship" {
@@ -244,11 +311,9 @@ func (r *reader) sheets() error {
 		}
 		return true
 	}); err != nil {
-		return err
+		return nil, err
 	}
-	type sheet struct{ name, part string }
-	var list []sheet
-	if err := r.tokens("xl/workbook.xml", func(t xml.Token) bool {
+	err = r.tokens("xl/workbook.xml", func(t xml.Token) bool {
 		if e, ok := t.(xml.StartElement); ok && e.Name.Local == "sheet" {
 			id := ""
 			for _, a := range e.Attr {
@@ -263,31 +328,21 @@ func (r *reader) sheets() error {
 			list = append(list, sheet{attr(e, "name"), strings.TrimPrefix(p, "/")})
 		}
 		return true
-	}); err != nil {
-		return err
-	}
-	for _, s := range list {
-		if find(r.z, s.part) == nil {
-			continue // a chart sheet, for example
-		}
-		r.write("\n## " + s.name + "\n\n")
-		if err := r.cells(s.part, shared); err != nil {
-			return err
-		}
-	}
-	return nil
+	})
+	return list, err
 }
 
-func (r *reader) cells(part string, shared []string) error {
+func (r *reader) cells(part string, shared *texts) error {
 	var kind, value string
 	var row []string
+	size := 0
 	read := false
 	return r.tokens(part, func(t xml.Token) bool {
 		switch t := t.(type) {
 		case xml.StartElement:
 			switch t.Name.Local {
 			case "row":
-				row = row[:0]
+				row, size = row[:0], 0
 			case "c":
 				kind, value = attr(t, "t"), ""
 				for col := column(attr(t, "r")); len(row) < col && col <= 1000; {
@@ -301,8 +356,16 @@ func (r *reader) cells(part string, shared []string) error {
 			case "v", "t":
 				read = false
 			case "c":
-				if i, err := strconv.Atoi(value); kind == "s" && err == nil && i >= 0 && i < len(shared) {
-					value = shared[i]
+				if i, err := strconv.Atoi(value); kind == "s" && err == nil && i >= 0 && i < len(shared.ends) {
+					var err error
+					if value, err = shared.at(i); err != nil {
+						r.fail(err)
+						return false
+					}
+				}
+				if size += len(value) + 16; size > maxPiece {
+					r.fail(ErrLarge)
+					return false
 				}
 				row = append(row, strings.Join(strings.Fields(value), " "))
 			case "row":
@@ -311,7 +374,9 @@ func (r *reader) cells(part string, shared []string) error {
 				}
 			}
 		case xml.CharData:
-			if read {
+			if read && len(value) > maxPiece {
+				r.fail(ErrLarge)
+			} else if read {
 				value += string(t)
 			}
 		}

@@ -88,3 +88,38 @@ func TestPrepareAssistant(t *testing.T) {
 		t.Errorf("tools: %s", b)
 	}
 }
+
+func TestPrepareIsolated(t *testing.T) {
+	a, dir := newTest(t), t.TempDir()
+	spec := testSpec
+	spec.Assistant, spec.Isolated, spec.Resume = true, true, false
+	spec.AllowedTools, spec.AddDirs, spec.Agents = []string{"Bash"}, []string{"/srv/kb"}, []contracts.AgentDef{{Key: "tester", Description: "Tests", Prompt: "Test it"}}
+	p, _, err := a.Prepare(context.Background(), testEnv, spec, contracts.RunHooks{Command: []string{"amc"}, Dir: dir})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range [][]string{{"--tools", ""}, {"--setting-sources", ""}, {"--settings", filepath.Join(dir, "settings.json")}, {"--strict-mcp-config"}, {"--disable-slash-commands"}, {"--mcp-config", filepath.Join(dir, "tools.json")}} {
+		i := slices.Index(p.Args, want[0])
+		if i < 0 || !slices.Equal(p.Args[i:i+len(want)], want) {
+			t.Errorf("want %q in %q", want, p.Args)
+		}
+	}
+	for _, no := range []string{"--allowedTools", "--add-dir", "--agents"} {
+		if slices.Contains(p.Args, no) {
+			t.Errorf("an isolated run has %s", no)
+		}
+	}
+	if b, _ := os.ReadFile(filepath.Join(dir, "tools.json")); string(b) != `{"mcpServers":{}}` {
+		t.Errorf("tools: %s", b)
+	}
+	if _, _, err := a.Prepare(context.Background(), testEnv, spec, contracts.RunHooks{Dir: t.TempDir(), Tools: &contracts.ToolServer{Name: "mc", Command: []string{"x"}}}); err == nil {
+		t.Error("an isolated run got a tool server")
+	}
+	if p, _, err := a.Prepare(context.Background(), testEnv, testSpec, contracts.RunHooks{Command: []string{"amc"}, Dir: t.TempDir()}); err != nil || slices.Contains(p.Args, "--setting-sources") {
+		t.Errorf("an ordinary run must keep the settings of the person: %v %q", err, p.Args)
+	}
+	spec.Assistant = false
+	if _, _, err := a.Prepare(context.Background(), testEnv, spec, contracts.RunHooks{Dir: t.TempDir()}); err == nil {
+		t.Error("an isolated run that is no assistant was started")
+	}
+}

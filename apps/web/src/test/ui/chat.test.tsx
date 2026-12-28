@@ -258,11 +258,11 @@ describe("the files page", () => {
     const list = within((await screen.findByRole("list", { name: "Files" })).parentElement as HTMLElement); // the list itself goes when nothing fits
     expect(list.getByRole("button", { name: "Preview receipt.png" })).toBeInTheDocument();
     await user.upload(screen.getByTestId("upload-input"), new File(["notes"], "notes.md"));
-    expect(await list.findByRole("button", { name: "More for notes.md" })).toBeInTheDocument();
+    expect(await list.findByRole("link", { name: "Download notes.md" })).toBeInTheDocument();
     await user.click(screen.getByRole("radio", { name: "Not used" }));
     await waitFor(() => expect(list.queryByRole("button", { name: "Preview receipt.png" })).not.toBeInTheDocument());
-    await user.click(screen.getByRole("button", { name: "More for notes.md" }));
-    await user.click(await screen.findByRole("menuitem", { name: "Delete the file" }));
+    const row = list.getByRole("link", { name: "Download notes.md" }).closest("li") as HTMLElement; // every row has the same button
+    await user.click(within(row).getByRole("button", { name: "Delete the file" }));
     await user.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Delete the file" }));
     await waitFor(() => expect(db.attachments.some((a) => a.name === "notes.md")).toBe(false));
   });

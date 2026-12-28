@@ -1,6 +1,6 @@
 /** Mock API over the synthetic fixtures. Used by the tests and by `npm run dev:mock`; never bundled. */
 import { http, HttpResponse } from "msw";
-import type { AmcEvent, Attachment, Execution, ExecConfig, Project, Task, TaskCreate, TaskPatch, TaskStatus, WorkspaceInput } from "@/api/types";
+import type { AmcEvent, Attachment, Execution, ExecConfig, PermissionChange, PowerAction, PowerRequest, Project, Task, TaskCreate, TaskPatch, TaskStatus, WorkspaceInput } from "@/api/types";
 import { filterEvents } from "@/lib/event-filter";
 import { makeApproval, makeAttachment, makeEvent, makeMessage, makeProject, makeSession, makeTask, transitions, uid, type Db } from "./fixtures";
 
@@ -54,7 +54,41 @@ export function makeHandlers(db: Db) {
   };
   const sessionTask = (session: string | undefined, task: string | undefined) => (s: { session_id: string | null }) => (!session || s.session_id === session) && (!task || db.sessions.some((x) => x.id === s.session_id && x.task_ids.includes(task)));
 
+  const powerTasks = (machine: string) => db.executions.filter((e) => e.machine_id === machine && ["DISPATCHED", "RUNNING"].includes(e.status))
+    .map((e) => ({ execution_id: e.id, task_id: e.task_id, title: db.tasks.find((t) => t.id === e.task_id)?.title ?? "", status: e.status }));
+  const isOpen = (r: PowerRequest) => ["REQUESTED", "COUNTDOWN", "RUNNING"].includes(r.status);
+  const powerOf = (id: string) => {
+    const m = db.machines.find((x) => x.id === id);
+    if (!m) return null;
+    const h = m.health.power;
+    const reason = !m.connected ? "offline" as const : !h ? "collector_outdated" as const : h.reason || null;
+    const recent = db.powerRequests.filter((r) => r.machine_id === id).reverse();
+    return { machine_id: id, machine_name: m.display_name || m.hostname, connected: m.connected, actions: reason ? [] : (h?.actions ?? []), reason, delay_sec: 30, tasks: powerTasks(id), sessions: db.powerSessions, active: recent.find(isOpen) ?? null, recent: recent.slice(0, 10) };
+  };
+
   return [
+    http.get(`${B}/machines/:id/power`, ({ params: p }) => { const x = powerOf(String(p.id)); return x ? HttpResponse.json(x) : err(404, "not_found", "No such machine"); }),
+    http.post(`${B}/machines/:id/power`, async ({ request, params: p }) => {
+      const b = (await request.json()) as { action: PowerAction; execution_ids: string[] };
+      const now = powerOf(String(p.id));
+      const m = db.machines.find((x) => x.id === p.id);
+      if (!now || !m) return err(404, "not_found", "No such machine");
+      if (!now.actions.includes(b.action)) return err(409, "conflict", "This machine cannot do that.");
+      if (now.tasks.some((t) => !b.execution_ids.includes(t.execution_id))) return err(409, "power_runs_changed", "Other tasks run on this machine now. Look again and confirm once more.");
+      const at = Date.now();
+      const r: PowerRequest = { id: uid(18, ++n), machine_id: m.id, machine_name: now.machine_name, action: b.action, status: "COUNTDOWN", requested_by: db.role, via: "web", requested_at: new Date(at).toISOString(), execute_at: new Date(at + 30_000).toISOString(), resolved_at: null, error: null, tasks: now.tasks };
+      db.powerRequests.push(r);
+      m.power = r;
+      return HttpResponse.json(r, { status: 202 });
+    }),
+    http.post(`${B}/machines/:id/power/:request/cancel`, ({ params: p }) => {
+      const r = db.powerRequests.find((x) => x.id === p.request);
+      if (!r || !isOpen(r) || r.status === "RUNNING") return err(409, "conflict", "It is too late to cancel.");
+      Object.assign(r, { status: "CANCELLED", resolved_at: new Date().toISOString() });
+      const m = db.machines.find((x) => x.id === p.id);
+      if (m) m.power = null;
+      return HttpResponse.json(r);
+    }),
     http.get(`${B}/auth/me`, () => HttpResponse.json({ role: db.role, name: db.role, login_required: db.loginRequired, max_upload_bytes: 25 << 20 })),
     http.post(`${B}/auth/login`, async ({ request }) => {
       const { secret } = (await request.json()) as { secret: string };
@@ -88,6 +122,7 @@ export function makeHandlers(db: Db) {
     http.delete(`${B}/projects/:id`, ({ params: p }) => { db.projects.splice(db.projects.findIndex((x) => x.id === p.id), 1); return none(); }),
     http.get(`${B}/repositories`, ({ request }) => { const q = params(request); return HttpResponse.json({ items: db.repositories.filter((x) => !q("workspace_id") || x.workspace_id === q("workspace_id")) }); }),
     http.patch(`${B}/repositories/:id`, async ({ request, params: p }) => { const x = db.repositories.find((y) => y.id === p.id); return x ? HttpResponse.json(Object.assign(x, await request.json())) : err(404, "not_found", "No such repository"); }),
+    http.get(`${B}/plugins`, () => HttpResponse.json({ items: db.plugins })),
     http.get(`${B}/machines`, () => HttpResponse.json({ items: db.machines })),
     http.post(`${B}/machines/:id/choose-directory`, ({ params: p }) => {
       const directory = "/chosen/project";
@@ -213,6 +248,19 @@ export function makeHandlers(db: Db) {
       return HttpResponse.json(db.taskDetail(t.id), { status: 201 });
     }),
     http.get(`${B}/channel`, ({ request }) => { const q = params(request); return HttpResponse.json(db.channel({ task_id: q("task_id"), session_id: q("session_id"), agent_id: q("agent_id") })); }),
+    // As the server: PENDING while a run is active (a test or the real program confirms it), else it counts from the next run.
+    http.post(`${B}/tasks/:id/permission-mode`, async ({ request, params: p }) => {
+      const b = (await request.json()) as { permission_mode: string };
+      const t = db.taskDetail(String(p.id));
+      if (!t?.permission) return err(404, "not_found", "No such task");
+      if (t.permission.pending) return err(409, "conflict", "A change of the permission mode already waits for confirmation.");
+      if (!t.permission.modes.some((m) => m.id === b.permission_mode)) return err(422, "invalid", "Unknown permission mode", { permission_mode: "Unknown permission mode" });
+      const now = new Date().toISOString();
+      const live = t.permission.effect === "now";
+      const change: PermissionChange = { id: uid(13, ++n), task_id: t.id, execution_id: t.active_execution_id, from_mode: t.permission.mode, to_mode: b.permission_mode, requested_by: "admin", via: "web", status: live ? "PENDING" : "NEXT_RUN", one_run: false, error: null, withdrawn: 0, requested_at: now, resolved_at: live ? null : now };
+      db.permissionChanges.unshift(change);
+      return HttpResponse.json(change, { status: 202 });
+    }),
     http.get(`${B}/tasks/:id/revisions`, ({ params: p }) => HttpResponse.json({ items: db.revisions[String(p.id)] ?? [] })),
     http.get(`${B}/task-views`, ({ request }) => HttpResponse.json(Object.fromEntries(["focus", "running", "attention", "recent", "tracked", "discovered", "inferred", "history", "unknown", "archived"].map((v) => [v, db.tasks.filter((t) => !t.tags.includes("assistant") && (!params(request)("workspace_id") || t.workspace_id === params(request)("workspace_id")) && inView(t, v)).length])))),
     http.post(`${B}/tasks/bulk`, async ({ request }) => {

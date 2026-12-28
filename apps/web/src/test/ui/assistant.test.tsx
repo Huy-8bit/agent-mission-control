@@ -1,11 +1,12 @@
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import { Ask, Used } from "@/features/assistant/answers";
 import { useAssistant } from "@/features/assistant/store";
 import { useDrafts } from "@/features/chat/drafts";
 import { useUi } from "@/stores/ui";
-import { uid } from "../fixtures";
-import { mockServer, renderApp } from "../render";
+import { makeApproval, uid } from "../fixtures";
+import { mockServer, renderApp, renderUi } from "../render";
 
 const { db, server } = mockServer();
 beforeAll(() => server.listen({ onUnhandledRequest: "error" }));
@@ -113,4 +114,24 @@ describe("the assistant", () => {
     expect(panel.getByRole("textbox", { name: "Message to the assistant" })).toBeDisabled();
     db.targets.forEach((t, i) => { t.available = before[i] ?? false; });
   });
+  it("says so when the tools that can run are unable to be the assistant", async () => {
+    const before = db.targets.map((t) => t.assistant);
+    for (const t of db.targets) t.assistant = false;
+    const { panel } = await open();
+    expect(await panel.findByRole("note")).toHaveTextContent(/No connected AI tool can run the assistant/);
+    db.targets.forEach((t, i) => { t.assistant = before[i] ?? false; });
+  });
+});
+
+it("says in words what the assistant does with the knowledge", async () => {
+  const project = db.projects[0];
+  if (!project) throw new Error("no project in the fixtures");
+  const input = { project_id: project.id, name: "deploy.md", text: "# Deploy", about: "How we ship", replace: true };
+  renderUi(<><Ask a={makeApproval({ id: uid(10, 91), tool_name: "mcp__mission-control__add_knowledge", input })} />
+    <ul>{["list_knowledge", "read_knowledge"].map((name) => <Used key={name} c={{ name, status: "SUCCEEDED", error: null } as unknown as Parameters<typeof Used>[0]["c"]} />)}</ul></>);
+  const card = within(screen.getByRole("article", { name: "Add a document to the knowledge" }));
+  for (const x of ["# Deploy", "How we ship", "deploy.md", "Yes", "Text of the document"]) expect(card.getByText(x)).toBeInTheDocument();
+  expect(await card.findByText(project.name)).toBeInTheDocument();
+  expect(screen.getByText("Look at the knowledge")).toBeInTheDocument();
+  expect(screen.getByText("Read a document of the knowledge")).toBeInTheDocument();
 });

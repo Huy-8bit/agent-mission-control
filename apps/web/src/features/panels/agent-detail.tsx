@@ -12,7 +12,7 @@ import { agentLabel } from "../monitor/model";
 export function AgentDrawer({ id, onClose, onAgent, hideSession }: { id: string | undefined; onClose: () => void; onAgent?: (id: string) => void; hideSession?: boolean }) {
   const q = useAgent(id);
   return (
-    <Drawer open={!!id} onClose={onClose} width={520} title={q.data ? <><span className="truncate">{agentLabel(q.data)}</span>{q.data.simulated && <SimulatedBadge />}</> : tx("Agent")}>
+    <Drawer open={!!id} onClose={onClose} width={520} title={q.data ? <><span className="min-w-0">{agentLabel(q.data)}</span>{q.data.simulated && <SimulatedBadge />}</> : tx("Agent")}>
       <Gate q={q}>{(a) => <AgentInspector a={a} onAgent={onAgent} hideSession={hideSession} />}</Gate>
     </Drawer>
   );

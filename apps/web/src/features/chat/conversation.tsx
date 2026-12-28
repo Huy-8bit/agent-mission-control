@@ -96,7 +96,7 @@ function Talk({ t, sessionId, agentId, compact, asksElsewhere }: { t: TaskDetail
       <ScrollBox mark={mark} compact={compact}>
         {/* Room below the last line, so that the round button of the assistant covers nothing. */}
         <div className="pb-14">
-        {sub && agent.data?.description && <div className="mb-4 max-w-240 rounded-lg border bg-surface px-3 py-2"><Disclosure defaultOpen={!entries.length} summary={<span className="font-medium">{supervises(agent.data.session_id, t?.executions ?? [], agents) ? tx("What the supervisor asked of it") : tx("What the main agent asked of it")}</span>}><Md text={agent.data.description} /></Disclosure></div>}
+        {sub && agent.data?.description && <div className="mx-auto mb-4 max-w-280 rounded-lg border bg-surface px-3 py-2"><Disclosure defaultOpen={!entries.length} summary={<span className="font-medium">{supervises(agent.data.session_id, t?.executions ?? [], agents) ? tx("What the supervisor asked of it") : tx("What the main agent asked of it")}</span>}><Md text={agent.data.description} /></Disclosure></div>}
         {!entries.length && !asked.length && !live && !active && <Empty icon={MessagesSquare} title={tx("No messages yet")}>{t && !t.executions.length && !t.sessions.length ? tx("The conversation begins with the first run of this task.") : tx("Nothing was said here so far.")}</Empty>}
         <Thread entries={entries} more={more} busy={says.isFetchingNextPage || acts.isFetchingNextPage || drop.isPending} onMore={() => { if (says.hasNextPage) void says.fetchNextPage(); if (acts.hasNextPage) void acts.fetchNextPage(); }}
           onCancel={admin && t ? (m) => drop.mutate({ id: t.id, message_id: m.id }) : undefined}

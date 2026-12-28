@@ -12,7 +12,9 @@ export type Choice = { value: string; name: string; hint: string };
 export function useHasWorkers(target: ExecutionTarget | undefined): boolean {
   const providers = useProviders().data;
   if (!target || !providers) return true;
-  const level = providers.find((p) => p.machine_id === target.machine_id && p.descriptor.id === target.provider)?.descriptor.capabilities.subagent_observation?.level;
+  const caps = providers.find((p) => p.machine_id === target.machine_id && p.descriptor.id === target.provider)?.descriptor.capabilities;
+  // An older collector does not name agent_definitions; there the sub-agents that it reports count, as on the server.
+  const level = (caps?.agent_definitions ?? caps?.subagent_observation)?.level;
   return !!level && level !== "unsupported";
 }
 
@@ -47,7 +49,7 @@ export function TeamChoice({ value, onChange, lead, more = [] }: { value: string
       {lead && team && (
         <label className="mt-1.5 flex cursor-pointer items-center gap-2 text-sm text-ink-2"><Checkbox checked={value === "lead"} onCheckedChange={(v) => onChange(v === true ? "lead" : "auto")} />{tx("Use the team even for one short question")}</label>
       )}
-      {!lead && <p className="mt-1 text-xs text-ink-3">{tx("This AI tool reports no sub-agents, so a supervisor with workers is not offered.")}</p>}
+      {!lead && <p className="mt-1 text-xs text-ink-3">{tx("This AI tool takes no sub-agents from Mission Control, so a supervisor with workers is not offered.")}</p>}
     </fieldset>
   );
 }

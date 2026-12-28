@@ -99,7 +99,7 @@ function Row({ t, details, active, marked, onMark, onOpen }: { t: Task; details:
   const quiet = !details && "opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 pointer-coarse:pointer-events-none";
   return (
     <li id={`task-${t.id}`} data-active={active || undefined} onClick={(e) => { if (!(e.target as HTMLElement).closest("a,button")) onOpen(); }}
-      className={cn("group relative flex cursor-pointer flex-col gap-1.5 border-b px-6 py-3 [content-visibility:auto] [contain-intrinsic-size:auto_68px] hover:bg-hover data-active:bg-hover data-active:shadow-[inset_2px_0_0_var(--accent)] @3xl:grid @3xl:grid-cols-[132px_minmax(0,1fr)_minmax(0,170px)_116px_84px_104px] @3xl:items-center @3xl:gap-x-3", marked && "bg-selected hover:bg-selected")}>
+      className={cn("group relative flex cursor-pointer flex-col gap-1.5 border-b px-6 py-3 [content-visibility:auto] [contain-intrinsic-size:auto_68px] hover:bg-hover data-active:bg-hover data-active:shadow-[inset_2px_0_0_var(--accent)] @3xl:grid @3xl:grid-cols-[132px_minmax(0,1fr)_minmax(0,170px)_116px_84px_104px] @3xl:items-center @3xl:gap-x-3 @7xl:grid-cols-[132px_minmax(0,1fr)_minmax(0,320px)_140px_84px_104px]", marked && "bg-selected hover:bg-selected")}>
       {onMark && <Checkbox aria-label={tx("Select “{0}”", t.title)} checked={marked} onCheckedChange={(v) => onMark(v === true)} className={cn(BOX, quiet, "data-[state=checked]:opacity-100")} />}
       <div className="flex min-w-0"><TaskPill t={t} /></div>
       <div className="min-w-0">

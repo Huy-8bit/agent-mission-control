@@ -78,10 +78,10 @@ export function DoneRow({ t, href, place, result }: { t: Task; href: string; pla
     <li className="flex min-w-0 items-start gap-3 px-4 py-2.5">
       <Status status={t.status} basis={t.status_basis} reason={t.status_reason} compact className="mt-1" />
       <div className="min-w-0 flex-1">
-        <p className="flex min-w-0 items-center gap-2"><Link to={href} title={t.title} className="min-w-0 truncate font-medium hover:underline">{t.title}</Link>{t.simulated && <SimulatedBadge />}</p>
-        <p className="truncate text-sm text-ink-3" title={line}>{line}</p>
+        <p className="flex min-w-0 items-start gap-2"><Link to={href} className="min-w-0 font-medium [overflow-wrap:anywhere] hover:underline">{t.title}</Link>{t.simulated && <SimulatedBadge />}</p>
+        <p className="line-clamp-2 text-sm text-ink-3 [overflow-wrap:anywhere]" title={line}>{line}</p>
       </div>
-      <span className="flex shrink-0 items-center gap-3 text-sm text-ink-3">{place && <span className="max-w-40 truncate max-sm:hidden">{place}</span>}<RelTime at={t.completed_at ?? t.last_activity_at} className="tnum" /></span>
+      <span className="flex shrink-0 items-center gap-3 text-sm text-ink-3">{place && <span className="max-sm:hidden">{place}</span>}<RelTime at={t.completed_at ?? t.last_activity_at} className="tnum" /></span>
     </li>
   );
 }
@@ -97,9 +97,9 @@ export function NeedCard({ i, primary }: { i: InboxItem; primary: boolean }) {
     <li className="flex flex-wrap items-center gap-x-4 gap-y-3 rounded-xl border bg-surface p-4 shadow-card">
       <span className={cn("flex size-11 shrink-0 items-center justify-center self-start rounded-xl", TONE_SOFT[k.tone])}><k.icon className="size-5.5" strokeWidth={1.75} aria-hidden /></span>
       <div className="flex min-w-0 flex-1 basis-48 flex-col">
-        <p className="flex flex-wrap items-center gap-x-2 text-xs"><span className={cn("font-semibold", TONE_TEXT[k.tone])}>{k.label}</span><RelTime at={i.at} className="tnum text-ink-3" />{place && <span className="max-w-40 truncate text-ink-3">· {place}</span>}</p>
-        <p className="order-2 truncate text-sm text-ink-3"><Link to={i.work_id ? to(`/tasks/${i.work_id}`) : here} title={title} className="hover:text-ink hover:underline">{title}</Link></p>
-        <p className="order-1 mt-0.5 line-clamp-2 text-md font-semibold [overflow-wrap:anywhere]" title={ask}>{ask}</p>
+        <p className="flex flex-wrap items-center gap-x-2 text-xs"><span className={cn("font-semibold", TONE_TEXT[k.tone])}>{k.label}</span><RelTime at={i.at} className="tnum text-ink-3" />{place && <span className="text-ink-3">· {place}</span>}</p>
+        <p className="order-2 text-sm text-ink-3 [overflow-wrap:anywhere]"><Link to={i.work_id ? to(`/tasks/${i.work_id}`) : here} className="hover:text-ink hover:underline">{title}</Link></p>
+        <p className="order-1 mt-0.5 line-clamp-3 text-md font-semibold [overflow-wrap:anywhere]" title={ask}>{ask}</p>
       </div>
       <Button asChild variant={primary ? "primary" : "default"} size="lg" className="ml-auto max-sm:w-full"><Link to={here}>{nextStep(i)}<ChevronRight /></Link></Button>
     </li>
@@ -136,7 +136,7 @@ export function OpenSessions({ tasks }: { tasks: Task[] }) {
   return (
     <div className="mt-2">
       <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} className="flex items-center gap-1 text-sm text-ink-3 hover:text-ink"><ChevronRight className={open ? "size-3.5 rotate-90" : "size-3.5"} aria-hidden />{tx("{0} open sessions wait for your next message", tasks.length)}</button>
-      {open && <ul className="mt-1.5 divide-y overflow-hidden rounded-lg border bg-surface">{tasks.map((t) => <li key={t.id} className="flex items-center gap-3 px-4 py-2 text-sm"><Link to={to(`/tasks/${t.id}`)} title={t.title} className="min-w-0 flex-1 truncate hover:underline">{t.title}</Link><span className="shrink-0 text-ink-3">{place(t.workspace_id)}</span><RelTime at={t.last_activity_at} className="tnum shrink-0 text-ink-3" /></li>)}</ul>}
+      {open && <ul className="mt-1.5 divide-y overflow-hidden rounded-lg border bg-surface">{tasks.map((t) => <li key={t.id} className="flex items-center gap-3 px-4 py-2 text-sm"><Link to={to(`/tasks/${t.id}`)} title={t.title} className="min-w-0 flex-1 [overflow-wrap:anywhere] hover:underline">{t.title}</Link><span className="shrink-0 text-ink-3">{place(t.workspace_id)}</span><RelTime at={t.last_activity_at} className="tnum shrink-0 text-ink-3" /></li>)}</ul>}
     </div>
   );
 }

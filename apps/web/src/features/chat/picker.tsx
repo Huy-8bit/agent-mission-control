@@ -33,7 +33,7 @@ export function FilePicker({ workspaceId, chosen, onToggle, disabled, label }: {
               <li key={a.id}>
                 <button type="button" aria-pressed={on} disabled={a.status !== "AVAILABLE"} onClick={() => onToggle(a)} className={cn("flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left hover:bg-hover disabled:opacity-50", on && "bg-selected")}>
                   {a.kind === "image" ? <img src={attachmentUrl(a.id, true)} alt="" loading="lazy" className="size-7 shrink-0 rounded border bg-bg object-cover" /> : <span className="flex size-7 shrink-0 items-center justify-center rounded bg-hover text-ink-2"><Icon className="size-4" aria-hidden /></span>}
-                  <span className="min-w-0 flex-1"><span className="block truncate">{a.name}</span><span className="block truncate text-xs text-ink-3">{formatBytes(a.size)} · <RelTime at={a.created_at} className="tnum" /></span></span>
+                  <span className="min-w-0 flex-1"><span className="block [overflow-wrap:anywhere]">{a.name}</span><span className="block truncate text-xs text-ink-3">{formatBytes(a.size)} · <RelTime at={a.created_at} className="tnum" /></span></span>
                   {on && <Check className="size-4 shrink-0 text-accent" aria-hidden />}
                 </button>
               </li>

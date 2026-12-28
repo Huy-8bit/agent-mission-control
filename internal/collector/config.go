@@ -32,6 +32,7 @@ type Config struct {
 	Redact        []string                   `json:"redact_patterns"`
 	SpoolMaxBytes int64                      `json:"spool_max_bytes"`
 	Execution     Execution                  `json:"execution"`
+	Power         PowerConfig                `json:"power"`
 	// AMCPath is the "amc" binary for the hooks of managed runs. Empty: next to the
 	// collector, then PATH.
 	AMCPath string `json:"amc_path,omitempty"`

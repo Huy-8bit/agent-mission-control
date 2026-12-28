@@ -2,7 +2,7 @@
 
 In order of value:
 
-1. A second real provider, to prove the adapter contract outside Claude Code and the mock.
+1. Codex: an end-to-end test through server and collector (see implementation status), and checks on Linux, Windows and older versions. Then more providers (Gemini CLI, OpenCode, Cursor, Aider).
 2. Desktop or chat notifications for approvals, through a small outbound hook.
 3. Personal accounts through an identity proxy, then rights per workspace.
 4. Signed release binaries and an installer that sets up the login service.

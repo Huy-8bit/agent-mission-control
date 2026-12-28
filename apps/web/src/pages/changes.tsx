@@ -22,7 +22,7 @@ export default function ChangesPage() {
     <Page>
       <PageHeader title={tx("Changes and artifacts")} intro={tx("Files that agents changed, and the reports they produced.")}>
         <Segmented label={tx("Show")} value={view} onChange={(v) => set({ view: v === "files" ? undefined : v, q: undefined })} options={[{ value: "files", label: tx("Changed files") }, { value: "artifacts", label: tx("Artifacts") }]} />
-        {(session_id ?? task_id) && <Button className="max-w-72" title={tx("Remove this filter")} onClick={() => set({ session: undefined, task: undefined })}><span className="truncate">{session_id ? (session ? sessionLabel(session) : tx("Selected session")) : (task?.title ?? tx("Selected task"))}</span><X /></Button>}
+        {(session_id ?? task_id) && <Button className="h-auto min-h-8 max-w-full whitespace-normal" title={tx("Remove this filter")} onClick={() => set({ session: undefined, task: undefined })}><span className="min-w-0 [overflow-wrap:anywhere]">{session_id ? (session ? sessionLabel(session) : tx("Selected session")) : (task?.title ?? tx("Selected task"))}</span><X /></Button>}
         {view === "files" && <UrlSearch placeholder={tx("Filter by path")} />}
       </PageHeader>
       <div className="min-h-0 flex-1 bg-surface">

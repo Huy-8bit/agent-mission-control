@@ -1,17 +1,23 @@
 import { useLayoutEffect, useRef, useState } from "react";
 
-/** Whether an element is wide enough for panels side by side. The page can be narrow in a wide window: the assistant may stand next to it. */
-export function useWide<T extends HTMLElement>(min: number) {
+/** The width of an element. The page can be narrow in a wide window: the assistant may stand next to it. 0 until it is measured. */
+export function useWidth<T extends HTMLElement>() {
   const ref = useRef<T>(null);
-  const [wide, setWide] = useState(true);
+  const [width, setWidth] = useState(0);
   useLayoutEffect(() => {
     const el = ref.current;
     if (!el) return;
-    const measure = () => setWide(el.clientWidth >= min);
+    const measure = () => setWidth(el.clientWidth);
     measure();
     const ro = new ResizeObserver(measure);
     ro.observe(el);
     return () => ro.disconnect();
-  }, [min]);
-  return [ref, wide] as const;
+  }, []);
+  return [ref, width] as const;
+}
+
+/** Whether an element is wide enough for panels side by side. */
+export function useWide<T extends HTMLElement>(min: number) {
+  const [ref, width] = useWidth<T>();
+  return [ref, width === 0 || width >= min] as const;
 }

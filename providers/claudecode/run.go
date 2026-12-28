@@ -14,6 +14,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"missioncontrol/internal/assistant"
 	"missioncontrol/internal/event"
 	"missioncontrol/providers/contracts"
 )
@@ -38,7 +39,11 @@ func (a *Adapter) Prepare(_ context.Context, env contracts.Env, spec contracts.E
 	if wait <= 0 {
 		wait = defaultApprovalTimeout
 	}
-	b, err := json.MarshalIndent(map[string]any{"hooks": managedHooks(ShellCommand(hooks.Command), wait+30)}, "", "  ")
+	own := map[string]any{"hooks": managedHooks(ShellCommand(hooks.Command), wait+30)}
+	if deny := denyFolders(hooks.Private); len(deny) > 0 && !spec.Assistant && !spec.Isolated {
+		own["permissions"] = map[string]any{"deny": deny}
+	}
+	b, err := json.MarshalIndent(own, "", "  ")
 	if err != nil {
 		return fail(err)
 	}
@@ -63,12 +68,24 @@ func (a *Adapter) Prepare(_ context.Context, env contracts.Env, spec contracts.E
 	if spec.Model != "" {
 		args = append(args, "--model", spec.Model)
 	}
-	if spec.Assistant {
+	if spec.Isolated {
+		if !spec.Assistant || spec.Resume || hooks.Tools != nil {
+			return fail(errors.New("a run without tools is a new conversation with the assistant"))
+		}
+		p, err := file("tools.json", `{"mcpServers":{}}`)
+		if err != nil {
+			return fail(err)
+		}
+		// The settings, hooks and memory of the person stay out. The hooks of this run come
+		// with --settings, which is not one of these sources.
+		args = append(args, "--setting-sources", "", "--tools", "", "--disable-slash-commands", "--strict-mcp-config", "--mcp-config", p)
+		spec.AllowedTools, spec.AddDirs, spec.Agents, spec.Agent = nil, nil, nil, ""
+	} else if spec.Assistant {
 		if hooks.Tools == nil {
 			return fail(errors.New("the tools of the assistant are missing"))
 		}
 		t := hooks.Tools
-		b, err := json.Marshal(map[string]any{"mcpServers": map[string]any{t.Name: map[string]any{"command": t.Command[0], "args": t.Command[1:]}}})
+		b, err := toolConfig(*t)
 		if err != nil {
 			return fail(err)
 		}
@@ -81,6 +98,23 @@ func (a *Adapter) Prepare(_ context.Context, env contracts.Env, spec contracts.E
 		spec.AllowedTools = nil
 		for _, n := range t.ReadOnly {
 			spec.AllowedTools = append(spec.AllowedTools, "mcp__"+t.Name+"__"+n)
+		}
+	} else if len(hooks.Servers) > 0 {
+		b, err := toolConfig(hooks.Servers...)
+		if err != nil {
+			return fail(err)
+		}
+		p, err := file("tools.json", string(b))
+		if err != nil {
+			return fail(err)
+		}
+		// Without --strict-mcp-config, so that the person's own servers stay.
+		args = append(args, "--mcp-config", p)
+		spec.AllowedTools = slices.Clone(spec.AllowedTools)
+		for _, t := range hooks.Servers {
+			for _, n := range t.AllowTools {
+				spec.AllowedTools = append(spec.AllowedTools, "mcp__"+t.Name+"__"+n)
+			}
 		}
 	}
 	if len(spec.AllowedTools) > 0 {
@@ -106,7 +140,7 @@ func (a *Adapter) Prepare(_ context.Context, env contracts.Env, spec contracts.E
 		args = append(args, "--append-system-prompt-file", p)
 	}
 	if len(spec.Agents) > 0 {
-		b, err := json.Marshal(agentDefs(spec.Agents))
+		b, err := json.Marshal(agentDefs(spec.Agents, knowledgeTools(hooks.Servers)))
 		if err != nil {
 			return fail(err)
 		}
@@ -131,6 +165,38 @@ func (a *Adapter) Prepare(_ context.Context, env contracts.Env, spec contracts.E
 	return contracts.Process{Path: path, Args: args, Dir: spec.Cwd, Env: environ, Stdin: in, KeepOpen: true, Files: files}, p, nil
 }
 
+// toolConfig is the content of a file for --mcp-config.
+func toolConfig(servers ...contracts.ToolServer) ([]byte, error) {
+	all := map[string]any{}
+	for _, t := range servers {
+		v := t.Argv()
+		if len(v) == 0 || all[t.Name] != nil {
+			return nil, fmt.Errorf("the tool server %q has no command or is there twice", t.Name)
+		}
+		all[t.Name] = map[string]any{"command": v[0], "args": v[1:]}
+	}
+	return json.Marshal(map[string]any{"mcpServers": all})
+}
+
+// denyFolders are permission rules that refuse the file tools below these folders. In a
+// rule, // begins a path from the root of the disk.
+func denyFolders(dirs []string) (out []string) {
+	for _, d := range dirs {
+		all := []string{d}
+		if real, err := filepath.EvalSymlinks(d); err == nil && real != d {
+			all = append(all, real)
+		}
+		for _, p := range all {
+			p = "/" + strings.TrimSuffix(filepath.ToSlash(p), "/") + "/**"
+			out = append(out, "Read("+p+")", "Edit("+p+")")
+		}
+	}
+	return out
+}
+
+// RunsIsolated: a run with Isolated gets no built-in tool, no skill and no tool server.
+func (a *Adapter) RunsIsolated() {}
+
 // editTools are the tools that change files directly.
 var editTools = []string{"Edit", "Write", "NotebookEdit"}
 
@@ -144,10 +210,31 @@ type agentDef struct {
 	Skills          []string `json:"skills,omitempty"`
 }
 
-func agentDefs(in []contracts.AgentDef) map[string]agentDef {
+// knowledgeTools are the full names of the tools that search the knowledge of the run.
+func knowledgeTools(servers []contracts.ToolServer) (out []string) {
+	for _, t := range servers {
+		if t.Name == assistant.KnowledgeServer {
+			for _, n := range t.AllowTools {
+				out = append(out, "mcp__"+t.Name+"__"+n)
+			}
+		}
+	}
+	return out
+}
+
+// agentDefs writes the roles of a run. A role with a list of its own has nothing else, so
+// it gets the tools in always too. The tools of a plugin it has only if the list names them.
+func agentDefs(in []contracts.AgentDef, always []string) map[string]agentDef {
 	out := map[string]agentDef{}
 	for _, x := range in {
 		d := agentDef{Description: x.Description, Prompt: x.Prompt, Model: x.Model, Effort: x.Effort, Tools: x.Tools, Skills: x.Skills}
+		if len(x.Tools) > 0 { // an empty list means all tools
+			for _, n := range always {
+				if !slices.Contains(d.Tools, n) {
+					d.Tools = append(slices.Clone(d.Tools), n)
+				}
+			}
+		}
 		if x.ReadOnly {
 			d.DisallowedTools = editTools
 		}
@@ -168,6 +255,7 @@ type parser struct {
 
 	confirmed []uuid.UUID
 	turn      bool
+	modes     modes
 }
 
 type streamExtra struct {
@@ -202,6 +290,9 @@ func (p *parser) ParseLine(ctx context.Context, raw []byte) ([]event.Event, erro
 	var l line
 	if err := json.Unmarshal(raw, &l); err != nil {
 		return nil, fmt.Errorf("stream line: %w", err)
+	}
+	if l.Type == "control_response" { // has no session
+		return nil, p.controlResponse(raw)
 	}
 	if l.session() == "" {
 		return nil, nil
@@ -268,7 +359,7 @@ func (p *parser) system(ctx context.Context, l *line, x streamExtra) []event.Eve
 		s.agent = x.TaskID
 		return []event.Event{
 			s.agentStart(event.Agent{Name: x.Description, AgentType: x.SubagentType, Description: clip(x.Prompt, maxText)}),
-			caller.child(x.TaskID, in, ""),
+			caller.child(x.TaskID, in),
 		}
 	case "task_notification":
 		known := false

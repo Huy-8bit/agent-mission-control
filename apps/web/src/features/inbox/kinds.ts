@@ -55,6 +55,8 @@ export function statusOf(i: Pick<InboxItem, "kind">): string {
 
 /** What an agent wants to do, without the command. The request itself shows it in full. */
 export function wish(tool: string): string {
+  if (tool === "mcp__mission-control__power_machine") return tx("Asks for permission to sleep, restart or shut down a computer");
+  if (tool === "mcp__mission-control__set_plugin") return tx("Asks for permission to switch a plugin on or off");
   if (/^(Bash|Shell|exec|PowerShell)/i.test(tool)) return tx("Asks for permission to run a command");
   if (/^(Edit|Write|MultiEdit|NotebookEdit)/.test(tool)) return tx("Asks for permission to change a file");
   if (/^Web/.test(tool)) return tx("Asks for permission to use the web");

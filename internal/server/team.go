@@ -41,10 +41,20 @@ func teamFor(title, description string, criteria int) string {
 	return teamLead
 }
 
-// hasWorkers says whether the provider runs sub-agents that can be followed.
+// unlessDenied is for a capability that is newer than some collectors: one that does not name
+// it keeps what worked before, until it is started again.
+func unlessDenied(d contracts.Descriptor, c contracts.Capability) bool {
+	_, named := d.Capabilities[c]
+	return !named || can(d, c)
+}
+
+// hasWorkers says whether a main agent can get workers. An older collector does not say
+// whether the provider takes their definitions, so there the sub-agents that it reports count.
 func hasWorkers(d contracts.Descriptor) bool {
-	l := d.Capabilities[contracts.SubagentObservation].Level
-	return l != "" && l != contracts.Unsupported
+	if _, named := d.Capabilities[contracts.AgentDefinitions]; named {
+		return can(d, contracts.AgentDefinitions)
+	}
+	return can(d, contracts.SubagentObservation)
 }
 
 // setTeam puts into the config of a run who does the work. A stage of a workflow and the
@@ -57,7 +67,7 @@ func setTeam(ctx context.Context, tx pgx.Tx, cfg *execConfig, taskID any, d cont
 	case !plain:
 		return nil
 	case want == teamLead && !hasWorkers(d):
-		return invalidField("exec_config.team", "This provider has no sub-agents, so one agent does the work. Choose solo or auto.")
+		return invalidField("exec_config.team", "This provider takes no sub-agents from Mission Control, so one agent does the work. Choose solo or auto.")
 	case want == teamLead || want == teamSolo:
 		cfg.Team = want
 		return nil

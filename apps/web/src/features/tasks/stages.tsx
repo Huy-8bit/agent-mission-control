@@ -11,6 +11,7 @@ import { Segmented, Select } from "@/components/ui/controls";
 import { Field, Textarea } from "@/components/ui/input";
 import { Dialog, Tip } from "@/components/ui/overlay";
 import { cn } from "@/lib/cn";
+import { useStored } from "@/lib/hooks";
 import { tr, tx } from "@/lib/i18n";
 import { useTo } from "@/lib/nav";
 import { statusMeta, TONE_SOFT } from "@/lib/status";
@@ -19,6 +20,7 @@ import { AssignmentsPanel } from "../panels/assignments";
 import { StepsPanel } from "../panels/steps";
 import { TeamPanel } from "../team/team-panel";
 import { RunButton, StopButton } from "./actions";
+import { stageLog } from "./permission-log";
 import { phaseOf } from "./phase";
 import { stageColumns, stagesBefore } from "./place";
 import { RetryBanner, stoppedRun } from "./retry";
@@ -49,9 +51,9 @@ export function StagesPanel({ t, chosen, asks, onChoose, onAgent }: { t: TaskDet
                   <button type="button" aria-current={s.id === chosen.id ? "step" : undefined} onClick={() => onChoose(s.id)} className={cn("flex w-full items-start gap-2 rounded-lg border px-2.5 py-1.5 text-left hover:bg-hover", s.id === chosen.id && "border-ink bg-selected")}>
                     <span className={cn("tnum flex size-6 shrink-0 items-center justify-center rounded-full text-xs font-semibold", TONE_SOFT[statusMeta(s.status).tone])} aria-hidden>{s.status === "COMPLETED" ? <Check className="size-3.5" /> : s.stage?.index}</span>
                     <span className="min-w-0 flex-1">
-                      <span className="flex items-center gap-1.5 font-medium"><span className="min-w-0 truncate">{tr(s.stage?.name)}</span>{s.stage?.gate && <Tip content={tx("You approve the result of this stage")}><Hand className="ml-auto size-3.5 shrink-0 text-ink-3" aria-label={tx("You approve the result of this stage")} /></Tip>}</span>
-                      <span className="flex items-center gap-1 text-xs text-ink-2"><StatusIcon status={s.status} className="size-3" /><span className="truncate">{statusMeta(s.status).label}</span></span>
-                      <span className="block truncate text-xs text-ink-3">{tr(roles?.find((r) => r.key === s.stage?.role)?.name ?? s.stage?.role)}{s.stage?.model && ` · ${modelName(s.stage.model)}`}</span>
+                      <span className="flex items-center gap-1.5 font-medium"><span className="min-w-0 [overflow-wrap:anywhere]">{tr(s.stage?.name)}</span>{s.stage?.gate && <Tip content={tx("You approve the result of this stage")}><Hand className="ml-auto size-3.5 shrink-0 text-ink-3" aria-label={tx("You approve the result of this stage")} /></Tip>}</span>
+                      <span className="flex items-center gap-1 text-xs text-ink-2"><StatusIcon status={s.status} className="size-3" /><span className="min-w-0">{statusMeta(s.status).label}</span></span>
+                      <span className="block text-xs [overflow-wrap:anywhere] text-ink-3">{tr(roles?.find((r) => r.key === s.stage?.role)?.name ?? s.stage?.role)}{s.stage?.model && ` · ${modelName(s.stage.model)}`}</span>
                     </span>
                   </button>
                 </li>
@@ -60,16 +62,16 @@ export function StagesPanel({ t, chosen, asks, onChoose, onAgent }: { t: TaskDet
           </li>
         ))}
       </ol>
-      <div className="min-h-0 flex-1"><Stage key={chosen.id} s={chosen} asks={asks} onAgent={onAgent} earlier={stagesBefore(chosen, t.stages)} last={!t.stages.some((x) => stagesBefore(x, t.stages).includes(chosen))} /></div>
+      <div className="min-h-0 flex-1"><Stage key={chosen.id} s={chosen} whole={t} asks={asks} onAgent={onAgent} earlier={stagesBefore(chosen, t.stages)} last={!t.stages.some((x) => stagesBefore(x, t.stages).includes(chosen))} /></div>
     </div>
   );
 }
 
-function Stage({ s, asks, earlier, last, onAgent }: { s: StageTask; asks: boolean; earlier: StageTask[]; last: boolean; onAgent: (id: string) => void }) {
+function Stage({ s, whole, asks, earlier, last, onAgent }: { s: StageTask; whole: TaskDetail; asks: boolean; earlier: StageTask[]; last: boolean; onAgent: (id: string) => void }) {
   const q = useTask(s.id);
   const to = useTo();
   const admin = useIsAdmin();
-  const [view, setView] = useState<View | null>(null);
+  const [view, setView] = useStored<View | null>("amc.stages.view", null); // null: what the stage has to show
   const [agent, setAgent] = useState<string>();
   const [back, setBack] = useState(false);
   return (
@@ -83,7 +85,7 @@ function Stage({ s, asks, earlier, last, onAgent }: { s: StageTask; asks: boolea
           <div className="flex h-full min-h-0 flex-col">
             <div className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1.5 border-b px-4 py-1.5">
               <Status status={t.status} basis={t.status_basis} reason={t.status_reason} />
-              {t.status_reason && <span className="max-w-100 truncate text-sm text-ink-2" title={tr(t.status_reason)}>{tr(t.status_reason)}</span>}
+              {t.status_reason && <span className="min-w-0 text-sm [overflow-wrap:anywhere] text-ink-2">{tr(t.status_reason)}</span>}
               <span className="ml-auto flex min-w-0 flex-wrap items-center gap-2">
                 <span className="max-w-full overflow-x-auto"><Segmented<View> label={tx("Show")} value={shown} onChange={(v) => { setView(v); setAgent(undefined); }} options={[{ value: "order", label: tx("What it should do") }, { value: "steps", label: tx("Steps") }, { value: "assignments", label: tx("Assignments") }, { value: "team", label: tx("Team") }, { value: "result", label: tx("Result") }]} /></span>
                 {active && <StopButton execution={active} />}
@@ -95,10 +97,10 @@ function Stage({ s, asks, earlier, last, onAgent }: { s: StageTask; asks: boolea
             </div>
             <RetryBanner task={t} />
             <div className="min-h-0 flex-1">
-              {shown === "steps" ? <StepsPanel scope={scope} phase={phaseOf(t)} agent={agent} onAgent={setAgent} asks={asks} />
+              {shown === "steps" ? <StepsPanel scope={scope} phase={phaseOf(t)} agent={agent} onAgent={setAgent} asks={asks} permissions={stageLog(whole, t)} />
                 : shown === "assignments" ? <AssignmentsPanel scope={scope} plan={t.plan} steps={t.children} onSteps={(a) => { setAgent(a); setView("steps"); }} />
-                : shown === "team" ? <div className="h-full overflow-y-auto px-5 py-4"><div className="max-w-240"><TeamPanel t={t} onAgent={onAgent} /></div></div>
-                : <div className="h-full overflow-y-auto px-5 py-4"><div className="max-w-240">
+                : shown === "team" ? <div className="h-full overflow-y-auto px-5 py-4"><div className="max-w-400"><TeamPanel t={t} onAgent={onAgent} /></div></div>
+                : <div className="h-full overflow-y-auto px-5 py-4"><div className="max-w-280 [--md-width:104ch]">
                     {shown === "order" ? <RichText text={s.instructions || tx("No extra instructions. The role says how to work.")} />
                       : t.result ? <RichText text={t.result} /> : <Empty icon={Check} title={tx("No result yet")}>{tx("The last message of this stage appears here. The next stage gets it too.")}</Empty>}
                   </div></div>}
