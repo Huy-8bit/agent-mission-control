@@ -124,10 +124,12 @@ To apply the version with plugins, update the server and the collector together:
 
 On the machine of the collector:
 
-- Plugins are stored under `plugins/` in the state folder of the collector, secrets in `plugins/secrets/` (mode 0600). Back that folder up as you would other secrets.
+- Plugins and skills are taken from the plugin folder: `plugins/` in this repository, or the full path in `"plugin_folder"` of `collector.json`. It is read when the collector starts and with *Look again*.
+- What was taken is stored under `plugins/` in the state folder of the collector, secrets in `plugins/secrets/` (mode 0600). Back that folder up as you would other secrets.
 - The sample plugins need `python3` 3.10 or newer on the `PATH` of the collector (or in `/opt/homebrew/bin`, `/usr/local/bin`).
 - Approval needs a window (macOS, or Linux with `zenity`); else `amc-collector plugin approve NAME` in a terminal.
-- Importing a zip needs `AMC_DATA_DIR` on the server.
+- Importing a zip over the API needs `AMC_DATA_DIR` on the server.
+- Claude Code on Linux needs `bubblewrap` and `socat` for *Databases only through plugins*; without them a run ends with an error. Install them, or switch that setting off under *Settings*, *Execution*.
 
 How to use them: [plugins.md](plugins.md).
 

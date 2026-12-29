@@ -123,6 +123,9 @@ export function makeHandlers(db: Db) {
     http.get(`${B}/repositories`, ({ request }) => { const q = params(request); return HttpResponse.json({ items: db.repositories.filter((x) => !q("workspace_id") || x.workspace_id === q("workspace_id")) }); }),
     http.patch(`${B}/repositories/:id`, async ({ request, params: p }) => { const x = db.repositories.find((y) => y.id === p.id); return x ? HttpResponse.json(Object.assign(x, await request.json())) : err(404, "not_found", "No such repository"); }),
     http.get(`${B}/plugins`, () => HttpResponse.json({ items: db.plugins })),
+    http.get(`${B}/plugins/:id/docs`, ({ params: p }) => HttpResponse.json({ items: db.plugins.find((x) => x.id === p.id)?.key === "tidy-sql"
+      ? [{ path: "SKILL.md", text: "---\nname: tidy-sql\ndescription: d\n---\n# Tidy a query\n\nOne clause on each line.\n" }]
+      : [{ path: "README.md", text: "# How to use it\n\nAsk for one issue.\n" }, { path: "docs/limits.md", text: "At most 50 rows.\n" }] })),
     http.get(`${B}/machines`, () => HttpResponse.json({ items: db.machines })),
     http.post(`${B}/machines/:id/choose-directory`, ({ params: p }) => {
       const directory = "/chosen/project";
@@ -332,6 +335,7 @@ export function makeHandlers(db: Db) {
     http.get(`${B}/artifacts`, ({ request }) => { const q = params(request); return page(request, db.artifacts.filter((a) => (!q("session_id") || a.session_id === q("session_id")) && (!q("task_id") || a.task_id === q("task_id")) && (!q("kind") || a.kind === q("kind"))).map(({ content: _, ...a }) => a)); }),
     http.get(`${B}/artifacts/:id`, ({ params: p }) => { const a = db.artifacts.find((x) => x.id === p.id); return a ? HttpResponse.json(a) : err(404, "not_found", "No such artifact"); }),
     http.get(`${B}/approvals`, ({ request }) => { const q = params(request); return page(request, db.approvals.filter((a) => inList(q("status"), a.status) && sessionTask(q("session_id"), q("task_id"))(a))); }),
+    http.get(`${B}/approvals/:id/change`, ({ params: p }) => { const c = db.previews[String(p.id)]; return c ? HttpResponse.json(c) : err(404, "not_found", "No preview"); }),
     http.post(`${B}/approvals/:id/decision`, async ({ request, params: p }) => {
       const b = (await request.json()) as { decision: string; reason?: string };
       const a = db.approvals.find((x) => x.id === p.id);

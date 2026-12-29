@@ -82,7 +82,7 @@ class Protocol(PluginTest):
     def test_without_settings_every_plugin_starts_and_says_what_is_missing(self):
         first = {"jira-reader": ("whoami", {}), "oracle-reader": ("query", {"sql": "SELECT 1 FROM dual"}),
                  "mq-reader": ("list_sources", {}), "iris-reader": ("get_enquiry_meta", {"enquiry": "A"}),
-                 "tafj-logs": ("list_como", {})}
+                 "tafj-logs": ("list_como", {}), "amazonmq-reader": ("list_queues", {}), "kafka-reader": ("list_topics", {})}
         for name, (tool, args) in first.items():
             with self.subTest(name):
                 self.refused(self.launch(name), tool, "not set", **args)

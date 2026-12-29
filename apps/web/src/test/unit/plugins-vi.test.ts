@@ -4,7 +4,7 @@ import { ApiError } from "@/api/client";
 import { translate } from "@/lib/i18n";
 import { vi as dict } from "@/lib/vi";
 
-const check = import.meta.glob("../../../../../internal/plugin/{manifest,server,folder,zip,bundle,resolve}.go", { query: "?raw", import: "default", eager: true }) as Record<string, string>;
+const check = import.meta.glob("../../../../../internal/plugin/{manifest,server,folder,zip,bundle,resolve,skill}.go", { query: "?raw", import: "default", eager: true }) as Record<string, string>;
 const machine = import.meta.glob("../../../../../internal/collector/plugin_window.go", { query: "?raw", import: "default", eager: true }) as Record<string, string>;
 const patterns = Object.keys(dict).filter((k) => k.startsWith("~")).map((k) => new RegExp(`^${k.slice(1).replace(/[.*+?^$()|[\]\\]/g, "\\$&").replace(/\{\d\}/g, "[\\s\\S]*?")}$`));
 const known = (t: string) => Object.hasOwn(dict, t) || patterns.some((p) => p.test(t));

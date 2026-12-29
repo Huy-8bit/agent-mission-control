@@ -58,6 +58,8 @@ const (
 	LivePermissionMode Capability = "live_permission_mode"
 	// RunTools: a managed run takes the tool servers in RunHooks.Servers.
 	RunTools Capability = "run_tools"
+	// NetworkGuards: a managed run keeps to RunHooks.Guard.
+	NetworkGuards Capability = "network_guard"
 )
 
 var AllCapabilities = []Capability{
@@ -65,7 +67,7 @@ var AllCapabilities = []Capability{
 	CommandObservation, FileObservation, UsageReporting, CostReporting, TaskExecution,
 	SessionCancel, SessionResume, SessionPause, ApprovalObservation, ApprovalHandling, HistoryImport,
 	LiveMessages, SubagentMessages, ImageInput, DocumentInput, FileInput, TranscriptAccess, ArtifactAccess, ToolServers, PlanUsageReporting,
-	Worktrees, AgentDefinitions, RunCallbacks, LivePermissionMode, RunTools,
+	Worktrees, AgentDefinitions, RunCallbacks, LivePermissionMode, RunTools, NetworkGuards,
 }
 
 type CapabilityInfo struct {
@@ -240,6 +242,8 @@ type ExecSpec struct {
 	// collector checks both and makes RunHooks.Servers of them; adapters read only those.
 	Plugins   []PluginRef       `json:"plugins,omitempty"`
 	Knowledge []KnowledgeSource `json:"knowledge,omitempty"`
+	// DataThroughPlugins makes the collector set RunHooks.Guard.
+	DataThroughPlugins bool `json:"data_through_plugins,omitempty"`
 }
 
 // PluginRef names a plugin on the machine of the run, with the content that was approved.
@@ -399,6 +403,9 @@ type RunHooks struct {
 	Servers []ToolServer
 	// Private are folders that the agent must not read, as far as the provider can refuse it.
 	Private []string
+	// Guard is set when data systems may be reached only through plugins. Only a provider with
+	// the capability NetworkGuards enforces it.
+	Guard *NetworkGuard
 }
 
 // ToolServer is an MCP server on stdin and stdout. The name of one of RunHooks.Servers begins
@@ -411,6 +418,16 @@ type ToolServer struct {
 	// without a question; every other tool follows the permission mode.
 	Args       []string
 	AllowTools []string
+	// Reads are tools that only read. A role that has a list of tools of its own gets these
+	// too. They ask as any other tool.
+	Reads []string
+}
+
+// NetworkGuard keeps the commands of an agent away from data systems: they open no direct
+// connection to another computer, and none at all to Hosts. The ways over HTTPS and to this
+// computer stay. Tool servers are not under it.
+type NetworkGuard struct {
+	Hosts []string
 }
 
 // Argv is the whole argument array.

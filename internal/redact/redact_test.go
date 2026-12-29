@@ -129,6 +129,17 @@ func TestLimits(t *testing.T) {
 	if b, _ := json.Marshal(e); len(b) > event.MaxSize {
 		t.Errorf("the event has %d bytes", len(b))
 	}
+	// The input of a request stays whole, that of a tool does not.
+	text := strings.Repeat("ă", 25_000)
+	e = newEvent(event.ApprovalRequested, event.ApprovalRequest{ToolName: "x", Action: text, Input: map[string]any{"changes": []any{map[string]any{"instructions": text}}}})
+	_ = r.Event(e)
+	var ask event.ApprovalRequest
+	_ = e.DecodePayload(&ask)
+	if got := ask.Input["changes"].([]any)[0].(map[string]any)["instructions"]; got != text || len(ask.Action) > MaxField {
+		t.Errorf("a request: %d bytes of action", len(ask.Action))
+	}
+	e = newEvent(event.ArtifactCreated, event.Artifact{Kind: "diff", Content: strings.Repeat("<", MaxContent)})
+	_ = r.Event(e)
 	var a event.Artifact
 	_ = e.DecodePayload(&a)
 	if !a.Truncated || a.Content == "" {

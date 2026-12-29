@@ -23,10 +23,12 @@ The user decided on 2026-12-25 to keep the code in a private GitHub repository. 
 
 | Part | State |
 | --- | --- |
+| Installing skills from skills.sh, SkillsMP, GitHub, a text or a folder, and editing and updating them | Built. Automated tests with a fake GitHub and fake directories |
+| Plugin folder, skills, guides for agents and assistant, the pages *Plugins & skills* and *Config*, and *Databases only through plugins* | Built. Automated tests for each part. Tried with real Claude Code (haiku) on macOS through the whole app: `AMC_TEST_CLAUDE=1 go test -run ClaudePluginsAndGuard ./tests/e2e`. Not on Linux |
 | Plugins: check of zip and folder, store, approval, secrets, start in a run, server routes and copy, web page (English and Vietnamese), assistant and Telegram list and switch, samples | Built. Automated tests exist for each part; approval windows are replaced in the tests. Full run on 2026-12-28: all Go tests with the race detector, `tests/e2e` (with a plugin from import to removal), 367 web tests and 68 sample tests against fake services pass; the image starts read-only and moves a copy of a version 13 schema to 14 |
 | Knowledge without a size limit, with table of contents, search and reading in parts | Built. The tests of `internal/knowledge` and `internal/knowindex` passed. Limits: [limitations](limitations.md) |
 
-**Not tested with real systems:** no plugin in a real Claude Code or Codex run, no sample plugin against a real Jira, database or T24, not the approval window of the system, and not `/plugins` with the real Telegram. Migrations 0013 and 0014 are applied when the server starts; how to apply: [setup](setup.md#plugins).
+**Not tested with real systems:** no plugin in a Codex run with a real model, of the sample plugins only `oracle-reader`, `amazonmq-reader` and `kafka-reader`, with one reading call each, not the approval window of the system, and not `/plugins` with the real Telegram. Migrations 0013 to 0015 are applied when the server starts; how to apply: [setup](setup.md#plugins).
 
 ## What was checked
 

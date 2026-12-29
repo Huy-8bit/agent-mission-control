@@ -2,12 +2,15 @@ import { TriangleAlert } from "lucide-react";
 import type { ReactNode } from "react";
 import type { Plugin } from "@/api/plugins";
 import { cn } from "@/lib/cn";
+import { tx } from "@/lib/i18n";
 import { STATUS } from "./words";
 
 export function Tag({ children, className }: { children: ReactNode; className?: string }) {
   return <span className={cn("inline-flex shrink-0 items-center rounded-full bg-hover px-2 py-0.5 text-2xs font-medium text-ink", className)}>{children}</span>;
 }
 export const StatusTag = ({ status }: { status: Plugin["status"] }) => <Tag className={STATUS[status].tone}>{STATUS[status].label}</Tag>;
+
+export const ToolTag = ({ readOnly }: { readOnly: boolean }) => <Tag className={readOnly ? undefined : "bg-warn-soft"}>{readOnly ? tx("Read-only (author's claim)") : tx("Can change things")}</Tag>;
 
 export function Warn({ children, alert, className }: { children: ReactNode; alert?: boolean; className?: string }) {
   return (

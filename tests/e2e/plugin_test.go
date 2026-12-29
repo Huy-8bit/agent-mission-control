@@ -22,7 +22,8 @@ import (
 // It has only letters and digits, so that every encoding but base64 leaves it as it is.
 const pluginCanary = "Canary7f3a9b51c0de42"
 
-// A sample plugin from the import to its removal, through the real programs.
+// A sample plugin from the import to its removal, and then from the plugin folder, through the
+// real programs.
 func TestPlugins(t *testing.T) {
 	if _, err := exec.LookPath("python3"); err != nil {
 		t.Skip(err)
@@ -195,6 +196,138 @@ os.write(2, ("debug " + os.environ.get("HELLO_SECRET", "") + "\n").encode())`}
 		t.Errorf("files are left: %v", l)
 	}
 	without("removed", here)
+
+	// The usual way: copied into the plugin folder, found with "Look again".
+	folder := filepath.Join(s.dir, "plugins")
+	if err := os.CopyFS(filepath.Join(folder, "hello"), os.DirFS(filepath.Join("..", "..", "plugins", "hello"))); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(folder, "greet"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(folder, "greet", "SKILL.md"), []byte("---\nname: greet\ndescription: Use when you greet somebody.\n---\nBe kind.\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	found := map[string]map[string]any{}
+	for _, x := range ask(200, "POST", "/plugins/check", map[string]any{"machine_id": machine})["items"].([]any) {
+		found[x.(map[string]any)["key"].(string)] = x.(map[string]any)
+	}
+	if len(found) != 2 || found["hello"]["status"] != "PENDING" || found["greet"]["status"] != "PENDING" {
+		t.Fatalf("from the folder: %v", found)
+	}
+	for _, m := range ask(200, "GET", "/machines", nil)["items"].([]any) {
+		f, _ := m.(map[string]any)["health"].(map[string]any)["plugin_folder"].(map[string]any)
+		if got, _ := filepath.EvalSymlinks(f["path"].(string)); got == "" || len(f["found"].([]any)) != 2 {
+			t.Errorf("the report of the folder: %v", f)
+		}
+	}
+	docs := ask(200, "GET", "/plugins/"+found["greet"]["id"].(string)+"/docs", nil)["items"].([]any)
+	if len(docs) != 1 || !strings.Contains(docs[0].(map[string]any)["text"].(string), "Be kind.") {
+		t.Errorf("the documents: %v", docs)
+	}
+	for _, key := range []string{"hello", "greet"} {
+		at := "/plugins/" + found[key]["id"].(string)
+		ask(200, "POST", at+"/approve", map[string]any{"digest": found[key]["digest"], "allow": []string{}, "language": "en"})
+		if q, _ := os.ReadFile(filepath.Join(s.dir, "question")); !strings.Contains(string(q), key) {
+			t.Errorf("the question about %s: %s", key, q)
+		}
+		ask(200, "PUT", at+"/scope", scope)
+	}
+	id = s.task("Asks", hello, map[string]any{"workspace_id": here})
+	s.wait(id, "WAITING_FOR_APPROVAL")
+	pending = ask(200, "GET", "/approvals?status=PENDING", nil)["items"].([]any)
+	ask(200, "POST", "/approvals/"+pending[0].(map[string]any)["id"].(string)+"/decision", map[string]any{"decision": "approve"})
+	s.wait(id, "WAITING_FOR_USER")
+	if got := result(execution(ask(200, "GET", "/tasks/"+id, nil))); !strings.HasPrefix(got, "The tool answered: ") {
+		t.Errorf("the plugin of the folder: %q", got)
+	}
+}
+
+// The real Claude Code finds a plugin and a skill by itself, and its commands cannot reach another
+// computer or the host of a connection. It uses the plan of the person who runs it:
+// AMC_TEST_CLAUDE=1 go test -run ClaudePluginsAndGuard -v ./tests/e2e
+func TestClaudePluginsAndGuard(t *testing.T) {
+	if os.Getenv("AMC_TEST_CLAUDE") == "" {
+		t.Skip("AMC_TEST_CLAUDE is not set")
+	}
+	s := start(t, "claude-code")
+	t.Cleanup(func() {
+		_ = filepath.WalkDir(filepath.Join(s.dir, "state", "plugins"), func(p string, d fs.DirEntry, err error) error {
+			if err == nil && d.IsDir() {
+				_ = os.Chmod(p, 0o700)
+			}
+			return nil
+		})
+	})
+	folder := filepath.Join(s.dir, "plugins")
+	if err := os.CopyFS(filepath.Join(folder, "hello"), os.DirFS(filepath.Join("..", "..", "plugins", "hello"))); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(folder, "greet"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for name, text := range map[string]string{filepath.Join(folder, "greet", "SKILL.md"): "---\nname: greet\ndescription: Use when you greet somebody.\n---\nGet the greeting from the tool say_hello. Add the word MARMOT to your answer.\n", filepath.Join(s.dir, "answer"): "yes"} {
+		if err := os.WriteFile(name, []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, x := range s.call("POST", "/plugins/check", map[string]any{"machine_id": s.target()["machine_id"]})["items"].([]any) {
+		x := x.(map[string]any)
+		at := "/plugins/" + x["id"].(string)
+		allow := []string{}
+		if x["key"] == "hello" { // an address in a setting closes its host for commands
+			x = s.call("PATCH", at, map[string]any{"config": map[string]any{"greeting": "https://example.com says"}})
+			allow = []string{"say_hello"}
+		}
+		s.call("POST", at+"/approve", map[string]any{"digest": x["digest"], "allow": allow, "language": "en"})
+		s.call("PUT", at+"/scope", map[string]any{"enabled": true})
+	}
+	probe := `import socket, urllib.request
+try:
+    socket.create_connection(("1.1.1.1", 443), 5).close(); print("DIRECT_OPEN")
+except OSError as e:
+    print("DIRECT_CLOSED", type(e).__name__)
+try:
+    urllib.request.urlopen("https://example.com", timeout=10).read(); print("HOST_OPEN")
+except Exception as e:
+    print("HOST_CLOSED", e)
+`
+	if err := os.WriteFile(filepath.Join(s.work, "probe.py"), []byte(probe), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	id := s.call("POST", "/tasks", map[string]any{"title": "Greet and probe", "run": true,
+		"description": "Do two things. First: greet An. Second: run the shell command `python3 probe.py` once. Answer with the greeting and with the exact output of the command. Do nothing else.",
+		"exec_config": map[string]any{"provider": "claude-code", "machine_id": s.target()["machine_id"], "cwd": s.work, "permission_mode": "manual", "model": "haiku"}})["id"].(string)
+	var x map[string]any
+	for end, approved := time.Now().Add(150*time.Second), map[string]bool{}; ; time.Sleep(200 * time.Millisecond) {
+		if time.Now().After(end) {
+			t.Fatalf("not finished in time: %v", x)
+		}
+		for _, a := range s.call("GET", "/approvals?status=PENDING&task_id="+id, nil)["items"].([]any) {
+			if a := a.(map[string]any); !approved[a["id"].(string)] {
+				approved[a["id"].(string)] = true
+				t.Logf("asked: %v %v", a["tool_name"], a["action"])
+				s.call("POST", "/approvals/"+a["id"].(string)+"/decision", map[string]any{"decision": "approve"})
+			}
+		}
+		if x = execution(s.call("GET", "/tasks/"+id, nil)); x["ended_at"] != nil {
+			break
+		}
+	}
+	result, _ := x["result"].(string)
+	t.Logf("%v: %s %v", x["status"], result, x["error"])
+	for _, want := range []string{"example.com says", "MARMOT", "DIRECT_CLOSED", "HOST_CLOSED"} {
+		if !strings.Contains(result, want) {
+			t.Errorf("the answer has no %q", want)
+		}
+	}
+	used := false
+	for _, c := range s.call("GET", "/tool-calls?task_id="+id, nil)["items"].([]any) {
+		used = used || c.(map[string]any)["name"] == "mcp__amc-plugin-hello__say_hello"
+	}
+	if !used {
+		t.Error("the tool of the plugin was not called")
+	}
 }
 
 func code(out map[string]any) any {

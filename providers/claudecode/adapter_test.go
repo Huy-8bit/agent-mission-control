@@ -448,6 +448,45 @@ func TestOutcome(t *testing.T) {
 	}
 }
 
+// Agents that are stopped while the main agent waits for them leave the work undone, although
+// the provider reports success.
+func TestStoppedWorkers(t *testing.T) {
+	t.Parallel()
+	const (
+		start  = `{"type":"system","subtype":"task_started","task_id":"a1","tool_use_id":"t1","description":"Part","task_type":"local_agent","session_id":"s"}`
+		stop   = `{"type":"system","subtype":"task_notification","task_id":"a1","status":"stopped","session_id":"s"}`
+		done   = `{"type":"system","subtype":"task_notification","task_id":"a1","status":"completed","session_id":"s"}`
+		other  = `{"type":"system","subtype":"task_notification","task_id":"shell","status":"stopped","session_id":"s"}`
+		result = `{"type":"result","subtype":"success","result":"I wait","session_id":"s"}`
+		main   = `{"type":"assistant","message":{"id":"m1","role":"assistant","content":[{"type":"text","text":"Go on"}]},"session_id":"s"}`
+		sub    = `{"type":"assistant","message":{"id":"m2","role":"assistant","content":[{"type":"text","text":"Work"}]},"parent_tool_use_id":"t1","session_id":"s"}`
+	)
+	for _, c := range []struct {
+		name    string
+		lines   []string
+		success bool
+	}{
+		{"stopped while the main agent waits", []string{start, result, sub, stop}, false},
+		{"done while the main agent waits", []string{start, result, sub, done, main, result}, true},
+		{"stopped by the main agent", []string{start, stop, result}, true},
+		{"the main agent went on after it", []string{start, result, stop, main, result}, true},
+		{"a background command", []string{start, done, result, other}, true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			p := &parser{c: newTest(t).convo(testEnv, event.SourceStream)}
+			for _, l := range c.lines {
+				if _, err := p.ParseLine(context.Background(), []byte(l)); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if o := p.Outcome(); o.Success != c.success || o.Interrupted == c.success || (o.Error == "") != c.success {
+				t.Errorf("%+v", o)
+			}
+		})
+	}
+}
+
 func TestPrepare(t *testing.T) {
 	t.Setenv("CLAUDE_CODE_ENTRYPOINT", "x")
 	t.Setenv("ANTHROPIC_API_KEY", "x")
@@ -465,9 +504,12 @@ func TestPrepare(t *testing.T) {
 		t.Errorf("args: %q", p.Args)
 	}
 	for _, kv := range p.Env {
-		if strings.HasPrefix(kv, "ANTHROPIC") || strings.HasPrefix(kv, "CLAUDE") && !strings.HasPrefix(kv, "CLAUDE_CONFIG_DIR=") {
+		if strings.HasPrefix(kv, "ANTHROPIC") || strings.HasPrefix(kv, "CLAUDE") && !strings.HasPrefix(kv, "CLAUDE_CONFIG_DIR=") && kv != waitForAgents+"=0" {
 			t.Errorf("the environment has %s", kv)
 		}
+	}
+	if !slices.Contains(p.Env, waitForAgents+"=0") {
+		t.Error("a run does not wait for its background agents")
 	}
 	b, _ := os.ReadFile(filepath.Join(dir, "settings.json"))
 	var s struct {

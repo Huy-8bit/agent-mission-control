@@ -51,6 +51,7 @@ export const routes: RouteObject[] = [
           { path: "integrations", element: page(() => import("./pages/integrations")) },
           { path: "projects", element: page(() => import("./pages/projects")) },
           { path: "plugins", element: page(() => import("./pages/plugins")) },
+          { path: "config", element: page(() => import("./pages/config")) },
           { path: "library", element: page(() => import("./pages/roles")) },
           { path: "workflows", element: page(() => import("./pages/workflows")) },
           { path: "factory/roles", element: <Moved to="/library" /> },

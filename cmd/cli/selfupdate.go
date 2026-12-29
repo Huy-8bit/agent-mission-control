@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -113,11 +114,13 @@ func (x *updater) install(step func(string)) error {
 	if err := x.idle(0); err != nil {
 		return err
 	}
-	var err error
-	if x.image, err = x.out("docker", "compose", "config", "--images", "server"); err != nil {
+	config, err := x.out("docker", "compose", "config", "--format", "json", "server")
+	if err != nil {
 		return err
 	}
-	x.image = strings.TrimSpace(strings.SplitN(x.image, "\n", 2)[0])
+	if x.image, err = serverImage([]byte(config)); err != nil {
+		return err
+	}
 	container, err := x.out("docker", "compose", "ps", "-q", "server")
 	if err != nil {
 		return err
@@ -179,6 +182,24 @@ func (x *updater) install(step func(string)) error {
 	x.runs = ipc.RunsNew
 	step("collector")
 	return x.replaceTools(next)
+}
+
+// serverImage reads the name of the image of the server. "docker compose config --images server"
+// is no use here: it also names the image of the database, in any order, and keepOld would then
+// give the name of PostgreSQL to the server.
+func serverImage(config []byte) (string, error) {
+	var c struct {
+		Services map[string]struct {
+			Image string `json:"image"`
+		} `json:"services"`
+	}
+	if err := json.Unmarshal(config, &c); err != nil {
+		return "", fmt.Errorf("docker compose config: %w", err)
+	}
+	if c.Services["server"].Image == "" {
+		return "", errors.New("the image of the server has no name in compose.yaml")
+	}
+	return c.Services["server"].Image, nil
 }
 
 func (x *updater) tools() map[string]string {

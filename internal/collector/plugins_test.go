@@ -99,6 +99,7 @@ type toolRunner struct {
 	off  bool
 	mu   sync.Mutex
 	runs map[uuid.UUID]contracts.RunHooks
+	spec map[uuid.UUID]contracts.ExecSpec
 }
 
 func (a *toolRunner) Descriptor() contracts.Descriptor {
@@ -112,6 +113,10 @@ func (a *toolRunner) Descriptor() contracts.Descriptor {
 func (a *toolRunner) Prepare(ctx context.Context, env contracts.Env, spec contracts.ExecSpec, hooks contracts.RunHooks) (contracts.Process, contracts.RunParser, error) {
 	a.mu.Lock()
 	a.runs[spec.ExecutionID] = hooks
+	if a.spec == nil {
+		a.spec = map[uuid.UUID]contracts.ExecSpec{}
+	}
+	a.spec[spec.ExecutionID] = spec
 	a.mu.Unlock()
 	return a.Adapter.Prepare(ctx, env, spec, hooks)
 }
@@ -135,7 +140,7 @@ type pluginWorld struct {
 	folder string
 }
 
-func newPluginWorld(t *testing.T) *pluginWorld {
+func newPluginWorld(t *testing.T, folder ...string) *pluginWorld {
 	t.Helper()
 	root, _ := filepath.EvalSymlinks(t.TempDir())
 	srv := collectortest.New(t)
@@ -151,7 +156,7 @@ func newPluginWorld(t *testing.T) *pluginWorld {
 	if c.AMCPath, err = os.Executable(); err != nil {
 		t.Fatal(err)
 	}
-	d, err := New(Options{Config: c, StateDir: pluginState(t), Log: slog.New(slog.NewTextHandler(w.log, &slog.HandlerOptions{Level: slog.LevelDebug})),
+	d, err := New(Options{PluginFolder: strings.Join(folder, ""), Config: c, StateDir: pluginState(t), Log: slog.New(slog.NewTextHandler(w.log, &slog.HandlerOptions{Level: slog.LevelDebug})),
 		Adapters: []contracts.Adapter{w.agent}, CommandWait: time.Second, GraceInterrupt: 300 * time.Millisecond, GraceTerminate: 200 * time.Millisecond,
 		ConfirmPlugin: func(ctx context.Context, text, _ string) (bool, error) {
 			w.mu.Lock()
@@ -354,6 +359,69 @@ func TestPluginLife(t *testing.T) {
 	}
 	if a := w.ask(plugin.Command{Op: plugin.OpRemove, ID: id}, nil); a.Code != plugin.CodeNotFound {
 		t.Errorf("again: %+v", a)
+	}
+}
+
+// A copy has the same files and settings of its own. Nothing of the approval and no secret goes
+// along, and what happens to one does not reach the other.
+func TestPluginCopies(t *testing.T) {
+	t.Parallel()
+	w := newPluginWorld(t)
+	first, second := uuid.New(), uuid.New()
+	w.ask(plugin.Command{Op: plugin.OpImport, ID: first}, zipOf(t, helloFiles(t, nil)))
+	w.ask(plugin.Command{Op: plugin.OpConfigure, ID: first, Config: map[string]any{"greeting": "One"}, Secrets: plugin.Secrets{"sample_secret": ptr("s-one")}}, nil)
+	w.approve(first, "say_hello")
+	of := func(a plugin.Ack, id uuid.UUID) (out plugin.Installed) {
+		t.Helper()
+		for _, x := range a.Installed {
+			if x.ID == id {
+				return x
+			}
+		}
+		t.Fatalf("%s is not there: %+v", id, a)
+		return out
+	}
+	taken := of(w.ask(plugin.Command{Op: plugin.OpList}, nil), first).Key
+	for _, c := range []struct {
+		from uuid.UUID
+		key  string
+		code string
+	}{{first, taken, plugin.CodeKeyTaken}, {uuid.New(), "other", plugin.CodeNotFound}} {
+		if a := w.ask(plugin.Command{Op: plugin.OpCopy, ID: second, From: c.from, Key: c.key}, nil); a.Code != c.code || len(a.Installed) != 1 {
+			t.Errorf("%s: %+v", c.key, a)
+		}
+	}
+	a := w.ask(plugin.Command{Op: plugin.OpCopy, ID: second, From: first, Key: "hello-two"}, nil)
+	one, two := of(a, first), of(a, second)
+	if one.Status != plugin.Approved || len(one.SecretsSet) != 1 {
+		t.Errorf("the first one changed: %+v", one)
+	}
+	if two.Key != "hello-two" || two.Digest != one.Digest || two.Config["greeting"] != "One" || two.Status == plugin.Approved || len(two.SecretsSet) != 0 || len(two.Allow) != 0 || two.ApprovedManifest != nil {
+		t.Errorf("the copy: %+v", two)
+	}
+	a = w.ask(plugin.Command{Op: plugin.OpConfigure, ID: second, Config: map[string]any{"greeting": "Two"}, Secrets: plugin.Secrets{"sample_secret": ptr("s-two")}}, nil)
+	if one, two = of(a, first), of(a, second); one.Config["greeting"] != "One" || one.Status != plugin.Approved || two.Config["greeting"] != "Two" {
+		t.Errorf("the settings are not apart: %+v %+v", one, two)
+	}
+	s := w.d.plugins.store
+	for id, want := range map[uuid.UUID]string{first: "s-one", second: "s-two"} {
+		if v, err := s.secrets(id); err != nil || v["sample_secret"] != want {
+			t.Errorf("secrets of %s: %v %v", id, v, err)
+		}
+	}
+	// A copy of changed files would hide the change.
+	file := filepath.Join(s.content(first, one.Digest), "server.py")
+	if err := os.Chmod(file, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(file, []byte("changed"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if a := w.ask(plugin.Command{Op: plugin.OpCopy, ID: uuid.New(), From: first, Key: "hello-three"}, nil); a.Code != plugin.CodeDigestChanged || len(a.Installed) != 2 {
+		t.Errorf("copied changed files: %+v", a)
+	}
+	if a := w.ask(plugin.Command{Op: plugin.OpRemove, ID: first}, nil); len(a.Installed) != 1 || of(a, second).Config["greeting"] != "Two" {
+		t.Errorf("removed: %+v", a)
 	}
 }
 
@@ -671,6 +739,17 @@ func TestPluginTerminal(t *testing.T) {
 	b := plugin.ReadZip(zipOf(t, helloFiles(t, nil)))
 	if _, _, err := s.install(id, false, "", b, never); err != nil {
 		t.Fatal(err)
+	}
+	for _, field := range []string{"", "sample_secret"} {
+		p, err := SetPluginSecret(state, "hello", field, "synthetic-"+field)
+		if v, _ := s.secrets(id); err != nil || v["sample_secret"] != "synthetic-"+field || p.Status != plugin.Pending {
+			t.Errorf("%q: %s %v", field, p.Status, err)
+		}
+	}
+	for _, x := range [][3]string{{"nobody", "", "synthetic-x"}, {"hello", "greeting", "synthetic-x"}, {"hello", "", ""}} {
+		if _, err := SetPluginSecret(state, x[0], x[1], x[2]); err == nil || strings.Contains(err.Error(), "synthetic-x") {
+			t.Errorf("%v: %v", x, err)
+		}
 	}
 	var out bytes.Buffer
 	for _, in := range []string{"", "yes\n", "y"} {

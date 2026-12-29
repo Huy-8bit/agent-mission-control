@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -199,10 +200,10 @@ func (s *pluginStore) look(e *pluginEntry) (plugin.Installed, *plugin.Manifest) 
 	m, err := plugin.Verify(s.content(e.ID, e.Digest), e.Digest)
 	switch {
 	case errors.Is(err, plugin.ErrChanged):
-		out.Reason = "The files on the disk are not the installed ones. Import the plugin again."
+		out.Reason = "The files on the disk are not the installed ones. Look at the plugin folder again, or remove this connection."
 		return out, nil
 	case err != nil:
-		out.Reason = "The files of the plugin cannot be read. Import the plugin again."
+		out.Reason = "The files of the plugin cannot be read. Look at the plugin folder again, or remove this connection."
 		return out, nil
 	}
 	missing := m.Missing(e.Config, out.SecretsSet)
@@ -338,6 +339,42 @@ func (s *pluginStore) install(id uuid.UUID, replace bool, key string, b *plugin.
 		return nil
 	})
 	return code, issues, err
+}
+
+// copy installs the files of a plugin a second time under another key, for another set of
+// settings. The new one starts with the settings of the first, which are no secrets, and has
+// no secrets, no approval and no tool without a question.
+func (s *pluginStore) copy(from, id uuid.UUID, key string, inUse func(uuid.UUID) bool) (code string, issues []plugin.Issue, err error) {
+	var b *plugin.Bundle
+	var config map[string]any
+	err = s.locked(func(list []pluginEntry) error {
+		e := findPlugin(list, from)
+		if e == nil {
+			code = plugin.CodeNotFound
+			return nil
+		}
+		dir := s.content(e.ID, e.Digest)
+		_, err := plugin.Verify(dir, e.Digest)
+		if err == nil {
+			b, err = plugin.ReadFolder(dir)
+		}
+		if errors.Is(err, plugin.ErrChanged) || err == nil && b.Digest != e.Digest {
+			code = plugin.CodeDigestChanged
+			return nil
+		}
+		config = e.Config
+		return err
+	})
+	if code != "" || err != nil {
+		return code, nil, err
+	}
+	if key == "" { // the name of the plugin is not a choice here
+		return "", nil, errors.New("the copy has no tool server name")
+	}
+	if code, issues, err = s.install(id, false, key, b, inUse); code != "" || err != nil || len(issues) > 0 {
+		return code, issues, err
+	}
+	return s.configure(&plugin.Command{ID: id, Config: maps.Clone(config)})
 }
 
 // configure changes the key, the configuration or the secrets.
@@ -672,6 +709,7 @@ type plugins struct {
 
 	// answers go out one by one, so that an old list never overtakes a new one.
 	answers sync.Mutex
+	scan    sync.Mutex // one look at the folder at a time
 }
 
 type pluginAnswer struct {
@@ -777,6 +815,13 @@ func (d *Daemon) askPlugin(ctx context.Context, command uuid.UUID, c *plugin.Com
 	switch c.Op {
 	case plugin.OpList:
 		return out, nil
+	case plugin.OpScan:
+		d.scanPlugins()
+		d.heartbeat(ctx) // it carries what was found in the folder
+		return out, nil
+	case plugin.OpDocs:
+		out.Docs, out.Code, err = s.docs(c.ID)
+		return out, err
 	case plugin.OpImport:
 		b, err := d.api.pluginBundle(ctx, command)
 		if err != nil {
@@ -804,6 +849,9 @@ func (d *Daemon) askPlugin(ctx context.Context, command uuid.UUID, c *plugin.Com
 			return out, fmt.Errorf("cannot read the folder: %w", err)
 		}
 		return out, install(b)
+	case plugin.OpCopy:
+		out.Code, out.Issues, err = s.copy(c.From, c.ID, c.Key, d.pluginInUse)
+		return out, err
 	case plugin.OpConfigure:
 		// Hidden before they are stored, so that no moment is left.
 		for _, v := range c.Secrets {
@@ -819,7 +867,9 @@ func (d *Daemon) askPlugin(ctx context.Context, command uuid.UUID, c *plugin.Com
 	case plugin.OpTest:
 		return d.testPlugin(ctx, c.ID)
 	case plugin.OpRemove:
-		out.Code, err = s.remove(c.ID, d.pluginInUse)
+		if out.Code, err = s.remove(c.ID, d.pluginInUse); err == nil && out.Code == "" {
+			d.scanPlugins() // the last connection of a plugin in the folder leaves an empty one
+		}
 		return out, err
 	}
 	return out, fmt.Errorf("unknown command about plugins %q", c.Op)
@@ -961,11 +1011,14 @@ func (r *runner) pluginServers(x *run, amc string) (out []contracts.ToolServer) 
 			err = errors.New("the server asked for it in a wrong way")
 		default:
 			err = r.plugins.usable(ref.ID, ref.Digest, func(e *pluginEntry, m *plugin.Manifest) error {
+				if m.IsSkill() { // only text, see writeGuides
+					return nil
+				}
 				if issue := m.CheckNames(e.Key); issue != nil { // installed before this was checked
 					return issue
 				}
 				out = append(out, contracts.ToolServer{Name: plugin.ServerName(e.Key), Command: []string{amc}, AllowTools: slices.Clone(e.Allow),
-					Args: []string{"plugin-run", "--state", r.state, "--execution", x.spec.ExecutionID.String(), e.ID.String()}})
+					Reads: m.Reads(), Args: []string{"plugin-run", "--state", r.state, "--execution", x.spec.ExecutionID.String(), e.ID.String()}})
 				return nil
 			})
 		}
@@ -1013,6 +1066,7 @@ func (d *Daemon) launchPlugin(in ipc.PluginRun) (*plugin.Launch, error) {
 	if i < 0 || x.spec.Assistant || x.spec.Isolated {
 		return nil, errors.New("this run has no such plugin")
 	}
+	d.hidePluginSecrets() // one can come from amc-collector plugin secret, which this process did not see
 	l, _, err := d.plugins.store.launch(in.PluginID, x.spec.Plugins[i].Digest)
 	if err != nil {
 		return nil, fmt.Errorf("the plugin does not start: %w", err)

@@ -100,7 +100,7 @@ function Chat({ t, onStarted, autoFocus }: { t: TaskDetail | undefined; onStarte
         {!t && !echo ? (
           <div className="mx-auto flex min-h-full max-w-120 flex-col items-center justify-center gap-3 text-center text-ink-2">
             <Face className="size-12 [&_svg]:size-6" />
-            <p>{tx("Ask about your tasks and agents, or say what to do: create a task, run it, stop it, write to its agent, change its status or the knowledge of a folder.")}</p>
+            <p>{tx("Ask about your tasks and agents, or say what to do: create a task, run it, stop it, write to its agent, change its status or the knowledge of a folder. It can also change workflows, agent roles and settings.")}</p>
             <p className="text-sm text-ink-3">{tx("It looks things up by itself. Before each change it asks you here. Of your files it sees only those that you attach.")}</p>
             {!why && <ul className="mt-1 flex flex-wrap justify-center gap-2">{ideas.map((x) => <li key={x}><Button className="h-auto rounded-2xl px-3 py-1.5 whitespace-normal" disabled={busy} onClick={() => { if (x === tx("Create a task for me")) { setText(`${tx("Create a task:")} `); input.current?.focus(); } else submit(x); }}>{x}</Button></li>)}</ul>}
           </div>

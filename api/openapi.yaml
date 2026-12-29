@@ -313,6 +313,13 @@ paths:
       tags: [approvals]
       parameters: [{ $ref: "#/components/parameters/workspace_id" }, { $ref: "#/components/parameters/project_id" }, { name: status, in: query, description: Comma-separated, schema: { type: string } }, { name: session_id, in: query, schema: { type: string, format: uuid } }, { name: task_id, in: query, schema: { type: string, format: uuid } }, { $ref: "#/components/parameters/cursor" }, { $ref: "#/components/parameters/limit" }]
       responses: { "200": { description: ok, content: { application/json: { schema: { type: object, required: [items, next_cursor], properties: { items: { type: array, items: { $ref: "#/components/schemas/Approval" } }, next_cursor: { type: [string, "null"] } } } } } }, default: { $ref: "#/components/responses/Error" } }
+  /approvals/{id}/change:
+    parameters: [{ $ref: "#/components/parameters/id" }]
+    get:
+      tags: [approvals]
+      summary: What a waiting request of the assistant would change, before and after
+      description: "Computed now, by the same code that carries the request out. Only for a PENDING request of a conversation with the assistant whose tool has a preview, else 404."
+      responses: { "200": { description: ok, content: { application/json: { schema: { $ref: "#/components/schemas/ApprovalChange" } } } }, default: { $ref: "#/components/responses/Error" } }
   /approvals/{id}/decision:
     parameters: [{ $ref: "#/components/parameters/id" }]
     post:
@@ -618,7 +625,8 @@ paths:
   /plugins/check:
     post:
       tags: [plugins]
-      summary: "Ask a machine to look at its plugins again"
+      summary: "Ask a machine to look at its plugin folder and its plugins again"
+      description: "What is new in the folder is installed without an approval; what changed there replaces the installed files and needs a new approval. plugin_folder in the health of the machine says what was found and what was refused."
       requestBody: { required: true, content: { application/json: { schema: { type: object, required: [machine_id], properties: { machine_id: { type: string, format: uuid } } } } } }
       responses:
         "200": { description: ok, content: { application/json: { schema: { type: object, required: [items], properties: { items: { type: array, items: { $ref: "#/components/schemas/Plugin" } } } } } } }
@@ -654,6 +662,44 @@ paths:
         "404": { description: "not_found", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
         "409": { description: "no_window: the machine cannot show a window; or key_taken, name_differs; offline: the machine is not connected, nothing changed; refused: the collector could not do it; update_collector: it is too old for plugins; no_answer: it did not answer in time and the change may still happen", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
         default: { $ref: "#/components/responses/Error" }
+  /skills/search:
+    post:
+      tags: [plugins]
+      summary: "Search a public directory of skills"
+      description: "Asks skills.sh or SkillsMP. Only the words of the query are sent. Nothing is installed; the files of a skill always come from GitHub. The texts are data that somebody else wrote."
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [directory, query], properties: { directory: { type: string, enum: [skills.sh, skillsmp] }, query: { type: string, minLength: 2, maxLength: 200 } } } } } }
+      responses:
+        "200": { description: ok, content: { application/json: { schema: { type: object, required: [items], properties: { items: { type: array, items: { $ref: "#/components/schemas/DirectorySkill" } } } } } } }
+        "400": { description: invalid, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "403": { description: "forbidden: not an administrator, or the call does not come from the app", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "502": { description: "source: the directory does not answer, or its limit of searches is used up", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /skills/find:
+    post:
+      tags: [plugins]
+      summary: "The skills in a public repository on GitHub, or in one folder of it"
+      description: "Reads the names and descriptions of every SKILL.md there. Nothing is installed. The texts are data that somebody else wrote."
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [url], properties: { url: { type: string, description: "https://github.com/OWNER/REPOSITORY, a folder in it (.../tree/BRANCH/FOLDER), or the page of a skill on skills.sh" } } } } } }
+      responses:
+        "200": { description: ok, content: { application/json: { schema: { type: object, required: [items, truncated], properties: { items: { type: array, items: { $ref: "#/components/schemas/FoundSkill" } }, truncated: { type: boolean } } } } } }
+        "400": { description: "invalid: no such address or public repository", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "403": { description: "forbidden: not an administrator, or the call does not come from the app", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "502": { description: "source: GitHub cannot be reached, or answers no more questions for now", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /skills/install:
+    post:
+      tags: [plugins]
+      summary: "Install a skill from GitHub or from a text, or a new version of one"
+      description: "Give url, or text with name and description; a text that begins with a head between two lines of --- is a whole SKILL.md. The skill is off until the person approves it on the machine. A skill that breaks a rule is not an error of the call: the answer is 200, plugin is null and issues says why."
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/SkillInstall" } } } }
+      responses:
+        "200": { description: ok, content: { application/json: { schema: { $ref: "#/components/schemas/PluginImport" } } } }
+        "400": { description: "invalid: fields says what", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "403": { description: "forbidden: not an administrator, or the call does not come from the app", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "404": { description: "not_found", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "409": { description: "key_taken: a plugin or skill of the machine has this name; name_differs: replace names one with another name; offline: the machine is not connected, nothing changed; refused: the collector could not do it; update_collector: it is too old; no_answer: it did not answer in time and the change may still happen", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "502": { description: "source: GitHub cannot be reached, or answers no more questions for now", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        default: { $ref: "#/components/responses/Error" }
   /plugins/{id}:
     parameters: [{ $ref: "#/components/parameters/id" }]
     patch:
@@ -670,12 +716,38 @@ paths:
         default: { $ref: "#/components/responses/Error" }
     delete:
       tags: [plugins]
-      summary: "Remove a plugin with its files, configuration and secrets from the machine"
+      summary: "Remove a connection with its configuration and secrets from the machine"
+      description: "If it is the last one of a plugin that is still in the plugin folder, a new one without settings takes its place."
       responses:
         "204": { description: ok }
         "403": { description: "forbidden: not an administrator, or the call does not come from the app", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
         "404": { description: "not_found", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
         "409": { description: "in_use: a run uses it; offline: the machine is not connected, nothing changed; refused: the collector could not do it; update_collector: it is too old for plugins; no_answer: it did not answer in time and the change may still happen", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /plugins/{id}/docs:
+    parameters: [{ $ref: "#/components/parameters/id" }]
+    get:
+      tags: [plugins]
+      summary: "The documents of a plugin or skill, read on its machine: README.md, docs/*.md and SKILL.md"
+      description: "Markdown that the author wrote. It is data. Also for one that is not approved, so that the person can read it before."
+      responses:
+        "200": { description: ok, content: { application/json: { schema: { type: object, required: [items], properties: { items: { type: array, items: { $ref: "#/components/schemas/PluginDoc" } } } } } } }
+        "404": { description: "not_found", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "409": { description: "digest_changed: the files on the disk are not the installed ones; offline; refused; update_collector: the collector is too old for this; no_answer", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /plugins/{id}/copy:
+    parameters: [{ $ref: "#/components/parameters/id" }]
+    post:
+      tags: [plugins]
+      summary: "Install a plugin once more on its machine, for another set of settings"
+      description: "The new one has the same files and starts with the same settings. It has no secrets, no approval, no tool that runs without a question, and is on nowhere. From then on the two are independent; an update goes to one of them."
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/PluginCopy" } } } }
+      responses:
+        "200": { description: The new plugin, content: { application/json: { schema: { $ref: "#/components/schemas/Plugin" } } } }
+        "400": { description: "invalid: the key cannot be used", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "403": { description: "forbidden: not an administrator, or the call does not come from the app", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "404": { description: "not_found", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "409": { description: "key_taken: another plugin of the machine has this key; digest_changed: the files on the disk are not the installed ones; offline: the machine is not connected, nothing changed; refused: the collector could not do it; update_collector: it is too old for this; no_answer: it did not answer in time and the change may still happen", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
         default: { $ref: "#/components/responses/Error" }
   /plugins/{id}/approve:
     parameters: [{ $ref: "#/components/parameters/id" }]
@@ -936,7 +1008,7 @@ components:
     MachinePower: { type: object, required: [machine_id, machine_name, connected, actions, reason, delay_sec, tasks, sessions, active, recent], properties: { machine_id: { type: string, format: uuid }, machine_name: { type: string }, connected: { type: boolean }, actions: { type: array, description: What works now, items: { $ref: "#/components/schemas/PowerAction" } }, reason: { oneOf: [{ type: string, enum: [offline, unsupported, disabled, collector_outdated] }, { type: "null" }] }, delay_sec: { type: integer }, tasks: { type: array, items: { $ref: "#/components/schemas/PowerTask" } }, sessions: { type: array, description: Other sessions that work there now and were not started by Mission Control, items: { type: object, required: [id, title], properties: { id: { type: string, format: uuid }, title: { type: [string, "null"] } } } }, active: { oneOf: [{ $ref: "#/components/schemas/PowerRequest" }, { type: "null" }] }, recent: { type: array, description: "The last 10, newest first", items: { $ref: "#/components/schemas/PowerRequest" } } } }
     CollectorHealth:
       type: object
-      properties: { queued_events: { type: integer }, queued_bytes: { type: integer }, dropped_events: { type: integer }, sent_events: { type: integer }, rss_bytes: { type: integer }, uptime_sec: { type: integer }, running_executions: { type: integer }, max_executions: { type: integer }, execution_enabled: { type: boolean }, allowed_roots: { type: array, items: { type: string } }, capture: { type: string, enum: [metadata, standard] }, power: { type: object, description: "Absent: the collector is too old", required: [actions, reason], properties: { actions: { type: array, items: { $ref: "#/components/schemas/PowerAction" } }, reason: { type: string, enum: ["", unsupported, disabled] } } }, last_error: { type: string }, app_dir: { type: string }, update: { $ref: "#/components/schemas/AppUpdate" }, source: { $ref: "#/components/schemas/AppSource" }, plan_usage: { type: array, description: "The last reading of each provider that can report the limits of its plan", items: { type: object, required: [provider, checked_at, read_at, limits], properties: { provider: { type: string }, checked_at: { type: string, format: date-time }, read_at: { type: [string, "null"], format: date-time }, reason: { $ref: "#/components/schemas/PlanReason" }, limits: { type: array, items: { type: object, required: [kind, used_percent, resets_at], properties: { kind: { $ref: "#/components/schemas/PlanLimitKind" }, scope: { type: string }, used_percent: { type: [number, "null"] }, resets_at: { type: [string, "null"], format: date-time } } } } } } } }
+      properties: { plugin_folder: { $ref: "#/components/schemas/PluginFolder" }, queued_events: { type: integer }, queued_bytes: { type: integer }, dropped_events: { type: integer }, sent_events: { type: integer }, rss_bytes: { type: integer }, uptime_sec: { type: integer }, running_executions: { type: integer }, max_executions: { type: integer }, execution_enabled: { type: boolean }, allowed_roots: { type: array, items: { type: string } }, capture: { type: string, enum: [metadata, standard] }, power: { type: object, description: "Absent: the collector is too old", required: [actions, reason], properties: { actions: { type: array, items: { $ref: "#/components/schemas/PowerAction" } }, reason: { type: string, enum: ["", unsupported, disabled] } } }, last_error: { type: string }, app_dir: { type: string }, update: { $ref: "#/components/schemas/AppUpdate" }, source: { $ref: "#/components/schemas/AppSource" }, plan_usage: { type: array, description: "The last reading of each provider that can report the limits of its plan", items: { type: object, required: [provider, checked_at, read_at, limits], properties: { provider: { type: string }, checked_at: { type: string, format: date-time }, read_at: { type: [string, "null"], format: date-time }, reason: { $ref: "#/components/schemas/PlanReason" }, limits: { type: array, items: { type: object, required: [kind, used_percent, resets_at], properties: { kind: { $ref: "#/components/schemas/PlanLimitKind" }, scope: { type: string }, used_percent: { type: [number, "null"] }, resets_at: { type: [string, "null"], format: date-time } } } } } } } }
     PlanLimitKind: { type: string, enum: [session, weekly, weekly_model, other] }
     PlanReason: { type: string, enum: [not_installed, old_version, no_limits, failed], description: Why the last reading gave no limits }
     AccountUsage:
@@ -1225,12 +1297,23 @@ components:
         - { type: object, required: [seq, workspace_id, received_at], properties: { seq: { type: integer, format: int64 }, workspace_id: { type: [string, "null"], format: uuid }, received_at: { type: string, format: date-time }, agent_name: { type: [string, "null"] }, session_title: { type: [string, "null"] } } }
     FileChange: { type: object, required: [id, session_id, agent_id, tool_call_id, task_id, path, relative_path, change, added, removed, patch, at], properties: { id: { type: string, format: uuid }, session_id: { type: string, format: uuid }, agent_id: { type: [string, "null"], format: uuid }, tool_call_id: { type: [string, "null"], format: uuid }, task_id: { type: [string, "null"], format: uuid }, path: { type: string }, relative_path: { type: string }, change: { type: string, enum: [read, created, modified, deleted] }, added: { type: [integer, "null"] }, removed: { type: [integer, "null"] }, patch: { type: [string, "null"] }, at: { type: string, format: date-time } } }
     Artifact: { type: object, required: [id, kind, title, mime, size, uri, truncated, task_id, session_id, agent_id, execution_id, created_at], properties: { id: { type: string, format: uuid }, kind: { type: string }, title: { type: string }, mime: { type: string }, size: { type: integer }, uri: { type: [string, "null"] }, truncated: { type: boolean }, content: { type: string }, task_id: { type: [string, "null"], format: uuid }, session_id: { type: [string, "null"], format: uuid }, agent_id: { type: [string, "null"], format: uuid }, execution_id: { type: [string, "null"], format: uuid }, created_at: { type: string, format: date-time } } }
+    ApprovalChange:
+      type: object
+      description: Names and texts in it are data. They come from people and agents.
+      required: [kind, target, rows, used_by, notes, problem]
+      properties:
+        kind: { type: string, enum: [create, update, delete, action] }
+        target: { type: object, required: [type, id, name], properties: { type: { type: string, enum: [workflow, role, settings, workspace, project, repository, machine, task, session, file, message, inbox, knowledge] }, id: { type: [string, "null"], format: uuid }, name: { type: string } } }
+        rows: { type: array, description: "Only what changes. create: only after. delete: only before, the main facts.", items: { type: object, required: [field, group, before, after], properties: { field: { type: string, description: "Stable name of the field, such as name, description, instructions, role, model, effort, gate, verdict, waits_for, position, read_only, subagent, tools, skills, retention_days or notify.approval" }, group: { type: [string, "null"], description: The stage of a workflow to which the row belongs }, before: { description: Any JSON value. null means there was none }, after: { description: Any JSON value. null means there is none any more } } } }
+        used_by: { type: array, description: What uses the thing that would change or be deleted, items: { type: object, required: [type, id, name], properties: { type: { type: string }, id: { type: [string, "null"], format: uuid }, name: { type: string } } } }
+        notes: { type: array, description: Plain English sentences, items: { type: string } }
+        problem: { type: [string, "null"], description: Why the call would be refused now. null if nothing speaks against it }
     Approval: { type: object, required: [id, session_id, agent_id, agent_name, task_id, task_title, execution_id, provider, tool_name, action, input, reason, risk, decidable, status, requested_at, expires_at, resolved_at, resolved_by, resolution_reason, simulated], properties: { id: { type: string, format: uuid }, session_id: { type: string, format: uuid }, agent_id: { type: [string, "null"], format: uuid }, agent_name: { type: [string, "null"] }, task_id: { type: [string, "null"], format: uuid }, task_title: { type: [string, "null"] }, execution_id: { type: [string, "null"], format: uuid }, provider: { type: string }, tool_name: { type: string }, action: { type: string }, input: { type: [object, "null"], additionalProperties: true }, reason: { type: [string, "null"] }, risk: { oneOf: [{ type: object, required: [level, reasons], properties: { level: { type: string, enum: [low, medium, high] }, reasons: { type: array, items: { type: string } } } }, { type: "null" }] }, decidable: { type: boolean, description: "False: answer in the provider's own client" }, status: { type: string, enum: [PENDING, APPROVED, REJECTED, EXPIRED, RESOLVED_EXTERNALLY, WITHDRAWN] }, requested_at: { type: string, format: date-time }, expires_at: { type: [string, "null"], format: date-time }, resolved_at: { type: [string, "null"], format: date-time }, resolved_by: { type: [string, "null"] }, resolution_reason: { type: [string, "null"] }, simulated: { type: boolean } } }
     Notification: { type: object, required: [id, kind, severity, title, body, link, created_at, read_at], properties: { id: { type: string, format: uuid }, kind: { type: string }, severity: { type: string, enum: [info, warn, error] }, title: { type: string }, body: { type: string }, link: { type: [string, "null"], description: A path in the web app }, created_at: { type: string, format: date-time }, read_at: { type: [string, "null"], format: date-time } } }
     Settings:
       type: object
-      required: [retention_days, raw_retention_days, max_concurrent_executions, approval_timeout_sec, stale_after_min, notify, attachment_days]
-      properties: { attachment_days: { type: integer, minimum: 0, description: Delete files that nothing uses after this many days. 0 keeps them }, retention_days: { type: integer, minimum: 0, description: 0 keeps events forever }, raw_retention_days: { type: integer, minimum: 0 }, max_concurrent_executions: { type: integer, minimum: 1, maximum: 32 }, approval_timeout_sec: { type: integer, minimum: 30, maximum: 3600 }, stale_after_min: { type: integer, minimum: 5 }, notify: { type: object, required: [approval, task_failed, task_waiting, machine_offline], properties: { approval: { type: boolean }, task_failed: { type: boolean }, task_waiting: { type: boolean }, machine_offline: { type: boolean } } } }
+      required: [retention_days, raw_retention_days, max_concurrent_executions, approval_timeout_sec, stale_after_min, notify, attachment_days, data_through_plugins]
+      properties: { data_through_plugins: { type: boolean, description: "Agents reach databases, message brokers and other systems with a connection only through plugins. Only a person changes it. Left out in a change: stays as it is" }, attachment_days: { type: integer, minimum: 0, description: Delete files that nothing uses after this many days. 0 keeps them }, retention_days: { type: integer, minimum: 0, description: 0 keeps events forever }, raw_retention_days: { type: integer, minimum: 0 }, max_concurrent_executions: { type: integer, minimum: 1, maximum: 32 }, approval_timeout_sec: { type: integer, minimum: 30, maximum: 3600 }, stale_after_min: { type: integer, minimum: 5 }, notify: { type: object, required: [approval, task_failed, task_waiting, machine_offline], properties: { approval: { type: boolean }, task_failed: { type: boolean }, task_waiting: { type: boolean }, machine_offline: { type: boolean } } } }
     Token: { type: object, required: [id, name, role, machine_id, workspace_id, created_at, last_used_at, revoked_at], properties: { id: { type: string, format: uuid }, name: { type: string }, role: { type: string }, machine_id: { type: [string, "null"], format: uuid }, workspace_id: { type: [string, "null"], format: uuid }, created_at: { type: string, format: date-time }, last_used_at: { type: [string, "null"], format: date-time }, revoked_at: { type: [string, "null"], format: date-time } } }
     AuditEntry: { type: object, required: [id, at, actor, action, target_type, target_id, detail], properties: { id: { type: string, format: uuid }, at: { type: string, format: date-time }, actor: { type: string }, action: { type: string }, target_type: { type: string }, target_id: { type: [string, "null"] }, detail: { type: [object, "null"], additionalProperties: true } } }
     System: { type: object, required: [version, started_at, database, ingest, stream_clients, workers], properties: { version: { type: string }, started_at: { type: string, format: date-time }, database: { type: object, required: [ok, size_bytes, events, oldest_event_at, schema_version], properties: { ok: { type: boolean }, size_bytes: { type: integer }, events: { type: integer, description: Estimated by the database }, oldest_event_at: { type: [string, "null"], format: date-time }, schema_version: { type: integer } } }, ingest: { type: object, required: [queue_length, queue_capacity, accepted, duplicates, dead_letters, last_batch_ms, last_seq], properties: { queue_length: { type: integer }, queue_capacity: { type: integer }, accepted: { type: integer }, duplicates: { type: integer }, dead_letters: { type: integer }, last_batch_ms: { type: number }, last_seq: { type: integer } } }, stream_clients: { type: integer }, workers: { type: array, items: { type: object, required: [name, last_run_at, last_error], properties: { name: { type: string }, last_run_at: { type: [string, "null"], format: date-time }, last_error: { type: [string, "null"] } } } } } }
@@ -1270,7 +1353,7 @@ components:
       type: object
       required: [code, path, message]
       properties:
-        code: { type: string, enum: [not_a_zip, too_large, too_many_files, zip_bomb, encrypted, unsafe_path, link, duplicate_name, secret_file, manifest_missing, manifest_invalid, field_invalid, tool_invalid, server_invalid, command_not_allowed, secret_in_args, secret_not_sensitive, unknown_config_key, unsupported_component] }
+        code: { type: string, enum: [not_a_zip, too_large, too_many_files, zip_bomb, encrypted, unsafe_path, link, duplicate_name, secret_file, manifest_missing, manifest_invalid, field_invalid, tool_invalid, server_invalid, command_not_allowed, secret_in_args, secret_not_sensitive, unknown_config_key, unsupported_component, skill_invalid, in_use, key_taken] }
         path: { type: string, description: "The file or field. Empty: the whole plugin" }
         message: { type: string }
     PluginConfigField:
@@ -1288,6 +1371,19 @@ components:
         min: { type: number }
         max: { type: number }
     PluginTool: { type: object, required: [name, description, read_only], properties: { name: { type: string }, description: { type: string }, read_only: { type: boolean, description: "What the author says; not checked" } } }
+    PluginDoc: { type: object, required: [path, text], properties: { path: { type: string }, text: { type: string, description: "At most 256 KB; more is cut" } } }
+    PluginSkill: { type: object, required: [name, description, dir], properties: { name: { type: string }, description: { type: string }, dir: { type: string, description: "The folder in the plugin. Empty: the whole plugin is this skill" } } }
+    PluginFolder:
+      type: object
+      description: "What the collector found in the folder where people put plugins and skills"
+      required: [path, scanned_at, found, problems, skipped]
+      properties:
+        path: { type: string }
+        scanned_at: { type: string, format: date-time }
+        error: { type: string, description: "The folder cannot be read" }
+        found: { type: array, items: { type: object, required: [folder, name, digest], properties: { folder: { type: string }, name: { type: string }, digest: { type: string } } } }
+        problems: { type: array, items: { type: object, required: [folder, issues], properties: { folder: { type: string }, name: { type: string }, issues: { type: array, items: { $ref: "#/components/schemas/PluginIssue" } } } } }
+        skipped: { type: array, description: "Folders that are no plugin and no skill", items: { type: string } }
     PluginManifest:
       type: object
       description: What the author declares. It is information for the person and no sandbox
@@ -1304,12 +1400,14 @@ components:
         user_config: { type: array, items: { $ref: "#/components/schemas/PluginConfigField" } }
         tools: { type: array, items: { $ref: "#/components/schemas/PluginTool" } }
         permissions: { type: object, required: [files, commands, reason], properties: { files: { type: string, enum: [none, read, write] }, commands: { type: boolean }, reason: { type: string } } }
-        server: { type: object, required: [name, command, args, env, external], properties: { name: { type: string }, command: { type: string }, args: { type: array, items: { type: string } }, env: { type: object, additionalProperties: { type: string } }, external: { type: string, description: "The config field with a program outside the plugin that runs it. Empty: none" } } }
+        server: { type: object, required: [name, command, args, env, external], properties: { name: { type: string }, command: { type: string }, args: { type: array, items: { type: string } }, env: { type: object, additionalProperties: { type: string } }, external: { type: string, description: "The config field with a program outside the plugin that runs it. Empty: none" } }, description: "An empty command: there is none, only skills" }
+        skills: { type: array, description: "Texts that agents follow. Absent: none", items: { $ref: "#/components/schemas/PluginSkill" } }
+        docs: { type: array, description: "Paths of its documents. Absent: none", items: { type: string } }
     PluginScope: { type: object, required: [workspace_id, project_id, enabled, by, via, updated_at], description: "Both IDs null: everywhere", properties: { workspace_id: { type: [string, "null"], format: uuid }, project_id: { type: [string, "null"], format: uuid }, enabled: { type: boolean }, by: { type: string }, via: { type: string }, updated_at: { type: string, format: date-time } } }
     PluginConfig: { type: object, description: Values by the name of the field. Never a secret, additionalProperties: { type: [string, number, boolean] } }
     Plugin:
       type: object
-      required: [id, machine_id, key, name, version, digest, manifest, approved_manifest, status, reason, config, secrets, allow, scopes, created_by, created_at, updated_at, approved_at]
+      required: [id, machine_id, key, name, version, digest, manifest, approved_manifest, status, reason, config, secrets, allow, scopes, source, created_by, created_at, updated_at, approved_at]
       properties:
         id: { type: string, format: uuid }
         machine_id: { type: string, format: uuid }
@@ -1325,6 +1423,7 @@ components:
         secrets: { type: array, description: Never a value, items: { type: object, required: [name, set], properties: { name: { type: string }, set: { type: boolean } } } }
         allow: { type: array, description: Tools that run without a question, items: { type: string } }
         scopes: { type: array, items: { $ref: "#/components/schemas/PluginScope" } }
+        source: { type: string, description: "Where its files come from: an address on GitHub, page for a skill that was written in the app. Empty: a folder or a zip" }
         created_by: { type: string }
         created_at: { type: string, format: date-time }
         updated_at: { type: string, format: date-time }
@@ -1337,12 +1436,17 @@ components:
         issues: { type: array, description: Everything that must be put right, items: { $ref: "#/components/schemas/PluginIssue" } }
         ignored: { type: array, description: Files and fields that were left out, items: { type: string } }
         cancelled: { type: boolean }
+        same: { type: boolean, description: "The files are those that are installed already. Nothing changed, and an approval stays" }
+    DirectorySkill: { type: object, required: [url, page, repository, name, description, installs, stars], properties: { url: { type: string, description: The address to install it from }, page: { type: [string, "null"], description: Its page in the directory }, repository: { type: string, description: OWNER/REPOSITORY on GitHub }, name: { type: string }, description: { type: [string, "null"], description: "null: the directory gives none" }, installs: { type: [integer, "null"], description: As the directory counts them }, stars: { type: [integer, "null"], description: Of the repository } } }
+    FoundSkill: { type: object, required: [url, path, name, description, problem], properties: { url: { type: string, description: The address to install it from }, path: { type: string, description: "Its folder in the repository; empty: the whole repository" }, name: { type: string }, description: { type: string }, problem: { type: [string, "null"], description: Why it cannot be installed as it is } } }
+    SkillInstall: { type: object, required: [machine_id], properties: { machine_id: { type: string, format: uuid }, replace: { type: [string, "null"], format: uuid, description: The skill that this is a new version of }, url: { type: string }, name: { type: string }, description: { type: string, description: When an agent uses it }, text: { type: string, description: Markdown } } }
     PluginPatch:
       type: object
       properties:
         key: { type: string }
         config: { $ref: "#/components/schemas/PluginConfig", description: Replaces the whole configuration }
         secrets: { type: object, description: "Only those named here change. null removes one", additionalProperties: { type: [string, "null"], writeOnly: true } }
+    PluginCopy: { type: object, required: [key], properties: { key: { type: string, description: The tool server name of the new one } } }
     PluginApprove: { type: object, required: [digest, allow], properties: { digest: { type: string, description: The digest that the page showed }, allow: { type: array, items: { type: string } }, language: { type: string } } }
     PluginScopeInput: { type: object, required: [enabled], properties: { workspace_id: { type: [string, "null"], format: uuid }, project_id: { type: [string, "null"], format: uuid }, enabled: { type: [boolean, "null"] } } }
     PluginTest: { type: object, required: [tools, undeclared, missing], properties: { tools: { type: array, items: { type: string } }, undeclared: { type: array, description: "Offered by the server, but not declared", items: { type: string } }, missing: { type: array, description: "Declared, but not offered", items: { type: string } }, error: { type: string } } }

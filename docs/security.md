@@ -26,7 +26,7 @@ AMC stores prompts, commands, output excerpts and paths, can start a coding agen
 | Model reasoning | Thinking blocks are dropped in the adapter and never stored |
 | Untrusted text | Rendered as text; no HTML or Markdown execution. AMC never acts on instructions found in events |
 | Git | Only read commands, with `core.fsmonitor` and hooks disabled, because a repository's config is untrusted |
-| Assistant | Runs without tools of its own; it gets only the tool server `amc mcp --assistant`. The collector, not the server, fixes the empty working folder, the most careful permission mode and the tools that need no question (reading only). Each change needs the approval of a person through the provider's permission hook. The server accepts its calls only from the machine that runs the conversation and only while it runs. It has no tool for approvals, settings, tokens or deleting. What it changes is in `audit_log` as *Assistant* |
+| Assistant | Runs without tools of its own; it gets only the tool server `amc mcp --assistant`. The collector, not the server, fixes the empty working folder, the most careful permission mode and the tools that need no question (reading only). Each change needs the approval of a person through the provider's permission hook. The server accepts its calls only from the machine that runs the conversation and only while it runs. It has no tool for approvals, tokens, secrets, allowed folders or adding plugins. For tasks, workflows, roles and settings the server checks the yes itself: it is to exactly these arguments, from the last 10 minutes, and used once. For workflows, roles and settings that is one transaction with the change, with a check that nobody changed the thing meanwhile. For tasks on a machine with capture `metadata`, where nobody stores the arguments, the yes is proven for the tool only. Arguments that look like a secret are refused. What it changes is in `audit_log` as *Assistant* |
 | Credentials | AMC never reads provider credentials. Runs strip `ANTHROPIC_API_KEY` by default so that the subscription login is used. Codex runs strip `OPENAI_*` and `CODEX_*` variables, except the two that belong to the installation; `keep_api_key_env` keeps the key variables |
 | Codex sandbox | Managed runs use `read-only` or `workspace-write`, approvals `never`, network off, and the person's rules are ignored (`--ignore-rules`), because an allow rule lets a command leave the sandbox. `.git`, `.codex`, `.agents` and `.aws` in the folder are read-only |
 | Codex administrator settings | Settings in `/etc/codex` or the macOS managed profile that touch approvals or the sandbox make the run refuse. After each turn the settings in the log are compared; a weakened run fails |
@@ -48,23 +48,49 @@ A plugin is a program that somebody else wrote. After you approve it, it runs on
 
 | Threat | Control |
 | --- | --- |
-| A plugin that runs without your knowledge | New and updated plugins are never approved. The approval is a window on the machine (or a terminal there) that the collector builds from its own files; it leaves no changed or set value, host or tool without a question out, and takes a yes in each window if there are several; *No* is the default, three minutes. No route of the server approves by itself. Assistant and Telegram have no way to import, configure or approve. They switch a plugin only after a yes of a person that counts once (a second press in Telegram, an approval of that exact call for the assistant) |
+| A plugin that runs without your knowledge | New and updated plugins are never approved. The approval is a window on the machine (or a terminal there) that the collector builds from its own files; it leaves no changed or set value, host or tool without a question out, and takes a yes in each window if there are several; *No* is the default, three minutes. No route of the server approves by itself. What appears in the plugin folder is only installed, never approved, as any program of yours can write there. Assistant and Telegram have no way to configure or approve. They switch a plugin only after a yes of a person that counts once (a second press in Telegram, an approval of that exact call for the assistant) |
 | A change after approval | The approval holds for the digest of all files, the non-secret settings and the tools without a question. It is checked again at each start |
 | A changed address that sends a saved secret elsewhere | A change of a non-secret setting takes the approval away |
 | Zip tricks | Refused: paths that leave the folder, links and special files, duplicate or case-colliding names, encryption, bombs, sizes (32 MB, 100 MB unpacked, 2000 files) |
-| Hidden behaviour | Skills, hooks, commands, agents and `bin/` are refused, and so are shells, `npx`, `uvx`, `docker` and HTTP servers as the command. With a program that the person chooses (`file` setting), that program and its arguments are not checked, and the digest does not cover the program |
+| Hidden behaviour | Hooks, commands, agents and `bin/` are refused (in a plugin with only skills: left out), and so are shells, `npx`, `uvx`, `docker` and HTTP servers as the command. With a program that the person chooses (`file` setting), that program and its arguments are not checked, and the digest does not cover the program |
 | Secrets | Files with mode 0600 on the machine, apart from the plugin; only in the environment of the tool server, never in arguments, the database, answers or the audit log (names only). They pass through the memory of the server on the way to the machine. Known values are hidden in recorded events; a plugin can still return its secret to the model |
 | Files of the plugin store | A Claude Code run gets rules that refuse its file tools there. Shell commands are not covered for certain, and Codex gets no such rule |
+| A skill that orders something bad | It is text that an agent follows. It needs your approval, and a change of any file of it needs a new one. Fields that allow tools or run commands have no effect. The permission mode of the run counts as before. Read it before you approve |
+| Installing a skill from the internet | Only when an administrator asks for it in the app. A search sends its words to `skills.sh` or `skillsmp.com` and gives only names and addresses. The files come from `api.github.com` and `raw.githubusercontent.com`, all from one commit, at most 2000 files and 32 MB. The server uses no other host, follows no redirect to one and sends no login. It runs nothing; the machine checks the skill as any zip. A place in a directory says nothing about safety: read the skill before you approve it |
+| A guide that gives orders | The assistant is told that a guide is data. An agent of a run gets a guide only from an approved plugin |
 | A plugin named like a server of your own | In a run its tool server is called `amc-plugin-<name>`, so no permission rule or setting of yours for a server of that name counts for it |
 | `read_only` | The author's claim. It only decides which tools may be ticked to run without a question; *Test* compares names, not behaviour |
 
 A secret file, the approval list and the socket of the collector belong to your user. So **an agent with a shell that runs as the same user can read the secret files, edit the list of approvals, run the terminal approval or perhaps click the window.** The window is a barrier against a web page or an API call, not against that agent. During its own run such an agent can also start `amc plugin-run` itself, with the execution ID and the plugin ID of the run that it sees in its tool configuration or in the list of processes, and speak to the tool server directly. So it can call **every** tool of a plugin that is on for this run, also those that you did not tick, **without the question** and without a record of the tool call; only the shell command is recorded. This does not reach a plugin that is not approved or not on for the run. If a tool must never run without your yes, do not switch its plugin on for agents that have a shell, or give the account behind it read rights only. A real barrier is another OS user for the agents.
 
+### Databases only through plugins
+
+This setting (*Settings*, *Execution*) is on from the start. Agents get the rule in their instructions. That alone is a request, not a barrier. What enforces it:
+
+| Provider | What is blocked |
+| --- | --- |
+| Claude Code on macOS and Linux | Commands run in the sandbox of Claude Code with rules for the network only. Measured on macOS with 2.1.358: a direct TCP connection to another computer is refused by the system; web requests, `git` and package downloads work through its proxy; the hosts in the settings of your connections are refused there, too, and for the web tool. If the sandbox cannot start, the run ends with an error. Linux needs `bubblewrap` and `socat` (not tried) |
+| Codex | Commands have no network at all |
+| Claude Code on Windows | Nothing. Agents are only told |
+
+What it does **not** cover:
+
+- **This computer.** `localhost` stays open for the tests of projects. A tunnel or a database on this machine can be reached.
+- **Containers.** `docker`, `podman` and `kubectl` commands that name a host of a connection are refused by a rule on the text of the command; a host hidden in a file is not seen.
+- **Your own tool servers** in the settings of the provider. They run outside the sandbox.
+- **A deliberate way around.** The proxy lets a program that speaks its protocol reach a host that is in no connection. An agent that has the password of an unknown database and means to get there can do it.
+- **Files.** The sandbox does not limit reading, so a password in a file that you can read can be read.
+- Your own `excludedCommands` in the settings of Claude Code run outside the sandbox.
+
+So the barrier that counts is the account behind the connection: give it read rights only, and keep other passwords off the machine. Only a person can switch the setting off: a plain local call gets 403, and the assistant has no field for it.
+
 ### With `AMC_LOGIN=off`
 
 Every program on the machine can read the list of plugins with their non-secret settings. A program that sends `Sec-Fetch-Site: same-origin`, which any program can, can also:
 
-- import a plugin (it stays off) or open the folder window,
+- add a plugin (it stays off), look at the plugin folder again or open the folder window,
+- switch *Databases only through plugins* off,
+- read the guides of the plugins,
 - overwrite or remove a secret (the approval stays, so a tool may then use another account),
 - rename or delete a plugin,
 - switch an **already approved** plugin on or off, or start its test,
@@ -87,8 +113,9 @@ It cannot answer that window through the API. Advice: set `AMC_LOGIN=on`, and ru
 ## Limits
 
 - Plugins with `AMC_LOGIN=off`: see [Plugins](#with-amc_loginoff).
+- *Databases only through plugins* has gaps: see [above](#databases-only-through-plugins).
 - With `AMC_LOGIN=off`, these need the header `Sec-Fetch-Site: same-origin`, which browsers send, or an admin token; a plain call from an agent's shell gets 403: a change of the permission mode of a task (also through its settings after it has run, a message or a resume), a decision about an approval, a new token, a new login code, and a change of the default permission mode of a workspace. This is no real barrier: a program that runs as the same user can send the header itself, or use `amc-server token create` if it can reach the server's program or container. Still open to a plain local call: creating a task or a workspace with a freer mode, changing `allowed_tools` of a task, and the other admin routes. Set `AMC_LOGIN=on` if you need a real barrier.
-- Permission modes: a collector with capture `metadata` stores no input of approvals, so the assistant cannot change a mode there; change it on the task page instead.
+- Permission modes: a collector with capture `metadata` stores no input of approvals, so the assistant cannot change a mode, a workflow, a role or the settings there; change them on their page instead.
 - With `AMC_LOGIN=off`, **any program and any user account on this machine** can read everything and start, approve or stop runs in the allowed directories. Set `AMC_LOGIN=on` in `.env` if you share the machine or run programs that you do not trust. Collectors still need their own token.
 - Power actions with `AMC_LOGIN=off`: the same limit as above applies. The browser sends `Sec-Fetch-Site` only on localhost or over HTTPS; over plain HTTP from a LAN address the power buttons get 403 and do nothing. A program of the same user that sends `Sec-Fetch-Site: same-origin` can ask for a shutdown or sleep, and it could run the same system command itself anyway. What is new is the reach: a request can go to any machine that the server knows, not only to this one. The countdown, the banner and the Telegram notice are the safety net: a person can cancel for 30 seconds. `AMC_LOGIN=on` is the real barrier for the API. The local switch (`power.disabled`) is per machine.
 - Redaction is pattern based and will miss secrets with no recognizable form. Exclude sensitive directories with `exclude_paths`.

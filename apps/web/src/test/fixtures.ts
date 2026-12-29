@@ -2,6 +2,7 @@
  * Synthetic data for tests and for `npm run dev:mock`. Nothing here comes from a real session,
  * and nothing here is part of a production build.
  */
+import type { ApprovalChange } from "@/api/approval-change";
 import { makePlugins } from "./plugin-fixtures";
 import type { AccountUsage, AppInfo, ActivityItem, AgentRole, Attachment, Channel, Factory, InboxItem, TaskMessage, TaskRevision, Agent, AmcEvent, Analytics, Approval, Artifact, AuditEntry, DeadLetter, Execution, ExecutionTarget, FileChange, Machine, Notification, Overview, PermissionChange, PowerRequest, Project, ProviderStatus, Repository, Session, Settings, Span, System, Task, TaskDependency, TaskDetail, TaskStatus, Token, ToolCall, Workspace } from "@/api/types";
 
@@ -95,7 +96,7 @@ export function makeDb() {
   const pick = <T,>(a: readonly T[]): T => a[Math.floor(r() * a.length)] as T;
 
   const machines: Machine[] = [
-    { id: uid(3, 1), hostname: "workstation.local", display_name: "workstation", os: "darwin", arch: "arm64", collector_version: "0.1.0", connected: true, last_seen_at: ago(0.1), created_at: ago(60 * 24 * 20), health: { queued_events: 0, queued_bytes: 0, dropped_events: 0, sent_events: 48213, rss_bytes: 31_400_000, uptime_sec: 188_400, running_executions: 1, max_executions: 2, execution_enabled: true, allowed_roots: ["/work"], capture: "standard", power: { actions: ["sleep", "shutdown", "restart"], reason: "" } }, power: null },
+    { id: uid(3, 1), hostname: "workstation.local", display_name: "workstation", os: "darwin", arch: "arm64", collector_version: "0.1.0", connected: true, last_seen_at: ago(0.1), created_at: ago(60 * 24 * 20), health: { queued_events: 0, queued_bytes: 0, dropped_events: 0, sent_events: 48213, rss_bytes: 31_400_000, uptime_sec: 188_400, running_executions: 1, max_executions: 2, execution_enabled: true, allowed_roots: ["/work"], capture: "standard", plugin_folder: { path: "/opt/amc/plugins", scanned_at: ago(3), found: [], problems: [{ folder: "broken", issues: [{ code: "manifest_missing", path: ".mcp.json", message: "The plugin has no .mcp.json. Add it with exactly one server below mcpServers." }] }], skipped: ["tests"] }, power: { actions: ["sleep", "shutdown", "restart"], reason: "" } }, power: null },
     { id: uid(3, 2), hostname: "build-02", display_name: "", os: "linux", arch: "amd64", collector_version: "0.1.0", connected: false, last_seen_at: ago(47), created_at: ago(60 * 24 * 6), health: { queued_events: 128, queued_bytes: 88_000, dropped_events: 3, sent_events: 9120, uptime_sec: 40_000, execution_enabled: false, allowed_roots: [], capture: "metadata", last_error: "dial tcp: connection refused" }, power: null },
   ];
   const wsStats = { projects: 0, repositories: 0, machines: 1, sessions_active: 0, sessions_total: 0, tasks_active: 0, agents_active: 0, tool_errors_24h: 0, last_activity_at: null as string | null };
@@ -336,7 +337,7 @@ export function makeDb() {
     { id: uid(14, 2), kind: "machine_offline", severity: "error", title: "build-02 is offline", body: "", link: "/settings/machines", created_at: ago(47), read_at: null },
     { id: uid(14, 3), kind: "task_waiting", severity: "info", title: "Demo run waits for your review", body: "The run finished.", link: `/tasks/${uid(5, 10)}`, created_at: ago(118), read_at: ago(100) },
   ];
-  const settings: Settings = { retention_days: 90, raw_retention_days: 7, max_concurrent_executions: 4, approval_timeout_sec: 300, stale_after_min: 30, attachment_days: 30, notify: { approval: true, task_failed: true, task_waiting: true, machine_offline: true } };
+  const settings: Settings = { retention_days: 90, raw_retention_days: 7, max_concurrent_executions: 4, approval_timeout_sec: 300, stale_after_min: 30, attachment_days: 30, data_through_plugins: true, notify: { approval: true, task_failed: true, task_waiting: true, machine_offline: true } };
   const tokens: Token[] = [
     { id: uid(15, 1), name: "workstation", role: "collector", machine_id: uid(3, 1), workspace_id: null, created_at: ago(28_000), last_used_at: ago(0.1), revoked_at: null },
     { id: uid(15, 2), name: "chat client", role: "mcp", machine_id: null, workspace_id: uid(1, 1), created_at: ago(9000), last_used_at: null, revoked_at: null },
@@ -454,6 +455,6 @@ export function makeDb() {
     };
     return { ...detailed, permission: detail[id]?.permission !== undefined ? detail[id].permission : permissionOf(t, detailed.exec_config) };
   };
-  return { machines, workspaces, projects, repositories, providers, targets, sessions, agents, tasks, deps, executions, detail, toolCalls, spans, changes, artifacts, approvals, events, overview, analytics, notifications, settings, tokens, audit, deadLetters, system, app, accountUsage, factory, messages, attachments, inbox, activity, revisions, channel, permissionChanges, taskDetail, powerRequests: [] as PowerRequest[], powerSessions: [{ id: uid(4, 2), title: "A chat in the terminal" }], role: "admin" as "admin" | "viewer", loginRequired: true, plugins: makePlugins(uid(3, 1)) };
+  return { machines, workspaces, projects, repositories, providers, targets, sessions, agents, tasks, deps, executions, detail, toolCalls, spans, changes, artifacts, approvals, events, overview, analytics, notifications, settings, tokens, audit, deadLetters, system, app, accountUsage, factory, messages, attachments, inbox, activity, revisions, channel, permissionChanges, taskDetail, powerRequests: [] as PowerRequest[], previews: {} as Record<string, ApprovalChange>, powerSessions: [{ id: uid(4, 2), title: "A chat in the terminal" }], role: "admin" as "admin" | "viewer", loginRequired: true, plugins: makePlugins(uid(3, 1)) };
 }
 export type Db = ReturnType<typeof makeDb>;

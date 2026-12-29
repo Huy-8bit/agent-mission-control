@@ -40,6 +40,7 @@ type line struct {
 		Kind string `json:"kind"`
 	} `json:"origin"`
 	PromptSource string `json:"promptSource"`
+	ParentTool   string `json:"parent_tool_use_id"` // only in the stream, for a sub-agent
 
 	Message *message `json:"message"`
 

@@ -3,6 +3,7 @@
 package main
 
 import (
+	"bufio"
 	"context"
 	"encoding/json"
 	"errors"
@@ -13,6 +14,7 @@ import (
 	"log/slog"
 	"net/http"
 	"os"
+	"os/exec"
 	"os/signal"
 	"path/filepath"
 	"slices"
@@ -38,6 +40,7 @@ const usage = `Usage: amc-collector <command> [flags]
   status                            show the state of the running collector
   import --hours N                  read old sessions from the local logs
   plugin list                       show the plugins of this machine
+  plugin secret NAME [FIELD]        store a password or another secret; it is read from stdin
   plugin approve [--allow A,B] NAME look at a plugin and allow it, in a terminal
   plugin remove NAME                delete a plugin with its settings and secrets
 
@@ -187,7 +190,13 @@ func open(config string, log *slog.Logger, power collector.PowerSystem) (*collec
 			log.Warn("the configuration names an unknown provider", "provider", id)
 		}
 	}
-	opt := collector.Options{Config: c, StateDir: state, Adapters: list, Reserved: builtin, Log: log, ConfigPath: path, Power: power,
+	folder := c.PluginFolder
+	if home := ipc.AppHome(); folder == "" && home != "" {
+		folder = filepath.Join(home, "plugins")
+	} else if folder == "" {
+		folder = filepath.Join(filepath.Dir(path), "plugins")
+	}
+	opt := collector.Options{PluginFolder: folder, Config: c, StateDir: state, Adapters: list, Reserved: builtin, Log: log, ConfigPath: path, Power: power,
 		Instructions: append(claudecode.InstructionFiles(), codex.InstructionFiles()...)}
 	if noWindows != nil {
 		noWindows(&opt)
@@ -331,7 +340,7 @@ func importHistory(ctx context.Context, args []string) error {
 // plugins looks after the plugins without the web app, for a machine without a window.
 func plugins(ctx context.Context, args []string) error {
 	if len(args) == 0 {
-		return errors.New("use: plugin list, plugin approve [--allow A,B] NAME, or plugin remove NAME")
+		return errors.New("use: plugin list, plugin secret NAME [FIELD], plugin approve [--allow A,B] NAME, or plugin remove NAME")
 	}
 	f, _ := flags("plugin " + args[0])
 	allow := f.String("allow", "", "with approve: read-only tools that run without a question, with commas; - for none")
@@ -363,6 +372,23 @@ func plugins(ctx context.Context, args []string) error {
 		for _, p := range list {
 			fmt.Printf("%-24s %-12s %-12s %s  %s\n", p.Key, p.Version, p.Status, p.Digest[:12], p.Reason)
 		}
+		return nil
+	case "secret":
+		if n := f.NArg(); n != 1 && n != 2 {
+			return errors.New("use: plugin secret NAME [FIELD]; the value comes from stdin")
+		}
+		if os.Getenv(ipc.EnvExecutionID) != "" {
+			return errors.New("a task cannot do that; use your own terminal")
+		}
+		value, err := secretInput()
+		if err != nil {
+			return err
+		}
+		p, err := collector.SetPluginSecret(state, f.Arg(0), f.Arg(1), value)
+		if err != nil {
+			return err
+		}
+		fmt.Printf("Saved for %s. It is now %s. Press Look again on the plugin page to see it there.\n", p.Key, p.Status)
 		return nil
 	case "approve":
 		if err := one(); err != nil {
@@ -397,6 +423,37 @@ func plugins(ctx context.Context, args []string) error {
 		return nil
 	}
 	return fmt.Errorf("unknown command: plugin %s", args[0])
+}
+
+// secretInput reads a value from stdin. It is no argument, because the list of processes and
+// the history of the shell show those. At a terminal it stays hidden.
+func secretInput() (string, error) {
+	if st, err := os.Stdin.Stat(); err == nil && st.Mode()&os.ModeCharDevice != 0 {
+		fmt.Fprint(os.Stderr, "Value (it stays hidden): ")
+		stty := func(arg string) error {
+			c := exec.Command("stty", arg)
+			c.Stdin = os.Stdin
+			return c.Run()
+		}
+		if err := stty("-echo"); err != nil {
+			return "", errors.New("the value cannot be hidden here; send it through a pipe")
+		}
+		defer func() { _ = stty("echo"); fmt.Fprintln(os.Stderr) }()
+		line, err := bufio.NewReader(io.LimitReader(os.Stdin, 1<<17)).ReadString('\n')
+		if line = strings.TrimRight(line, "\r\n"); line == "" {
+			return "", errors.Join(errors.New("no value was given"), err)
+		}
+		return line, nil
+	}
+	b, err := io.ReadAll(io.LimitReader(os.Stdin, 1<<17))
+	if err != nil {
+		return "", errors.New("the value cannot be read")
+	}
+	v := strings.TrimRight(string(b), "\r\n")
+	if v == "" || v == "null" { // null is what jq prints for a field that is not there
+		return "", errors.New("no value was given")
+	}
+	return v, nil
 }
 
 // terminal opens the terminal of this program. A pipe or a file as input is refused, so

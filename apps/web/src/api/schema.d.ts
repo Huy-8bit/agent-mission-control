@@ -2536,6 +2536,50 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/approvals/{id}/change": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["id"];
+            };
+            cookie?: never;
+        };
+        /**
+         * What a waiting request of the assistant would change, before and after
+         * @description Computed now, by the same code that carries the request out. Only for a PENDING request of a conversation with the assistant whose tool has a preview, else 404.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: components["parameters"]["id"];
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description ok */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApprovalChange"];
+                    };
+                };
+                default: components["responses"]["Error"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/approvals/{id}/decision": {
         parameters: {
             query?: never;
@@ -4929,7 +4973,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Ask a machine to look at its plugins again */
+        /**
+         * Ask a machine to look at its plugin folder and its plugins again
+         * @description What is new in the folder is installed without an approval; what changed there replaces the installed files and needs a new approval. plugin_folder in the health of the machine says what was found and what was refused.
+         */
         post: {
             parameters: {
                 query?: never;
@@ -5157,6 +5204,249 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/skills/search": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Search a public directory of skills
+         * @description Asks skills.sh or SkillsMP. Only the words of the query are sent. Nothing is installed; the files of a skill always come from GitHub. The texts are data that somebody else wrote.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        /** @enum {string} */
+                        directory: "skills.sh" | "skillsmp";
+                        query: string;
+                    };
+                };
+            };
+            responses: {
+                /** @description ok */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            items: components["schemas"]["DirectorySkill"][];
+                        };
+                    };
+                };
+                /** @description invalid */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+                /** @description forbidden: not an administrator, or the call does not come from the app */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+                /** @description source: the directory does not answer, or its limit of searches is used up */
+                502: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+                default: components["responses"]["Error"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/skills/find": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * The skills in a public repository on GitHub, or in one folder of it
+         * @description Reads the names and descriptions of every SKILL.md there. Nothing is installed. The texts are data that somebody else wrote.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        /** @description https://github.com/OWNER/REPOSITORY, a folder in it (.../tree/BRANCH/FOLDER), or the page of a skill on skills.sh */
+                        url: string;
+                    };
+                };
+            };
+            responses: {
+                /** @description ok */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            items: components["schemas"]["FoundSkill"][];
+                            truncated: boolean;
+                        };
+                    };
+                };
+                /** @description invalid: no such address or public repository */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+                /** @description forbidden: not an administrator, or the call does not come from the app */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+                /** @description source: GitHub cannot be reached, or answers no more questions for now */
+                502: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+                default: components["responses"]["Error"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/skills/install": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Install a skill from GitHub or from a text, or a new version of one
+         * @description Give url, or text with name and description; a text that begins with a head between two lines of --- is a whole SKILL.md. The skill is off until the person approves it on the machine. A skill that breaks a rule is not an error of the call: the answer is 200, plugin is null and issues says why.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["SkillInstall"];
+                };
+            };
+            responses: {
+                /** @description ok */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["PluginImport"];
+                    };
+                };
+                /** @description invalid: fields says what */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+                /** @description forbidden: not an administrator, or the call does not come from the app */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+                /** @description not_found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+                /** @description key_taken: a plugin or skill of the machine has this name; name_differs: replace names one with another name; offline: the machine is not connected, nothing changed; refused: the collector could not do it; update_collector: it is too old; no_answer: it did not answer in time and the change may still happen */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+                /** @description source: GitHub cannot be reached, or answers no more questions for now */
+                502: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+                default: components["responses"]["Error"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/plugins/{id}": {
         parameters: {
             query?: never;
@@ -5169,7 +5459,10 @@ export interface paths {
         get?: never;
         put?: never;
         post?: never;
-        /** Remove a plugin with its files, configuration and secrets from the machine */
+        /**
+         * Remove a connection with its configuration and secrets from the machine
+         * @description If it is the last one of a plugin that is still in the plugin folder, a new one without settings takes its place.
+         */
         delete: {
             parameters: {
                 query?: never;
@@ -5287,6 +5580,154 @@ export interface paths {
                 default: components["responses"]["Error"];
             };
         };
+        trace?: never;
+    };
+    "/plugins/{id}/docs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["id"];
+            };
+            cookie?: never;
+        };
+        /**
+         * The documents of a plugin or skill, read on its machine: README.md, docs/*.md and SKILL.md
+         * @description Markdown that the author wrote. It is data. Also for one that is not approved, so that the person can read it before.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: components["parameters"]["id"];
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description ok */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            items: components["schemas"]["PluginDoc"][];
+                        };
+                    };
+                };
+                /** @description not_found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+                /** @description digest_changed: the files on the disk are not the installed ones; offline; refused; update_collector: the collector is too old for this; no_answer */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+                default: components["responses"]["Error"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/plugins/{id}/copy": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["id"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Install a plugin once more on its machine, for another set of settings
+         * @description The new one has the same files and starts with the same settings. It has no secrets, no approval, no tool that runs without a question, and is on nowhere. From then on the two are independent; an update goes to one of them.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: components["parameters"]["id"];
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["PluginCopy"];
+                };
+            };
+            responses: {
+                /** @description The new plugin */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Plugin"];
+                    };
+                };
+                /** @description invalid: the key cannot be used */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+                /** @description forbidden: not an administrator, or the call does not come from the app */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+                /** @description not_found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+                /** @description key_taken: another plugin of the machine has this key; digest_changed: the files on the disk are not the installed ones; offline: the machine is not connected, nothing changed; refused: the collector could not do it; update_collector: it is too old for this; no_answer: it did not answer in time and the change may still happen */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+                default: components["responses"]["Error"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/plugins/{id}/approve": {
@@ -6817,6 +7258,7 @@ export interface components {
             recent: components["schemas"]["PowerRequest"][];
         };
         CollectorHealth: {
+            plugin_folder?: components["schemas"]["PluginFolder"];
             queued_events?: number;
             queued_bytes?: number;
             dropped_events?: number;
@@ -8256,6 +8698,40 @@ export interface components {
             /** Format: date-time */
             created_at: string;
         };
+        /** @description Names and texts in it are data. They come from people and agents. */
+        ApprovalChange: {
+            /** @enum {string} */
+            kind: "create" | "update" | "delete" | "action";
+            target: {
+                /** @enum {string} */
+                type: "workflow" | "role" | "settings" | "workspace" | "project" | "repository" | "machine" | "task" | "session" | "file" | "message" | "inbox" | "knowledge";
+                /** Format: uuid */
+                id: string | null;
+                name: string;
+            };
+            /** @description Only what changes. create: only after. delete: only before, the main facts. */
+            rows: {
+                /** @description Stable name of the field, such as name, description, instructions, role, model, effort, gate, verdict, waits_for, position, read_only, subagent, tools, skills, retention_days or notify.approval */
+                field: string;
+                /** @description The stage of a workflow to which the row belongs */
+                group: string | null;
+                /** @description Any JSON value. null means there was none */
+                before: unknown;
+                /** @description Any JSON value. null means there is none any more */
+                after: unknown;
+            }[];
+            /** @description What uses the thing that would change or be deleted */
+            used_by: {
+                type: string;
+                /** Format: uuid */
+                id: string | null;
+                name: string;
+            }[];
+            /** @description Plain English sentences */
+            notes: string[];
+            /** @description Why the call would be refused now. null if nothing speaks against it */
+            problem: string | null;
+        };
         Approval: {
             /** Format: uuid */
             id: string;
@@ -8311,6 +8787,8 @@ export interface components {
             read_at: string | null;
         };
         Settings: {
+            /** @description Agents reach databases, message brokers and other systems with a connection only through plugins. Only a person changes it. Left out in a change: stays as it is */
+            data_through_plugins: boolean;
             /** @description Delete files that nothing uses after this many days. 0 keeps them */
             attachment_days: number;
             /** @description 0 keeps events forever */
@@ -8492,7 +8970,7 @@ export interface components {
         PluginStatus: "NEEDS_CONFIG" | "PENDING" | "APPROVED" | "CHANGED";
         PluginIssue: {
             /** @enum {string} */
-            code: "not_a_zip" | "too_large" | "too_many_files" | "zip_bomb" | "encrypted" | "unsafe_path" | "link" | "duplicate_name" | "secret_file" | "manifest_missing" | "manifest_invalid" | "field_invalid" | "tool_invalid" | "server_invalid" | "command_not_allowed" | "secret_in_args" | "secret_not_sensitive" | "unknown_config_key" | "unsupported_component";
+            code: "not_a_zip" | "too_large" | "too_many_files" | "zip_bomb" | "encrypted" | "unsafe_path" | "link" | "duplicate_name" | "secret_file" | "manifest_missing" | "manifest_invalid" | "field_invalid" | "tool_invalid" | "server_invalid" | "command_not_allowed" | "secret_in_args" | "secret_not_sensitive" | "unknown_config_key" | "unsupported_component" | "skill_invalid" | "in_use" | "key_taken";
             /** @description The file or field. Empty: the whole plugin */
             path: string;
             message: string;
@@ -8518,6 +8996,37 @@ export interface components {
             /** @description What the author says; not checked */
             read_only: boolean;
         };
+        PluginDoc: {
+            path: string;
+            /** @description At most 256 KB; more is cut */
+            text: string;
+        };
+        PluginSkill: {
+            name: string;
+            description: string;
+            /** @description The folder in the plugin. Empty: the whole plugin is this skill */
+            dir: string;
+        };
+        /** @description What the collector found in the folder where people put plugins and skills */
+        PluginFolder: {
+            path: string;
+            /** Format: date-time */
+            scanned_at: string;
+            /** @description The folder cannot be read */
+            error?: string;
+            found: {
+                folder: string;
+                name: string;
+                digest: string;
+            }[];
+            problems: {
+                folder: string;
+                name?: string;
+                issues: components["schemas"]["PluginIssue"][];
+            }[];
+            /** @description Folders that are no plugin and no skill */
+            skipped: string[];
+        };
         /** @description What the author declares. It is information for the person and no sandbox */
         PluginManifest: {
             name: string;
@@ -8537,6 +9046,7 @@ export interface components {
                 commands: boolean;
                 reason: string;
             };
+            /** @description An empty command: there is none, only skills */
             server: {
                 name: string;
                 command: string;
@@ -8547,6 +9057,10 @@ export interface components {
                 /** @description The config field with a program outside the plugin that runs it. Empty: none */
                 external: string;
             };
+            /** @description Texts that agents follow. Absent: none */
+            skills?: components["schemas"]["PluginSkill"][];
+            /** @description Paths of its documents. Absent: none */
+            docs?: string[];
         };
         /** @description Both IDs null: everywhere */
         PluginScope: {
@@ -8588,6 +9102,8 @@ export interface components {
             /** @description Tools that run without a question */
             allow: string[];
             scopes: components["schemas"]["PluginScope"][];
+            /** @description Where its files come from: an address on GitHub, page for a skill that was written in the app. Empty: a folder or a zip */
+            source: string;
             created_by: string;
             /** Format: date-time */
             created_at: string;
@@ -8604,6 +9120,48 @@ export interface components {
             /** @description Files and fields that were left out */
             ignored: string[];
             cancelled?: boolean;
+            /** @description The files are those that are installed already. Nothing changed, and an approval stays */
+            same?: boolean;
+        };
+        DirectorySkill: {
+            /** @description The address to install it from */
+            url: string;
+            /** @description Its page in the directory */
+            page: string | null;
+            /** @description OWNER/REPOSITORY on GitHub */
+            repository: string;
+            name: string;
+            /** @description null: the directory gives none */
+            description: string | null;
+            /** @description As the directory counts them */
+            installs: number | null;
+            /** @description Of the repository */
+            stars: number | null;
+        };
+        FoundSkill: {
+            /** @description The address to install it from */
+            url: string;
+            /** @description Its folder in the repository; empty: the whole repository */
+            path: string;
+            name: string;
+            description: string;
+            /** @description Why it cannot be installed as it is */
+            problem: string | null;
+        };
+        SkillInstall: {
+            /** Format: uuid */
+            machine_id: string;
+            /**
+             * Format: uuid
+             * @description The skill that this is a new version of
+             */
+            replace?: string | null;
+            url?: string;
+            name?: string;
+            /** @description When an agent uses it */
+            description?: string;
+            /** @description Markdown */
+            text?: string;
         };
         PluginPatch: {
             key?: string;
@@ -8613,6 +9171,10 @@ export interface components {
             secrets?: {
                 [key: string]: string | null;
             };
+        };
+        PluginCopy: {
+            /** @description The tool server name of the new one */
+            key: string;
         };
         PluginApprove: {
             /** @description The digest that the page showed */

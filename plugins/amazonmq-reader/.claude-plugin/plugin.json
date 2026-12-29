@@ -1,0 +1,71 @@
+{
+  "name": "amazonmq-reader",
+  "version": "1.0.0",
+  "description": "Looks at Amazon MQ (ActiveMQ) queues through the web pages of the T24 MQ UI. It only browses: nothing is taken off a queue, nothing is sent, and a queue that the UI does not list is never opened.",
+  "author": { "name": "Agent Mission Control" },
+  "license": "MIT",
+  "network": { "hosts": ["*"] },
+  "userConfig": {
+    "ui_url": {
+      "type": "string",
+      "title": "MQ UI address",
+      "description": "The address of the T24 MQ UI, such as https://mq-ui.example. Plain http only to this machine.",
+      "required": true
+    },
+    "username": {
+      "type": "string",
+      "title": "MQ UI user",
+      "description": "The user of the sign-in form of the MQ UI. Use an account that may only read.",
+      "required": true
+    },
+    "queue_pattern": {
+      "type": "string",
+      "title": "Queue pattern",
+      "description": "Optional. Only queues whose whole name matches are listed and opened, such as demo.*. Upper and lower case differ."
+    },
+    "ca_file": {
+      "type": "file",
+      "title": "CA certificate (PEM)",
+      "description": "Optional. Needed when the server uses a self-signed certificate or one of a private authority."
+    },
+    "timeout_seconds": {
+      "type": "number",
+      "title": "Time limit (seconds)",
+      "description": "The longest time for one request. 5 to 280.",
+      "default": 60,
+      "min": 5,
+      "max": 280
+    },
+    "max_page_mb": {
+      "type": "number",
+      "title": "Largest page (MB)",
+      "description": "A larger page of the MQ UI is refused. 1 to 64.",
+      "default": 16,
+      "min": 1,
+      "max": 64
+    },
+    "password": {
+      "type": "string",
+      "title": "MQ UI password",
+      "description": "The password of the MQ UI user.",
+      "required": true,
+      "sensitive": true
+    }
+  },
+  "metadata": {
+    "missionControl": {
+      "schema": 1,
+      "tools": [
+        { "name": "list_queues", "description": "Lists the queues with their depth, consumers, producers and rates.", "read_only": true },
+        { "name": "browse_queue", "description": "Lists the oldest messages of a queue without taking them off.", "read_only": true },
+        { "name": "read_message", "description": "Shows one message of a queue: headers, properties and body.", "read_only": true },
+        { "name": "search_messages", "description": "Searches a text in one queue.", "read_only": true }
+      ],
+      "permissions": {
+        "files": "read",
+        "commands": false,
+        "reason": "Asks only the MQ UI address that you enter in the settings. It signs in with one POST; every other request is a GET of three pages. Reads one file: the CA certificate, when you choose one."
+      }
+    }
+  }
+}

@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"path"
 	"slices"
 	"strings"
 	"unicode/utf8"
@@ -182,16 +181,23 @@ func (s *Server) act(ctx context.Context, h handler, method string, id uuid.UUID
 }
 
 func (s *Server) actAs(ctx context.Context, name string, h handler, method string, id uuid.UUID, body, out any) error {
+	return s.actAt(ctx, name, h, method, map[string]uuid.UUID{"id": id}, "/", body, out)
+}
+
+// actAt is for a handler with more IDs in its path, or with a query in its URL.
+func (s *Server) actAt(ctx context.Context, name string, h handler, method string, path map[string]uuid.UUID, url string, body, out any) error {
 	b, err := json.Marshal(body)
 	if err != nil {
 		return err
 	}
-	r, err := http.NewRequestWithContext(context.WithValue(ctx, principalKey{}, Principal{Role: "admin", Name: name}), method, "/", bytes.NewReader(b))
+	r, err := http.NewRequestWithContext(context.WithValue(ctx, principalKey{}, Principal{Role: "admin", Name: name}), method, url, bytes.NewReader(b))
 	if err != nil {
 		return err
 	}
 	r.Header.Set("Content-Type", "application/json")
-	r.SetPathValue("id", id.String())
+	for k, id := range path {
+		r.SetPathValue(k, id.String())
+	}
 	w := &memo{header: http.Header{}}
 	if err := h(w, r); err != nil {
 		return err
@@ -221,7 +227,6 @@ type assistantArgs struct {
 	Model         *string      `json:"model"`
 	Effort        string       `json:"effort"`
 	Mode          string       `json:"permission_mode"`
-	Criteria      []string     `json:"acceptance_criteria"`
 	Text          string       `json:"text"`
 	Reason        string       `json:"reason"`
 	Priority      *int         `json:"priority"`
@@ -256,6 +261,7 @@ type assist struct {
 	chat      uuid.UUID // the task that is this conversation
 	execution uuid.UUID // the run that calls
 	raw       json.RawMessage
+	args      map[string]any // raw, checked and decoded; only for a tool of changeTools
 }
 
 // assistantCall carries out one tool call of the assistant. The collector of the machine
@@ -287,11 +293,15 @@ func (s *Server) assistantCall(w http.ResponseWriter, r *http.Request) error {
 	}
 	f := map[string]func() (any, error){
 		"get_overview": x.overview, "get_usage": func() (any, error) { return s.planUsage(x.ctx) }, "get_inbox": x.inbox, "list_files": x.files, "get_setup": x.setup, "list_tasks": x.listTasks, "get_task": x.getTask, "get_activity": x.activity, "list_sessions": x.listSessions,
-		"create_task": x.createTask, "run_task": x.runTask, "send_message": x.sendMessage, "stop_task": x.stopTask, "set_task_status": x.setStatus, "update_task": x.updateTask,
-		"create_workspace": x.createWorkspace, "update_workspace": x.updateWorkspace, "set_project": x.setProject, "set_permission_mode": x.setPermission, "delete_project": x.deleteProject, "send_page_picture": x.sendPage,
+		"set_permission_mode": x.setPermission, "send_page_picture": x.sendPage,
 		"list_knowledge": x.listKnowledge, "search_knowledge": x.searchKnowledge, "read_knowledge": x.readKnowledge, "add_knowledge": x.addKnowledge,
-		"get_power": x.getPower, "power_machine": x.powerMachine, "list_plugins": x.listPlugins, "set_plugin": x.setPlugin,
+		"get_power": x.getPower, "power_machine": x.powerMachine, "list_plugins": x.listPlugins, "read_plugin": x.readPlugin, "set_plugin": x.setPlugin,
+		"get_workflow": x.getWorkflow, "get_role": x.getRole, "get_settings": x.getSettings,
+		"create_workspace": x.createWorkspace, "update_workspace": x.updateWorkspace, "set_project": x.setProject, "delete_project": x.deleteProject,
 	}[in.Tool]
+	if changeTools[in.Tool] != nil {
+		f = func() (any, error) { return x.perform(in.Tool) }
+	}
 	if f == nil || assistant.Find(in.Tool) == nil {
 		return badRequest("Unknown tool %q.", in.Tool)
 	}
@@ -330,8 +340,8 @@ func (x *assist) setup() (any, error) {
 	}
 	rest, err := x.s.one(x.ctx, `SELECT jsonb_build_object(
  'projects', coalesce((SELECT jsonb_agg(to_jsonb(p) - 'scan' - 'scanned_at' - 'updated_at' - 'created_at' ORDER BY p.name) FROM projects p JOIN workspaces w ON w.id = p.workspace_id AND w.archived_at IS NULL), '[]'),
- 'workflows', coalesce((SELECT jsonb_agg(jsonb_build_object('name', name, 'description', description, 'stages', (SELECT jsonb_agg(e - 'instructions') FROM jsonb_array_elements(stages) e)) ORDER BY position) FROM workflows), '[]'),
- 'roles', coalesce((SELECT jsonb_agg(jsonb_build_object('key', key, 'name', name, 'description', description, 'model', model, 'read_only', read_only) ORDER BY position) FROM agent_roles), '[]'),
+ 'workflows', coalesce((SELECT jsonb_agg(jsonb_build_object('id', id, 'name', name, 'description', description, 'builtin', builtin, 'stages', (SELECT jsonb_agg(e - 'instructions') FROM jsonb_array_elements(stages) e)) ORDER BY position) FROM workflows), '[]'),
+ 'roles', coalesce((SELECT jsonb_agg(jsonb_build_object('id', id, 'key', key, 'name', name, 'description', description, 'model', model, 'read_only', read_only, 'builtin', builtin) ORDER BY position) FROM agent_roles), '[]'),
  'workspaces', coalesce((SELECT jsonb_agg(jsonb_build_object('id', id, 'name', name, 'description', description, 'is_inbox', is_inbox)) FROM workspaces WHERE archived_at IS NULL), '[]'))`)
 	if err != nil {
 		return nil, err
@@ -390,32 +400,6 @@ const chatFiles = `SELECT a.id FROM attachments a JOIN attachment_links l ON l.a
 
 func (x *assist) files() (any, error) {
 	return x.s.list(x.ctx, `SELECT jsonb_build_object('id', id, 'name', name, 'kind', kind, 'size', size, 'attached_at', created_at) FROM attachments WHERE id IN (`+chatFiles+`) ORDER BY created_at, id`, x.chat)
-}
-
-// passOn adds files to a request. Only those of this conversation: the person attached them here.
-func (x *assist) passOn(in map[string]any) error {
-	if len(x.a.AttachmentIDs) == 0 {
-		return nil
-	}
-	var other bool
-	if err := x.s.pool.QueryRow(x.ctx, `SELECT EXISTS (SELECT 1 FROM unnest($2::uuid[]) f WHERE f NOT IN (`+chatFiles+`))`, x.chat, x.a.AttachmentIDs).Scan(&other); err != nil {
-		return err
-	}
-	if other {
-		return invalidField("attachment_ids", "This file is not attached to this conversation. See list_files")
-	}
-	in["attachment_ids"] = x.a.AttachmentIDs
-	return nil
-}
-
-// check refuses tasks that do not exist and the assistant's own conversations.
-func (x *assist) check() error {
-	var own bool
-	err := x.s.pool.QueryRow(x.ctx, `SELECT assistant FROM tasks WHERE id = $1 AND merged_into IS NULL`, x.a.TaskID).Scan(&own)
-	if err == nil && own {
-		return conflict("This is a conversation with the assistant, not a task.")
-	}
-	return refError(err, "task_id", "This task does not exist")
 }
 
 func (x *assist) getTask() (any, error) {
@@ -477,88 +461,6 @@ FROM v_tasks v LEFT JOIN LATERAL (SELECT e.config FROM executions e WHERE e.task
 CROSS JOIN LATERAL (SELECT coalesce(ran.config, (SELECT t.exec_config FROM tasks t WHERE t.id = v.id)) AS config) c WHERE v.id = $1`, id, mode)
 }
 
-func (x *assist) createTask() (any, error) {
-	in := map[string]any{"title": deref(x.a.Title), "description": deref(x.a.Description)}
-	if x.a.WorkspaceID != nil {
-		in["workspace_id"] = *x.a.WorkspaceID
-	}
-	criteria := []criterion{}
-	for _, c := range x.a.Criteria {
-		criteria = append(criteria, criterion{Text: c})
-	}
-	in["acceptance_criteria"] = criteria
-	var stages []stage
-	if x.a.Workflow != "" {
-		if x.a.Team == teamLead || x.a.Team == teamSolo {
-			return nil, invalidField("team", "A workflow says who does the work. Leave team out")
-		}
-		if x.a.Effort != "" {
-			return nil, invalidField("effort", "In a workflow the role of each stage sets the effort. Leave effort out")
-		}
-		var id uuid.UUID
-		if err := x.s.pool.QueryRow(x.ctx, `SELECT id, stages FROM workflows WHERE lower(name) = lower($1)`, x.a.Workflow).Scan(&id, &stages); err != nil {
-			return nil, refError(err, "workflow", "There is no workflow with this name. See get_setup.")
-		}
-		in["workflow_id"] = id
-	}
-	run := x.a.Run == nil || *x.a.Run
-	folder := x.a.Folder
-	var machine *uuid.UUID // of the project, when the work is in its folder
-	if x.a.ProjectID != nil {
-		in["project_id"] = *x.a.ProjectID
-		var root *string
-		var on *uuid.UUID
-		if err := x.s.pool.QueryRow(x.ctx, `SELECT root, machine_id FROM projects WHERE id = $1`, x.a.ProjectID).Scan(&root, &on); err != nil {
-			return nil, refError(err, "project_id", "This project does not exist")
-		}
-		folder = first(folder, deref(root))
-		if root != nil && path.Clean(folder) == path.Clean(*root) {
-			machine = on
-		}
-	}
-	if folder == "" {
-		var err error
-		if folder, err = x.onlyFolder(); err != nil {
-			return nil, err
-		}
-	}
-	switch {
-	case folder != "":
-		t, err := x.place(folder, machine)
-		if err != nil {
-			return nil, err
-		}
-		mode := x.a.Mode
-		if mode == "" && len(t.Modes) > 0 {
-			mode = t.Modes[0].ID // the most careful one, also when the workspace's default is freer
-		}
-		in["exec_config"] = execConfig{Provider: t.Provider, MachineID: &t.MachineID, Cwd: folder, Model: deref(x.a.Model), Effort: x.a.Effort, PermissionMode: mode, Team: x.a.Team}
-		// The model of a role goes before the task's, the model of a stage before both.
-		if model := deref(x.a.Model); model != "" && len(stages) > 0 {
-			models := map[string]string{}
-			for _, st := range stages {
-				models[st.Key] = model
-			}
-			in["stage_models"] = models
-		}
-	case run || x.a.Workflow != "":
-		return nil, invalidField("folder", "Several projects are possible. Ask the person which one, or see get_setup")
-	case x.a.Provider != "" || deref(x.a.Model) != "" || x.a.Effort != "" || x.a.Mode != "" || x.a.Team != "":
-		return nil, invalidField("folder", "A task keeps provider, model, effort, permission_mode and team only with a folder. Give folder or project_id, or leave these out")
-	}
-	in["run"], in["conversation_id"] = run, x.chat
-	if err := x.passOn(in); err != nil {
-		return nil, err
-	}
-	var out struct {
-		ID uuid.UUID `json:"id"`
-	}
-	if err := x.s.act(x.ctx, x.s.createTask, "POST", uuid.Nil, in, &out); err != nil {
-		return nil, err
-	}
-	return x.brief(out.ID)
-}
-
 // place chooses who runs a new task and refuses what that provider does not offer. Without
 // a named provider, a named model says which one it is. A machine narrows the choice.
 func (x *assist) place(folder string, machine *uuid.UUID) (*execTarget, error) {
@@ -583,7 +485,7 @@ func (x *assist) place(folder string, machine *uuid.UUID) (*execTarget, error) {
 		return nil, invalidField("provider", fmt.Sprintf("There is no provider %q. Known providers: %s.", provider, strings.Join(known, ", ")))
 	}
 	if machine != nil && len(items) > 0 && !slices.ContainsFunc(items, func(t execTarget) bool { return here(&t) }) {
-		return nil, conflict("The machine of this project does not offer this provider.")
+		return nil, conflict("This machine does not offer this provider.")
 	}
 	listed := model != "" && !byTier && slices.ContainsFunc(items, func(t execTarget) bool { return here(&t) && lists(&t) })
 	anywhere := offering(items, modelIDs, model)
@@ -616,7 +518,17 @@ func (x *assist) place(folder string, machine *uuid.UUID) (*execTarget, error) {
 	if !fits(t) && slices.ContainsFunc(items, func(o execTarget) bool { return better(&o) }) {
 		return chooseTarget(items, folder, better, false)
 	}
-	// check refuses a value that the chosen provider does not offer and says who does.
+	if err := x.offered(items, t); err != nil {
+		return nil, err
+	}
+	return t, nil
+}
+
+// offered refuses a model, an effort or a permission mode that the chosen provider does not
+// offer, and says who does.
+func (x *assist) offered(items []execTarget, t *execTarget) error {
+	model := deref(x.a.Model)
+	tier, byTier := strings.CutPrefix(model, "@")
 	check := func(field, what, value string, offers func(*execTarget) []string) error {
 		if slices.Contains(offers(t), value) {
 			return nil
@@ -631,11 +543,12 @@ func (x *assist) place(folder string, machine *uuid.UUID) (*execTarget, error) {
 		}
 		return invalidField(field, msg)
 	}
+	var err error
 	switch {
 	case byTier:
 		err = check("model", "model tier", tier, modelTiers)
 	// A name that no provider lists goes on as it is, as the provider may know it.
-	case model != "" && len(t.Models) > 0 && len(anywhere.by) > 0:
+	case model != "" && len(t.Models) > 0 && len(offering(items, modelIDs, model).by) > 0:
 		err = check("model", "model", model, modelIDs)
 	}
 	if err == nil && x.a.Mode != "" {
@@ -644,10 +557,7 @@ func (x *assist) place(folder string, machine *uuid.UUID) (*execTarget, error) {
 	if err == nil && x.a.Effort != "" && len(t.Efforts) > 0 {
 		err = check("effort", "effort", x.a.Effort, func(t *execTarget) []string { return t.Efforts })
 	}
-	if err != nil {
-		return nil, err
-	}
-	return t, nil
+	return err
 }
 
 func modelIDs(t *execTarget) (l []string) {
@@ -712,95 +622,6 @@ func deref[T any](p *T) (v T) {
 		v = *p
 	}
 	return v
-}
-
-func (x *assist) runTask() (any, error) {
-	if err := x.check(); err != nil {
-		return nil, err
-	}
-	if err := x.s.act(x.ctx, x.s.runTask, "POST", x.a.TaskID, nil, nil); err != nil {
-		return nil, err
-	}
-	return x.brief(x.a.TaskID)
-}
-
-func (x *assist) sendMessage() (any, error) {
-	if err := x.check(); err != nil {
-		return nil, err
-	}
-	in := map[string]any{"text": x.a.Text}
-	if err := x.passOn(in); err != nil {
-		return nil, err
-	}
-	var out struct {
-		Status    string  `json:"status"`
-		Mechanism *string `json:"mechanism"`
-	}
-	if err := x.s.act(x.ctx, x.s.sendMessage, "POST", x.a.TaskID, in, &out); err != nil {
-		return nil, err
-	}
-	what := "A new run in the same conversation began with this message."
-	switch {
-	case deref(out.Mechanism) == viaDirect:
-		what = "The message is on its way to the running agent. It gets it at its next step. get_task shows its state."
-	case out.Status == "QUEUED":
-		what = "The message waits. It is sent when the present run ends or the machine is back."
-	}
-	return map[string]any{"message": what}, nil
-}
-
-func (x *assist) stopTask() (any, error) {
-	if err := x.check(); err != nil {
-		return nil, err
-	}
-	var id uuid.UUID
-	if err := x.s.pool.QueryRow(x.ctx, `SELECT e.id FROM executions e JOIN tasks t ON t.id = e.task_id WHERE (t.id = $1 OR t.parent_task_id = $1 AND t.stage IS NOT NULL)
- AND e.status IN ('QUEUED', 'DISPATCHED', 'RUNNING') ORDER BY e.requested_at LIMIT 1`, x.a.TaskID).Scan(&id); err != nil {
-		return nil, refError(err, "task_id", "No agent runs for this task now, or it was started outside Mission Control")
-	}
-	var out struct {
-		Status string `json:"status"`
-	}
-	if err := x.s.act(x.ctx, x.s.cancelExecution, "POST", id, nil, &out); err != nil {
-		return nil, err
-	}
-	return map[string]any{"run": out.Status, "note": "A running agent needs some seconds to stop."}, nil
-}
-
-func (x *assist) setStatus() (any, error) {
-	if err := x.check(); err != nil {
-		return nil, err
-	}
-	if err := x.s.act(x.ctx, x.s.setTaskStatus, "POST", x.a.TaskID, map[string]any{"status": x.a.Status, "reason": x.a.Reason}, nil); err != nil {
-		return nil, err
-	}
-	return x.brief(x.a.TaskID)
-}
-
-func (x *assist) updateTask() (any, error) {
-	if err := x.check(); err != nil {
-		return nil, err
-	}
-	in := map[string]any{}
-	if x.a.Title != nil {
-		in["title"] = *x.a.Title
-	}
-	if x.a.Description != nil {
-		in["description"] = *x.a.Description
-	}
-	if x.a.Priority != nil {
-		in["priority"] = *x.a.Priority
-	}
-	if x.a.Tags != nil {
-		in["tags"] = *x.a.Tags
-	}
-	if len(in) == 0 {
-		return nil, badRequest("Say what should change.")
-	}
-	if err := x.s.act(x.ctx, x.s.patchTask, "PATCH", x.a.TaskID, in, nil); err != nil {
-		return nil, err
-	}
-	return x.brief(x.a.TaskID)
 }
 
 func (x *assist) createWorkspace() (any, error) {

@@ -1,5 +1,5 @@
 import {
-  Activity, ArrowLeftRight, BookOpen, Bot, ChartGantt, ChartLine, FileDiff, FolderGit2, FolderKanban, History, Inbox, Layers, ListChecks, SlidersHorizontal, type LucideIcon, Paperclip, Plug, Puzzle, Settings2, ShieldQuestionMark, SquareTerminal, Sun, Users, Waypoints, Workflow,
+  Activity, ArrowLeftRight, BookOpen, Bot, Cable, ChartGantt, ChartLine, FileDiff, FolderGit2, FolderKanban, History, Inbox, Layers, ListChecks, SlidersHorizontal, type LucideIcon, Paperclip, Plug, Puzzle, Settings2, ShieldQuestionMark, SquareTerminal, Sun, Users, Waypoints, Workflow,
 } from "lucide-react";
 import { useCallback, useMemo } from "react";
 import { useSearchParams } from "react-router";
@@ -20,7 +20,8 @@ export const NAV: NavItem[] = [
 export const NAV_TEAM: NavItem[] = [
   item("/library", tx("Agents and models"), Users, "l"),
   item("/workflows", tx("Workflows"), Workflow, "f"),
-  item("/plugins", tx("Plugins"), Puzzle, "u"),
+  item("/plugins", tx("Plugins & skills"), Puzzle, "u"),
+  item("/config", tx("Config"), Cable, "d"),
 ];
 /** Needed now and then: at the bottom and quieter. */
 export const NAV_MORE: NavItem[] = [
@@ -57,7 +58,7 @@ const PROJECT_PAGES = ["/overview", "/inbox", "/tasks", "/agents", "/analytics",
 export const showsProject = (pathname: string) => PROJECT_PAGES.includes(`/${pathname.split("/")[1] ?? ""}`);
 
 /** Pages that look the same in every workspace. */
-export const SHARED_PAGES = ["/library", "/workflows", "/plugins", "/integrations", "/settings", "/workspaces", "/assistant", "/transfer"];
+export const SHARED_PAGES = ["/library", "/workflows", "/plugins", "/config", "/integrations", "/settings", "/workspaces", "/assistant", "/transfer"];
 
 /** In the address, for the view of everything. A workspace is open unless a person asks for this. */
 export const ALL_WORKSPACES = "all";

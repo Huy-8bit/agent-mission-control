@@ -1200,7 +1200,7 @@ func (b *telegram) tell(ctx context.Context) error {
 				continue
 			}
 			answered()
-			x := tgApproval{Tool: a.Tool, Action: strings.TrimPrefix(a.Action, "mcp__mission-control__"), Mine: true, Input: a.Input, Run: a.Run}
+			x := tgApproval{Tool: a.Tool, Action: strings.TrimPrefix(a.Action, "mcp__mission-control__"), Open: true, Mine: true, Input: a.Input, Run: a.Run}
 			what, werr := b.wanted(ctx, x)
 			if werr != nil {
 				return werr

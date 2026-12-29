@@ -66,8 +66,17 @@ func (a *Adapter) Prepare(_ context.Context, env contracts.Env, spec contracts.E
 		}
 		args = append(args, "--isolated")
 	}
-	if len(hooks.Servers) > 0 && !spec.Isolated && !spec.Assistant {
-		path, err := writeServers(hooks.Dir, hooks.Servers)
+	servers := hooks.Servers
+	if spec.Assistant {
+		servers = nil
+		if hooks.Tools != nil { // it has only this one, and asks before each change
+			own := *hooks.Tools
+			own.AllowTools = own.ReadOnly
+			servers = append(servers, own)
+		}
+	}
+	if len(servers) > 0 && !spec.Isolated {
+		path, err := writeServers(hooks.Dir, servers)
 		if err != nil {
 			return contracts.Process{}, nil, err
 		}

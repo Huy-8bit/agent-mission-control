@@ -285,6 +285,7 @@ func TestTelegram(t *testing.T) {
 		m.send(m.event(ev{typ: event.ApprovalRequested, session: spec["external_session_id"].(string), exec: &x, at: time.Now(), payload: event.ApprovalRequest{ApprovalID: id, ToolName: tool, Action: action, Decidable: true, ExpiresAt: &exp}}))
 		return id
 	}
+	exec(t, e, `UPDATE machines SET health = jsonb_set(health, '{capture}', '"metadata"')`) // so nobody knows the arguments
 	first := ask(s, "mcp__mission-control__create_task", "mcp__mission-control__create_task: Tìm lỗi")
 	q := f.wait("create_task: Tìm lỗi")
 	f.press(tgOwner, data(t, q, "Cho phép"), "x")

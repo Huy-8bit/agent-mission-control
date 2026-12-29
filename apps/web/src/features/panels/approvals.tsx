@@ -29,13 +29,14 @@ export function Countdown({ at }: { at: string }) {
 }
 
 /** Buttons exist only while a decision can really reach the provider. */
-export function ApprovalActions({ a, size = "md" }: { a: Approval; size?: "sm" | "md" }) {
+export function ApprovalActions({ a, size = "md", hold }: { a: Approval; size?: "sm" | "md"; /** No yes yet: the card cannot say what it does. */ hold?: boolean }) {
   const [ask, setAsk] = useState<"approve" | "reject" | null>(null);
   const [reason, setReason] = useState("");
   const decide = useDecideApproval();
   const admin = useIsAdmin();
   // No yes before the card can say what it does. A no is always possible.
-  const { ready } = usePowerAsk(a);
+  const asks = usePowerAsk(a);
+  const ready = asks.ready && !hold;
   const now = useNow(a.status === "PENDING" && a.decidable && a.expires_at ? "second" : "off");
   if (a.status !== "PENDING") return null;
   if (!a.decidable) {

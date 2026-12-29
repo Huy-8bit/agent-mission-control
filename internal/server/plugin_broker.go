@@ -34,6 +34,7 @@ type pluginJob struct {
 	machine uuid.UUID
 	cmd     plugin.Command
 	bundle  string // the zip that the machine may fetch
+	source  string // where an import comes from, for plugins.source
 	by      string // the name of who asked; empty: nobody, the server itself
 	actor   string // the same for the audit log
 	detail  map[string]any
@@ -50,7 +51,7 @@ type pluginResult struct {
 const codeUpdateCollector = "update_collector"
 
 // pluginTime is how long somebody waits. A window on the machine is open for three minutes.
-var pluginTime = map[string]time.Duration{plugin.OpList: 20 * time.Second, plugin.OpImport: 2 * time.Minute, plugin.OpChoose: chooseWait, plugin.OpConfigure: 30 * time.Second,
+var pluginTime = map[string]time.Duration{plugin.OpList: 20 * time.Second, plugin.OpScan: time.Minute, plugin.OpDocs: 20 * time.Second, plugin.OpImport: 2 * time.Minute, plugin.OpChoose: chooseWait, plugin.OpCopy: time.Minute, plugin.OpConfigure: 30 * time.Second,
 	plugin.OpApprove: chooseWait, plugin.OpTest: time.Minute, plugin.OpRemove: time.Minute}
 
 // pluginLate is how long an answer still counts after nobody waits for it any more.
@@ -210,7 +211,7 @@ func (s *Server) pluginAck(ctx context.Context, machine, id uuid.UUID, accepted 
 			ack.Installed[i].Reason = hide(ack.Installed[i].Reason, 500)
 		}
 		created := ""
-		if !x.cmd.Replace && (x.cmd.Op == plugin.OpImport || x.cmd.Op == plugin.OpChoose) {
+		if !x.cmd.Replace && (x.cmd.Op == plugin.OpImport || x.cmd.Op == plugin.OpChoose || x.cmd.Op == plugin.OpCopy) {
 			created = x.by
 		}
 		if err := s.copyPlugins(ctx, machine, ack.Installed, x.cmd.ID, created); err != nil {
@@ -224,10 +225,20 @@ func (s *Server) pluginAck(ctx context.Context, machine, id uuid.UUID, accepted 
 		ack.Ignored[i] = hide(y, 300)
 	}
 	ack.TestError = hide(ack.TestError, 1000)
+	if len(ack.Docs) > plugin.MaxDocs {
+		ack.Docs = ack.Docs[:plugin.MaxDocs]
+	}
+	for i, y := range ack.Docs {
+		text := strings.ReplaceAll(y.Text, "\x00", "")
+		if len(text) > plugin.MaxDocBytes {
+			text = strings.ToValidUTF8(text[:plugin.MaxDocBytes], "")
+		}
+		ack.Docs[i] = plugin.Doc{Path: hide(y.Path, 300), Text: text}
+	}
 	switch {
 	case !bad && ack.Code != "":
 		res = pluginResult{err: pluginRefusal(ack.Code, hide(reason, 500))}
-	case !accepted && strings.Contains(reason, "unknown command type"):
+	case !accepted && (strings.Contains(reason, "unknown command type") || strings.Contains(reason, "unknown command about plugins")):
 		res = pluginResult{err: askFailed(codeUpdateCollector, "The collector of this machine is too old for plugins. Update it.")}
 	case !accepted:
 		res = pluginResult{err: askFailed(codeRefused, "The machine refused: "+first(hide(reason, 500), "it gave no reason"))}

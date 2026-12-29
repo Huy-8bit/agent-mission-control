@@ -92,13 +92,13 @@ func cleanText(s string, lines bool) bool {
 
 // components of a Claude Code plugin that are refused, as fields and as files.
 var components = map[string]string{
-	"skills": "skills", "commands": "commands", "agents": "agents", "hooks": "hooks", "monitors": "monitors", "workflows": "workflows",
+	"commands": "commands", "agents": "agents", "hooks": "hooks", "monitors": "monitors", "workflows": "workflows",
 	"outputStyles": "output styles", "themes": "themes", "lspServers": "language servers", "channels": "channels", "dependencies": "dependencies",
 	"mcpServers": "tool servers in plugin.json", "types": "mods", "experimental": "experimental parts",
 }
 
 var componentFiles = map[string]string{
-	"skills": "skills", "skill.md": "skills", "commands": "commands", "agents": "agents", "hooks": "hooks", "monitors": "monitors", "workflows": "workflows",
+	"commands": "commands", "agents": "agents", "hooks": "hooks", "monitors": "monitors", "workflows": "workflows",
 	"output-styles": "output styles", "themes": "themes", ".lsp.json": "language servers", "bin": "programs in bin/",
 }
 
@@ -110,12 +110,13 @@ var informative = map[string]bool{
 
 // parser collects every issue instead of stopping at the first.
 type parser struct {
-	files   map[string]File
-	m       Manifest
-	issues  []Issue
-	ignored []string
-	secrets map[string]bool // sensitive fields
-	fields  map[string]bool // all declared names, also those with an issue
+	files      map[string]File
+	m          Manifest
+	issues     []Issue
+	ignored    []string
+	secrets    map[string]bool // sensitive fields
+	fields     map[string]bool // all declared names, also those with an issue
+	onlySkills bool            // only skills, no tool server
 }
 
 func (p *parser) issue(code, path, format string, a ...any) {
@@ -173,6 +174,20 @@ func short(s string) string {
 
 func (p *parser) parse() {
 	f, ok := p.files[ManifestFile]
+	defer func() {
+		for _, name := range sortedKeys(p.files) {
+			if isDoc(name) && len(p.m.Docs) < MaxDocs {
+				p.m.Docs = append(p.m.Docs, name)
+			}
+		}
+	}()
+	if _, server := p.files[ServerFile]; !ok && !server && p.files[SkillFile].Path != "" {
+		p.oneSkill()
+		return
+	} else if !server {
+		p.onlySkills = slices.ContainsFunc(sortedKeys(p.files), func(n string) bool { return strings.HasPrefix(n, "skills/") && isDoc(n) })
+	}
+	p.skills()
 	if !ok {
 		p.issue(ManifestMissing, ManifestFile, "The plugin has no %s. Add it, or choose the folder that holds it.", ManifestFile)
 	} else if n, err := parseJSON(f.Data); err != nil {
@@ -181,18 +196,26 @@ func (p *parser) parse() {
 		p.issue(ManifestInvalid, ManifestFile, "The file must hold a JSON object.")
 	} else {
 		p.manifest(n)
-		p.server() // needs the fields of userConfig
+		if !p.onlySkills {
+			p.server() // needs the fields of userConfig
+		}
 	}
 	for _, name := range sortedKeys(p.files) {
 		first, _, _ := strings.Cut(name, "/")
 		if what := componentFiles[knowledge.PathKey(first)]; what != "" {
 			p.unsupported(first, what)
+		} else if knowledge.PathKey(first) == "skills" && first != "skills" {
+			p.unsupported(first, "skills in a folder with another name than skills")
 		}
 	}
 }
 
 func (p *parser) unsupported(at, what string) {
-	x := Issue{UnsupportedComponent, at, fmt.Sprintf("This version of Mission Control takes no %s from a plugin, only one tool server in .mcp.json. Remove this, or rename it if it is only a part of your program.", what)}
+	if p.onlySkills { // nothing of the plugin is started, so this does no harm
+		p.ignored = append(p.ignored, at)
+		return
+	}
+	x := Issue{UnsupportedComponent, at, fmt.Sprintf("This version of Mission Control takes no %s from a plugin, only one tool server in .mcp.json and skills. Remove this, or rename it if it is only a part of your program.", what)}
 	if !slices.Contains(p.issues, x) {
 		p.issues = append(p.issues, x)
 	}
@@ -203,6 +226,10 @@ func (p *parser) manifest(n *node) {
 	for _, k := range n.keys {
 		switch k {
 		case "name", "displayName", "version", "description", "author", "homepage", "license", "metadata", "network", "userConfig":
+		case "skills": // their usual place is read; another one is not
+			if v := n.obj[k]; v.kind != 's' || strings.Trim(v.str, "./") != "skills" {
+				p.ignored = append(p.ignored, inManifest+k)
+			}
 		default:
 			if what := components[k]; what != "" {
 				p.unsupported(inManifest+k, what)
@@ -216,10 +243,10 @@ func (p *parser) manifest(n *node) {
 	} else if Reserved(m.Name) {
 		p.issue(ManifestInvalid, inManifest+"name", "This name belongs to the tool servers of Mission Control itself. Use another one that does not begin with amc.")
 	}
-	if m.Version = p.text(ManifestInvalid, inManifest+"version", n.obj["version"], true, maxLine, false); m.Version != "" && !versionRe.MatchString(m.Version) {
+	if m.Version = p.text(ManifestInvalid, inManifest+"version", n.obj["version"], !p.onlySkills, maxLine, false); m.Version != "" && !versionRe.MatchString(m.Version) {
 		p.issue(ManifestInvalid, inManifest+"version", "The version is not valid. Use a form such as 1.0.0.")
 	}
-	m.Description = p.text(ManifestInvalid, inManifest+"description", n.obj["description"], true, maxText, true)
+	m.Description = p.text(ManifestInvalid, inManifest+"description", n.obj["description"], !p.onlySkills, maxText, true)
 	m.DisplayName = p.text(ManifestInvalid, inManifest+"displayName", n.obj["displayName"], false, maxLine, false)
 	m.License = p.text(ManifestInvalid, inManifest+"license", n.obj["license"], false, maxLine, false)
 	if m.Homepage = p.text(ManifestInvalid, inManifest+"homepage", n.obj["homepage"], false, maxText, false); m.Homepage != "" {
@@ -366,6 +393,11 @@ func (p *parser) bounds(at string, x *node, f *ConfigField) {
 func (p *parser) own(meta *node) {
 	const at = inManifest + own
 	p.m.Tools = []Tool{}
+	if p.onlySkills {
+		p.m.Permissions.Files = FilesNone
+		p.m.Server = Server{Args: []string{}, Env: map[string]string{}}
+		return
+	}
 	if meta == nil || meta.kind != '{' || meta.obj["missionControl"] == nil || meta.obj["missionControl"].kind != '{' {
 		p.issue(ManifestInvalid, at, "This object is missing. It needs schema, tools and permissions.")
 		return

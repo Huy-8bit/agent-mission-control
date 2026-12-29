@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -20,6 +21,12 @@ import (
 )
 
 const defaultApprovalTimeout = 300
+
+// waitForAgents is the longest time in milliseconds that a run waits for its background agents
+// after the main agent ended its turn; 0 is without an end. The default of Claude Code is ten
+// minutes. It then drops their work and ends with success. A person can stop a run, and a task
+// can have a time limit.
+const waitForAgents = "CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS"
 
 // Prepare builds the command line of one managed run. The hooks go into a private
 // settings file for this run; the user's settings are not touched.
@@ -40,8 +47,15 @@ func (a *Adapter) Prepare(_ context.Context, env contracts.Env, spec contracts.E
 		wait = defaultApprovalTimeout
 	}
 	own := map[string]any{"hooks": managedHooks(ShellCommand(hooks.Command), wait+30)}
-	if deny := denyFolders(hooks.Private); len(deny) > 0 && !spec.Assistant && !spec.Isolated {
-		own["permissions"] = map[string]any{"deny": deny}
+	if !spec.Assistant && !spec.Isolated {
+		deny := denyFolders(hooks.Private)
+		if hooks.Guard != nil && guards {
+			own["sandbox"] = guardSettings(hooks.Guard)
+			deny = append(deny, denyHosts(hooks.Guard.Hosts)...)
+		}
+		if len(deny) > 0 {
+			own["permissions"] = map[string]any{"deny": deny}
+		}
 	}
 	b, err := json.MarshalIndent(own, "", "  ")
 	if err != nil {
@@ -140,7 +154,7 @@ func (a *Adapter) Prepare(_ context.Context, env contracts.Env, spec contracts.E
 		args = append(args, "--append-system-prompt-file", p)
 	}
 	if len(spec.Agents) > 0 {
-		b, err := json.Marshal(agentDefs(spec.Agents, knowledgeTools(hooks.Servers)))
+		b, err := json.Marshal(agentDefs(spec.Agents, sharedTools(hooks.Servers)))
 		if err != nil {
 			return fail(err)
 		}
@@ -153,7 +167,7 @@ func (a *Adapter) Prepare(_ context.Context, env contracts.Env, spec contracts.E
 	for _, d := range spec.AddDirs {
 		args = append(args, "--add-dir", d)
 	}
-	environ := a.environ()
+	environ := append(a.environ(), waitForAgents+"=0")
 	if spec.SubagentModel != "" {
 		environ = append(environ, "CLAUDE_CODE_SUBAGENT_MODEL="+spec.SubagentModel)
 	}
@@ -194,6 +208,37 @@ func denyFolders(dirs []string) (out []string) {
 	return out
 }
 
+// guards says whether the provider has a sandbox for commands on this system.
+var guards = runtime.GOOS == "darwin" || runtime.GOOS == "linux"
+
+// guardSettings puts the commands of the agent and its sub-agents under the sandbox of the
+// provider, only for the network: the system refuses every direct connection to another
+// computer, and a proxy lets the rest through except to the hosts of the plugins. Files stay
+// under the permission mode as before. Tool servers and hooks run outside the sandbox.
+func guardSettings(g *contracts.NetworkGuard) map[string]any {
+	return map[string]any{
+		"enabled": true, "failIfUnavailable": true, // never without it in silence
+		"allowUnsandboxedCommands": false, "autoAllowBashIfSandboxed": false,
+		"enableWeakerNetworkIsolation": true, // else programs in Go cannot check certificates on macOS
+		"filesystem":                   map[string]any{"disabled": true},
+		"credentials":                  map[string]any{"preset": "none"},
+		"network": map[string]any{"allowedDomains": []string{"*"}, "deniedDomains": append([]string{}, g.Hosts...),
+			"allowLocalBinding": true, "allowAllUnixSockets": true},
+	}
+}
+
+// denyHosts refuses what the sandbox does not see: the web tool of the provider, and
+// containers, whose network is not that of the command.
+func denyHosts(hosts []string) (out []string) {
+	for _, h := range hosts {
+		out = append(out, "WebFetch(domain:"+h+")")
+		for _, c := range []string{"docker", "podman", "kubectl"} {
+			out = append(out, "Bash(*"+c+"*"+h+"*)")
+		}
+	}
+	return out
+}
+
 // RunsIsolated: a run with Isolated gets no built-in tool, no skill and no tool server.
 func (a *Adapter) RunsIsolated() {}
 
@@ -210,20 +255,23 @@ type agentDef struct {
 	Skills          []string `json:"skills,omitempty"`
 }
 
-// knowledgeTools are the full names of the tools that search the knowledge of the run.
-func knowledgeTools(servers []contracts.ToolServer) (out []string) {
+// sharedTools are the full names of the tools that every role has: those that search the
+// knowledge of the run, and those of plugins that only read.
+func sharedTools(servers []contracts.ToolServer) (out []string) {
 	for _, t := range servers {
+		names := t.Reads
 		if t.Name == assistant.KnowledgeServer {
-			for _, n := range t.AllowTools {
-				out = append(out, "mcp__"+t.Name+"__"+n)
-			}
+			names = t.AllowTools
+		}
+		for _, n := range names {
+			out = append(out, "mcp__"+t.Name+"__"+n)
 		}
 	}
 	return out
 }
 
 // agentDefs writes the roles of a run. A role with a list of its own has nothing else, so
-// it gets the tools in always too. The tools of a plugin it has only if the list names them.
+// it gets the tools in always too. A plugin tool that can write it has only if the list names it.
 func agentDefs(in []contracts.AgentDef, always []string) map[string]agentDef {
 	out := map[string]agentDef{}
 	for _, x := range in {
@@ -256,6 +304,9 @@ type parser struct {
 	confirmed []uuid.UUID
 	turn      bool
 	modes     modes
+
+	idle bool // the main agent ended its turn
+	cut  int  // agents that were stopped since then
 }
 
 type streamExtra struct {
@@ -302,6 +353,9 @@ func (p *parser) ParseLine(ctx context.Context, raw []byte) ([]event.Event, erro
 	}
 	switch l.Type {
 	case "assistant":
+		if l.ParentTool == "" {
+			p.idle, p.cut = false, 0
+		}
 		// The text also comes from the hooks and the session log. Only those carry the ID of
 		// the prompt that the event ID needs, so the copy in the stream would be a duplicate.
 		return slices.DeleteFunc(p.c.assistant(&l), func(e event.Event) bool { return e.Type == event.MessageAssistant }), nil
@@ -368,6 +422,9 @@ func (p *parser) system(ctx context.Context, l *line, x streamExtra) []event.Eve
 			return nil
 		}
 		s.agent = x.TaskID
+		if p.idle && (x.Status == "stopped" || x.Status == "killed" || x.Status == "cancelled") {
+			p.cut++
+		}
 		return endOf(s, x.Status, x.Summary)
 	}
 	return nil
@@ -378,6 +435,7 @@ func (p *parser) system(ctx context.Context, l *line, x streamExtra) []event.Eve
 func (p *parser) result(l *line, x streamExtra) (out []event.Event) {
 	p.results++
 	p.turn = true
+	p.idle, p.cut = true, 0
 	o := &p.out
 	o.Reported = true
 	o.Success = l.Subtype == "success" && !x.IsError
@@ -420,4 +478,13 @@ func (p *parser) result(l *line, x streamExtra) (out []event.Event) {
 	return out
 }
 
-func (p *parser) Outcome() contracts.Outcome { return p.out }
+// Outcome is not a success if agents were stopped after the last turn of the main agent: it never
+// got their work, although the provider reports success.
+func (p *parser) Outcome() contracts.Outcome {
+	o := p.out
+	if o.Success && p.cut > 0 {
+		o.Success, o.Interrupted = false, true
+		o.Error = fmt.Sprintf("%d sub-agents were stopped before they were done, so the work is not complete. Continue the task to finish it.", p.cut)
+	}
+	return o
+}

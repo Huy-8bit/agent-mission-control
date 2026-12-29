@@ -268,7 +268,9 @@ func TestIssues(t *testing.T) {
 		{"secret in the plugin", SecretNotSensitive, "env.JIRA_TOKEN", s("${user_config.api_token}", "abc123")},
 		{"open setting as a secret", SecretNotSensitive, "env.JIRA_TOKEN", s("${user_config.api_token}", "${user_config.base_url}")},
 		{"undeclared setting", UnknownConfigKey, "args[2]", s("user_config.base_url", "user_config.other")},
-		{"skills", UnsupportedComponent, "skills", add("skills/a/SKILL.md", "x")},
+		{"skill without a head", SkillInvalid, "skills/a/SKILL.md", add("skills/a/SKILL.md", "x")},
+		{"skill without a description", SkillInvalid, "skills/a/SKILL.md", add("skills/a/SKILL.md", "---\nname: a\n---\nx")},
+		{"skill that takes our name", SkillInvalid, "skills/a/SKILL.md", add("skills/a/SKILL.md", "---\nname: amc-x\ndescription: d\n---\nx")},
 		{"skills in another case", UnsupportedComponent, "Skills", add("Skills/a/SKILL.md", "x")},
 		{"hooks", UnsupportedComponent, "hooks", add("hooks/hooks.json", "{}")},
 		{"bin", UnsupportedComponent, "bin", add("bin/x", "x")},
@@ -292,7 +294,7 @@ func TestIssues(t *testing.T) {
 		})
 	}
 	for _, code := range []string{NotAZip, TooLarge, TooManyFiles, ZipBomb, Encrypted, UnsafePath, Link, DuplicateName, SecretFile, ManifestMissing, ManifestInvalid, FieldInvalid,
-		ToolInvalid, ServerInvalid, CommandNotAllowed, SecretInArgs, SecretNotSensitive, UnknownConfigKey, UnsupportedComponent} {
+		ToolInvalid, ServerInvalid, CommandNotAllowed, SecretInArgs, SecretNotSensitive, UnknownConfigKey, UnsupportedComponent, SkillInvalid} {
 		if !seen[code] {
 			t.Errorf("no case for %s", code)
 		}

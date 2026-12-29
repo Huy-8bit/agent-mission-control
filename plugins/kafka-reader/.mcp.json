@@ -1,0 +1,16 @@
+{
+  "mcpServers": {
+    "kafka": {
+      "command": "python3",
+      "args": ["${CLAUDE_PLUGIN_ROOT}/server.py"],
+      "env": {
+        "KAFKA_READER_URL": "${user_config.ui_url}",
+        "KAFKA_READER_CLUSTER": "${user_config.cluster}",
+        "KAFKA_READER_TOPIC_PATTERN": "${user_config.topic_pattern}",
+        "KAFKA_READER_TIMEOUT": "${user_config.timeout_seconds}",
+        "KAFKA_READER_CA_FILE": "${user_config.ca_file}",
+        "KAFKA_READER_COOKIE": "${user_config.cookie}"
+      }
+    }
+  }
+}

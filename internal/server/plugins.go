@@ -27,8 +27,10 @@ func (s *Server) pluginRoutes() []Route {
 		{"POST", "/plugins/check", admins, s.checkPlugins},
 		{"POST", "/plugins/imports", admins, s.importPlugin},
 		{"POST", "/plugins/choose-folder", admins, s.choosePlugin},
+		{"GET", "/plugins/{id}/docs", readers, s.getPluginDocs},
 		{"PATCH", "/plugins/{id}", admins, s.patchPlugin},
 		{"DELETE", "/plugins/{id}", admins, s.deletePlugin},
+		{"POST", "/plugins/{id}/copy", admins, s.copyPlugin},
 		{"POST", "/plugins/{id}/approve", admins, s.approvePlugin},
 		{"PUT", "/plugins/{id}/scope", admins, s.putPluginScope},
 		{"POST", "/plugins/{id}/test", admins, s.testPlugin},
@@ -53,6 +55,7 @@ type Plugin struct {
 	Secrets          []PluginSecret   `json:"secrets"`
 	Allow            []string         `json:"allow"`
 	Scopes           []PluginScope    `json:"scopes"`
+	Source           string           `json:"source"`
 	CreatedBy        string           `json:"created_by"`
 	CreatedAt        time.Time        `json:"created_at"`
 	UpdatedAt        time.Time        `json:"updated_at"`
@@ -121,7 +124,7 @@ func (s *Server) GetPlugin(ctx context.Context, id uuid.UUID) (*Plugin, error) {
 
 func (s *Server) pluginsBy(ctx context.Context, id, machine *uuid.UUID) ([]Plugin, error) {
 	rows, err := s.pool.Query(ctx, `SELECT p.id, p.machine_id, m.display_name, p.key, p.name, p.version, p.digest, p.manifest, p.approved_manifest, p.status, p.reason, p.config, p.secrets_set, p.allow,
- `+pluginScopes+`, p.created_by, p.created_at, p.updated_at, p.approved_at
+ `+pluginScopes+`, p.source, p.created_by, p.created_at, p.updated_at, p.approved_at
 FROM plugins p JOIN machines m ON m.id = p.machine_id WHERE ($1::uuid IS NULL OR p.id = $1) AND ($2::uuid IS NULL OR p.machine_id = $2) ORDER BY m.display_name, p.machine_id, p.key`, id, machine)
 	if err != nil {
 		return nil, err
@@ -131,7 +134,7 @@ FROM plugins p JOIN machines m ON m.id = p.machine_id WHERE ($1::uuid IS NULL OR
 		var x Plugin
 		var set []string
 		if err := rows.Scan(&x.ID, &x.MachineID, &x.MachineName, &x.Key, &x.Name, &x.Version, &x.Digest, &x.Manifest, &x.ApprovedManifest, &x.Status, &x.Reason, &x.Config, &set, &x.Allow,
-			&x.Scopes, &x.CreatedBy, &x.CreatedAt, &x.UpdatedAt, &x.ApprovedAt); err != nil {
+			&x.Scopes, &x.Source, &x.CreatedBy, &x.CreatedAt, &x.UpdatedAt, &x.ApprovedAt); err != nil {
 			rows.Close()
 			return nil, err
 		}
@@ -271,8 +274,9 @@ ON CONFLICT (plugin_id, workspace_id, project_id) DO UPDATE SET enabled = exclud
 }
 
 // givePlugins puts the plugins that are on now into the spec of a run that is about to
-// start. Whatever a stored spec says about plugins does not count.
-func givePlugins(ctx context.Context, tx pgx.Tx, id uuid.UUID, raw json.RawMessage) (json.RawMessage, error) {
+// start. Whatever a stored spec says about plugins does not count. only is the setting that
+// data systems are reached through plugins.
+func givePlugins(ctx context.Context, tx pgx.Tx, id uuid.UUID, raw json.RawMessage, only bool) (json.RawMessage, error) {
 	var spec contracts.ExecSpec
 	if err := json.Unmarshal(raw, &spec); err != nil {
 		return nil, err
@@ -303,10 +307,11 @@ LEFT JOIN machine_providers p ON p.machine_id = e.machine_id AND p.provider = e.
 			return nil, err
 		}
 	}
-	if len(refs) == 0 && len(spec.Plugins) == 0 {
+	only = only && !chat && !spec.Assistant && !spec.Isolated
+	if len(refs) == 0 && len(spec.Plugins) == 0 && spec.DataThroughPlugins == only {
 		return raw, nil
 	}
-	spec.Plugins = refs
+	spec.Plugins, spec.DataThroughPlugins = refs, only
 	raw, err := json.Marshal(spec)
 	if err != nil {
 		return nil, err
@@ -375,7 +380,7 @@ func (s *Server) checkPlugins(w http.ResponseWriter, r *http.Request) error {
 	if err := readJSON(r, smallBody, &in); err != nil {
 		return err
 	}
-	if _, err := s.askPlugin(r.Context(), pluginJobOf(r, in.MachineID, plugin.Command{Op: plugin.OpList}, nil)); err != nil {
+	if _, err := s.askPlugin(r.Context(), pluginJobOf(r, in.MachineID, plugin.Command{Op: plugin.OpScan}, nil)); err != nil {
 		return err
 	}
 	return s.sendPlugins(w, r, &in.MachineID)
@@ -504,6 +509,9 @@ func (s *Server) sendImport(w http.ResponseWriter, r *http.Request, x *pluginJob
 	}
 	out := map[string]any{"plugin": nil, "issues": orEmpty(a.Issues), "ignored": orEmpty(a.Ignored), "cancelled": a.Cancelled}
 	if len(a.Issues) == 0 && !a.Cancelled {
+		if _, err := s.pool.Exec(r.Context(), `UPDATE plugins SET source = $2 WHERE id = $1`, x.cmd.ID, x.source); err != nil {
+			return err
+		}
 		p, err := s.GetPlugin(r.Context(), x.cmd.ID)
 		if status(err) == 404 {
 			return askFailed(codeSilent, "The machine did not report the plugin. Look again at the plugins of the machine.")
@@ -528,6 +536,60 @@ func issuesError(l []plugin.Issue) error {
 	return e
 }
 
+// pluginDocs asks the machine for the documents of a plugin.
+func (s *Server) pluginDocs(ctx context.Context, x *Plugin) ([]plugin.Doc, error) {
+	a, err := s.askPlugin(ctx, &pluginJob{machine: x.MachineID, cmd: plugin.Command{Op: plugin.OpDocs, ID: x.ID}, by: "docs"})
+	if err != nil {
+		return nil, err
+	}
+	return orEmpty(a.Docs), nil
+}
+
+func (s *Server) getPluginDocs(w http.ResponseWriter, r *http.Request) error {
+	id, err := pathID(r, "id")
+	if err != nil {
+		return err
+	}
+	x, err := s.GetPlugin(r.Context(), id)
+	if err != nil {
+		return err
+	}
+	l, err := s.pluginDocs(r.Context(), x)
+	if err != nil {
+		return err
+	}
+	writeJSON(w, 200, map[string]any{"items": l})
+	return nil
+}
+
+func checkPluginKey(key string) error {
+	if plugin.Reserved(key) {
+		return invalidField("key", "This name belongs to the tool servers of Mission Control itself. Use another one that does not begin with amc.")
+	}
+	if err := plugin.CheckKey(key); err != nil {
+		return invalidField("key", "Use 1 to 40 lower-case letters, digits and hyphens, and begin with a letter or digit")
+	}
+	return nil
+}
+
+// copyPlugin installs a plugin once more on its machine, for another set of settings.
+func (s *Server) copyPlugin(w http.ResponseWriter, r *http.Request) error {
+	x, err := s.pluginOf(r)
+	if err != nil {
+		return err
+	}
+	var in struct {
+		Key string `json:"key"`
+	}
+	if err := readJSON(r, smallBody, &in); err != nil {
+		return err
+	}
+	if err := checkPluginKey(in.Key); err != nil {
+		return err
+	}
+	return s.changePlugin(w, r, pluginJobOf(r, x.MachineID, plugin.Command{Op: plugin.OpCopy, ID: uuid.New(), From: x.ID, Key: in.Key}, map[string]any{"from": x.ID, "from_key": x.Key}))
+}
+
 func (s *Server) patchPlugin(w http.ResponseWriter, r *http.Request) error {
 	x, err := s.pluginOf(r)
 	if err != nil {
@@ -547,11 +609,8 @@ func (s *Server) patchPlugin(w http.ResponseWriter, r *http.Request) error {
 	cmd := plugin.Command{Op: plugin.OpConfigure, ID: x.ID, Config: in.Config, Secrets: in.Secrets}
 	detail := map[string]any{}
 	if in.Key != nil {
-		if plugin.Reserved(*in.Key) {
-			return invalidField("key", "This name belongs to the tool servers of Mission Control itself. Use another one that does not begin with amc.")
-		}
-		if err := plugin.CheckKey(*in.Key); err != nil {
-			return invalidField("key", "Use 1 to 40 lower-case letters, digits and hyphens, and begin with a letter or digit")
+		if err := checkPluginKey(*in.Key); err != nil {
+			return err
 		}
 		cmd.Key, detail["new_key"] = *in.Key, *in.Key
 	}
@@ -621,6 +680,9 @@ func (s *Server) testPlugin(w http.ResponseWriter, r *http.Request) error {
 	x, err := s.pluginOf(r)
 	if err != nil {
 		return err
+	}
+	if x.Manifest.IsSkill() {
+		return badRequest("A skill is a text. There is nothing to start.")
 	}
 	if x.Status != plugin.Approved {
 		return askFailed(plugin.CodeNeedsApproval, "Only an approved plugin is started.")

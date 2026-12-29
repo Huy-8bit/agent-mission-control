@@ -281,7 +281,7 @@ func (b *telegram) plugins(ctx context.Context, at int64, page int) error {
 }
 
 func (b *telegram) plugElse() string {
-	return b.say("Ở đây chỉ xem và bật/tắt được. Thêm, cập nhật, cấu hình, duyệt hay xoá: mở trang Plugin trong ứng dụng web.", "Here you can only look and switch. To add, update, configure, approve or delete: open the page Plugins in the web app.")
+	return b.say("Ở đây chỉ xem và bật/tắt được. Thêm, cập nhật, cấu hình, duyệt hay xoá: mở trang Plugin & Skill hoặc Config trong ứng dụng web.", "Here you can only look and switch. To add, update, configure, approve or delete: open the page Plugins & skills or Config in the web app.")
 }
 
 // plugOf returns a plugin, or nil after it told the person that it is gone.

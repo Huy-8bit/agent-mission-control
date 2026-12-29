@@ -49,6 +49,7 @@ type Server struct {
 	scans      scans
 	asks       asks
 	plugins    pluginJobs
+	repo       repoCache
 	packing    chan struct{}                   // see large
 	changing   sync.Map                        // changes of knowledge that somebody works on, by ID
 	fileJobs   sync.Map                        // *fileJob by the ID of an upload or export
@@ -178,6 +179,7 @@ func (s *Server) Routes() []Route {
 		{"GET", "/artifacts", readers, s.listArtifacts},
 		{"GET", "/artifacts/{id}", readers, s.getArtifact},
 		{"GET", "/approvals", readers, s.listApprovals},
+		{"GET", "/approvals/{id}/change", readers, s.approvalChange},
 		{"POST", "/approvals/{id}/decision", admins, s.decideApproval},
 		{"GET", "/providers", readers, s.listProviders},
 		{"GET", "/notifications", readers, s.listNotifications},
@@ -208,7 +210,7 @@ func (s *Server) Routes() []Route {
 		{"GET", "/assistant/conversations", readers, s.listConversations},
 		{"POST", "/assistant/conversations", admins, s.startConversation},
 		{"POST", "/assistant/call", collectors, s.assistantCall},
-	}, s.knowledgeRoutes(), s.knowledgeSearchRoutes(), s.pluginRoutes(), s.profileRoutes())
+	}, s.knowledgeRoutes(), s.knowledgeSearchRoutes(), s.pluginRoutes(), s.skillRoutes(), s.profileRoutes())
 }
 
 func (s *Server) Handler() http.Handler {

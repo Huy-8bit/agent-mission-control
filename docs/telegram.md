@@ -69,11 +69,12 @@ Other text goes to the assistant.
 - Another tool or project drops both choices, and the buttons shown before that, also a second yes, stop working. What is gone or cannot work at the time of **Tạo và chạy** is not replaced silently: nothing is created and the bot says why.
 - A tool without approvals never asks during a run, so nothing comes to Telegram to approve. The bot says so, and also when the tool has no automatic mode.
 - A request of the assistant to create a task shows the tool, model and permissions that it names.
+- A request of the assistant to change a task, a workflow, a role or the settings shows what uses it, why a yes would be refused, and each value before and after. Long texts are cut from the place where they differ, and the message says how much is missing.
 - There is one draft at a time. The buttons of an older one do nothing.
 
 ## Plugins
 
-`/plugins` lists the plugins with their state, where they are on, and their machine. A plugin shows its description, tools, hosts and declared permissions, and the names of its secrets (never values). Switch it on or off everywhere, or under **Theo workspace** (By workspace) for one workspace; projects only in the web app. Every switch needs a second press. That yes works once, for 60 seconds, and only if the plugin and the setting are still as shown. Only an approved plugin can be switched on. Switching off everywhere leaves it on in a workspace or project with an *on* of its own: the question and the result name these places, and **Tắt ở tất cả các nơi** (Switch off in all places) switches them all off after a question and a second press of its own. Adding, updating, settings, approval and removal are not possible here. A request of the assistant to switch a plugin shows the same information. Tested with a simulated bot only.
+`/plugins` lists the plugins with their state, where they are on, and their machine. A plugin shows its description, tools, hosts and declared permissions, and the names of its secrets (never values). Switch it on or off everywhere, or under **Theo workspace** (By workspace) for one workspace; projects only in the web app. Every switch needs a second press. That yes works once, for 60 seconds, and only if the plugin and the setting are still as shown. Only an approved plugin can be switched on. Switching off everywhere leaves it on in a workspace or project with an *on* of its own: the question and the result name these places, and **Tắt ở tất cả các nơi** (Switch off in all places) switches them all off after a question and a second press of its own. Adding, settings, approval and removal are not possible here. A request of the assistant to switch a plugin shows the same information. Tested with a simulated bot only.
 
 ## Power actions
 

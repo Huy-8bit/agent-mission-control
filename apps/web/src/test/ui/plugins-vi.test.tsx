@@ -15,11 +15,22 @@ beforeAll(() => server.listen({ onUnhandledRequest: "error" }));
 afterEach(() => server.resetHandlers());
 afterAll(() => server.close());
 
-it("lists plugins in Vietnamese", async () => {
-  renderApp("/plugins");
-  expect(await screen.findByText("Chờ duyệt")).toBeInTheDocument();
-  expect(screen.getByRole("button", { name: "Thêm plugin" })).toBeInTheDocument();
-  expect(screen.getByText("Bật ở mọi nơi")).toBeInTheDocument();
+it("lists plugins, connections and skills in Vietnamese", async () => {
+  const user = userEvent.setup();
+  const { router } = renderApp("/plugins");
+  expect(await screen.findByText(/Copy thư mục của plugin hoặc skill vào đây/)).toBeInTheDocument();
+  expect(await screen.findByText(/Chưa nhận “broken”/)).toBeInTheDocument();
+  expect(screen.getByText(/Plugin thiếu \.mcp\.json/)).toBeInTheDocument();
+  await user.click(screen.getByRole("tab", { name: /Skill/ }));
+  expect(await screen.findByText(/Skill là tài liệu dạy agent/)).toBeInTheDocument();
+  await user.click(screen.getByRole("button", { name: "Cài skill" }));
+  expect(await screen.findByLabelText("Bạn cần skill về việc gì")).toBeInTheDocument();
+  await user.keyboard("{Escape}");
+  expect(screen.getByRole("link", { name: "Plugin & Skill" })).toBeInTheDocument();
+  await user.click(screen.getByRole("link", { name: "Config" }));
+  expect(router.state.location.pathname).toBe("/config");
+  expect(await screen.findByText("Bật ở mọi nơi")).toBeInTheDocument();
+  expect(screen.getByText("Chờ duyệt")).toBeInTheDocument();
 });
 
 it("shows which plugin the assistant wants to switch, and where", async () => {
@@ -37,20 +48,10 @@ it("leaves nothing of a plugin in English", async () => {
   jira.status = "NEEDS_CONFIG";
   jira.reason = "These settings have no value: api_token";
   jira.manifest = { ...jira.manifest, user_config: [...jira.manifest.user_config, { name: "gateway", type: "boolean", title: "Gateway", description: "", required: false, sensitive: false, default: false }] };
-  server.use(http.post("*/api/v1/plugins/imports", () => HttpResponse.json({ plugin: null, ignored: [], issues: [
-    { code: "manifest_missing", path: ".claude-plugin/plugin.json", message: "The plugin has no .claude-plugin/plugin.json. Add it, or choose the folder that holds it." }] })));
-  const user = userEvent.setup();
   renderApp(`/plugins?plugin=${jira.id}`);
   expect(await screen.findByText(/Các cấu hình sau chưa có giá trị: api_token/)).toBeInTheDocument();
   expect(screen.getAllByText("Mặc định: Không").length).toBeGreaterThan(0);
   expect(document.body).not.toHaveTextContent("Mặc định: false");
-  const update = screen.getByRole("button", { name: "Cập nhật" });
-  await waitFor(() => expect(update).toBeEnabled());
-  await user.click(update);
-  const send = screen.getByRole("button", { name: "Tải file zip lên" });
-  await waitFor(() => expect(send).toBeEnabled());
-  await user.upload(screen.getByLabelText("File zip của plugin"), new File(["PK"], "p.zip", { type: "application/zip" }));
-  expect(await screen.findByText("Plugin thiếu .claude-plugin/plugin.json. Hãy thêm file này, hoặc chọn đúng thư mục chứa nó.")).toBeInTheDocument();
 });
 
 it("names the button of the window as the window does", async () => {

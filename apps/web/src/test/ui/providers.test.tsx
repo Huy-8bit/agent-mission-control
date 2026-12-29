@@ -37,7 +37,7 @@ describe("the choice of provider", () => {
   it("names the provider of a task that waits for approval", async () => {
     renderUi(<Ask a={{ ...(db.approvals[0] as Approval), id: uid(10, 99), tool_name: "mcp__mission-control__create_task", input: { title: "Check", provider: "claude-code" } }} />);
     const card = within(screen.getByRole("article", { name: "Create a task" }));
-    expect(card.getByText("AI tool")).toBeInTheDocument();
+    expect(await card.findByText("AI tool")).toBeInTheDocument();
     expect(await card.findByText("Claude Code")).toBeInTheDocument();
   });
   it.each([

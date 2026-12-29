@@ -12,6 +12,7 @@ Evidence: *measured* means seen with the installed CLI, version 2.1.358 on macOS
 | `task_discovery` | partial | `TaskCreated`, `TaskCompleted` hooks | docs. Not every session uses the provider's task list |
 | `agent_lifecycle` | full | `SubagentStart`, `SubagentStop`, `Stop` | measured |
 | `subagent_observation` | full | `agent_id` on hook input | measured. The docs do not state it for ordinary tool events |
+| Background sub-agents of a managed run | full | `CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS=0` in its environment | documented. Without it `-p` stops them ten minutes after the last turn of the main agent and reports success. A sub-agent that is stopped while the main agent waits makes the run `INTERRUPTED` |
 | Parent of a sub-agent | partial | `PostToolUse` of `Agent`: caller `agent_id` + `tool_response.agentId` | measured. `SubagentStart` has no parent field; the parent is unknown until that event |
 | `tool_observation` | full | `PreToolUse`, `PostToolUse`, `PostToolUseFailure` | measured. A denied call has no end event |
 | `command_observation` | partial | `Bash` tool events | measured. The exit code is only in the error text of a failure |
@@ -29,7 +30,8 @@ Evidence: *measured* means seen with the installed CLI, version 2.1.358 on macOS
 | `history_import` | experimental | `~/.claude/projects/**/*.jsonl` | docs: "The entry format is internal to Claude Code and changes between versions" |
 | `worktrees` | full | run options of the CLI | code (the adapter declares it). Not measured in this table |
 | `agent_definitions` | full | run options of the CLI: `Agents`, `Agent`, `SubagentModel` | code (the adapter declares it). Not measured in this table |
-| `run_tools` | full | `--mcp-config` without `--strict-mcp-config`, and `--allowedTools` for tools that need no question; used for [plugins](plugins.md) (as `amc-plugin-<key>`) and knowledge search | code and automated tests of the arguments. Not measured with a plugin. Other tools follow the permission mode |
+| `run_tools` | full | `--mcp-config` without `--strict-mcp-config`, and `--allowedTools` for tools that need no question; used for [plugins](plugins.md) (as `amc-plugin-<key>`) and knowledge search | measured on macOS with the sample `hello`. Other tools follow the permission mode |
+| `network_guard` | partial (unsupported on Windows) | `sandbox` in the file of `--settings`: file rules off, network on, `failIfUnavailable`, `deniedDomains` with the hosts of the connections; plus deny rules for the web tool and for container commands that name such a host | measured on macOS with 2.1.358: raw TCP to other computers refused, HTTPS and `git` through the proxy work, a denied host is refused also with `*` allowed. Not tried on Linux. [Gaps](security.md#databases-only-through-plugins) |
 
 Surfaces: the docs say hooks run in the terminal, the IDE extensions and the desktop app's Code tab. AMC was measured with the CLI only. Cloud sessions do not read local settings and are not observed.
 
@@ -75,6 +77,7 @@ Measured with codex-cli 0.180.0-alpha.5.1 on macOS, 2026-12-26, from ChatGPT.app
 | `approval_handling` | unsupported | none | Same. Approvals are forced to `never` |
 | `history_import` | experimental | session log | measured. Format internal |
 | `run_tools` | partial | `-c mcp_servers.amc-plugin-<key>...` (the same prefix as with Claude Code; Codex would merge servers of the same name) with `enabled_tools` and `default_tools_approval_mode="approve"`; used for [plugins](plugins.md) | code and automated tests of the arguments. Only tools that run without a question; the server runs outside the sandbox and is required, so one that does not start ends the run. Measured with codex-cli, a home of its own and a simulated model; not with a real model |
+| `network_guard` | partial | Nothing to set: the sandbox gives commands no network | documentation of Codex. Tool servers of the person are not covered |
 | `live_messages` | unsupported | none | Codex reads its input once. A message starts the next run |
 | `live_permission_mode` | unsupported | none | Measured with codex-cli 0.180.0-alpha.5.1: `codex exec` reads its settings once. The app server takes approval and sandbox policy only for later turns ("subsequent turns"), and `turn/settings/update` has no such field. A new mode counts from the next run |
 | `subagent_messages` | unsupported | none | Only the main agent takes messages |
