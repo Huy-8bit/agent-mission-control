@@ -19,7 +19,7 @@ from pathlib import Path
 
 PLUGINS = Path(__file__).resolve().parent.parent
 FAKES = PLUGINS / "tests" / "fakes"
-NAMES = ["hello", "iris-reader", "jira-reader", "mq-reader", "oracle-reader", "tafj-logs"]
+NAMES = ["amazonmq-reader", "hello", "iris-reader", "jira-reader", "kafka-reader", "mq-reader", "oracle-reader", "tafj-logs"]
 
 
 def manifest(name: str) -> dict:

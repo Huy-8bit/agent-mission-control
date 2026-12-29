@@ -12,6 +12,8 @@ A plugin is a folder or zip in the layout of a Claude Code plugin: `.claude-plug
 
 The collector of the machine checks, stores and starts plugins and is the only authority for approval, settings and secrets. The server keeps a copy for display and the places where a plugin is switched on. An approval is a yes in a window on the machine (or in a terminal there), for exactly these files, settings and tools.
 
+(Changed on 2026-12-28: skills are taken, as text that the agent reads. Their fields that allow tools or run commands have no effect. Plugins come from a folder on the machine instead of an upload on the page. See [plugins.md](../plugins.md).)
+
 Skills, hooks, commands, agents, `bin/` and the other parts of a Claude Code plugin are refused in this version. So are servers over HTTP and commands that fetch or start other programs.
 
 ## Alternatives

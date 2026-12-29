@@ -446,10 +446,17 @@ func (s *Server) patchTask(w http.ResponseWriter, r *http.Request) error {
 	fields, revision := []string{}, 0
 	var mode *permissionChange
 	onlyMode := false // nothing else in the settings changed
-	begin := func(f func(tx pgx.Tx) error) error { return pgx.BeginFunc(r.Context(), s.pool, f) }
+	begin := func(f func(tx pgx.Tx) error) error { return s.write(r.Context(), f) }
 	_, settings := raw["exec_config"]
 	if settings { // they hold the permission mode, which has its own record
-		begin = func(f func(tx pgx.Tx) error) error { return s.withModeLocks(r.Context(), id, f) }
+		begin = func(f func(tx pgx.Tx) error) error {
+			return s.withModeLocks(r.Context(), id, func(tx pgx.Tx) error {
+				if err := joinWrite(r.Context(), tx); err != nil {
+					return err
+				}
+				return f(tx)
+			})
+		}
 	}
 	err = begin(func(tx pgx.Tx) (err error) {
 		ctx := r.Context()
@@ -484,13 +491,8 @@ func (s *Server) patchTask(w http.ResponseWriter, r *http.Request) error {
 			in.AcceptanceCriteria = []criterion{}
 		}
 		if in.ParentTaskID != nil {
-			var cycle bool
-			if err := tx.QueryRow(ctx, `WITH RECURSIVE up AS (SELECT id, parent_task_id FROM tasks WHERE id = $1
- UNION SELECT t.id, t.parent_task_id FROM tasks t JOIN up ON t.id = up.parent_task_id) SELECT EXISTS (SELECT 1 FROM up WHERE id = $2)`, in.ParentTaskID, id).Scan(&cycle); err != nil {
+			if err := checkParent(ctx, tx, id, *in.ParentTaskID); err != nil {
 				return err
-			}
-			if cycle {
-				return conflict("A task cannot be below itself.")
 			}
 		}
 		old, err := readRequest(ctx, tx, id)
@@ -553,6 +555,17 @@ func (s *Server) patchTask(w http.ResponseWriter, r *http.Request) error {
 	return s.sendTask(w, r, 200, id)
 }
 
+// checkParent refuses a task above another one if it is below it already.
+func checkParent(ctx context.Context, q querier, id, parent uuid.UUID) error {
+	var cycle bool
+	err := q.QueryRow(ctx, `WITH RECURSIVE up AS (SELECT id, parent_task_id FROM tasks WHERE id = $1
+ UNION SELECT t.id, t.parent_task_id FROM tasks t JOIN up ON t.id = up.parent_task_id) SELECT EXISTS (SELECT 1 FROM up WHERE id = $2)`, parent, id).Scan(&cycle)
+	if err == nil && cycle {
+		err = conflict("A task cannot be below itself.")
+	}
+	return err
+}
+
 func (s *Server) setTaskStatus(w http.ResponseWriter, r *http.Request) error {
 	id, err := pathID(r, "id")
 	if err != nil {
@@ -608,11 +621,19 @@ func (s *Server) changeStatus(ctx context.Context, id uuid.UUID, to task.Status,
 }
 
 func addDependency(ctx context.Context, tx pgx.Tx, id, on uuid.UUID) error {
+	if err := checkDependency(ctx, tx, id, on); err != nil {
+		return err
+	}
+	_, err := tx.Exec(ctx, `INSERT INTO task_dependencies (task_id, depends_on_id) VALUES ($1, $2) ON CONFLICT DO NOTHING`, id, on)
+	return err
+}
+
+func checkDependency(ctx context.Context, q querier, id, on uuid.UUID) error {
 	if id == on {
 		return conflict("A task cannot depend on itself.")
 	}
 	var same, cycle bool
-	err := tx.QueryRow(ctx, `WITH RECURSIVE down AS (SELECT depends_on_id FROM task_dependencies WHERE task_id = $2
+	err := q.QueryRow(ctx, `WITH RECURSIVE down AS (SELECT depends_on_id FROM task_dependencies WHERE task_id = $2
  UNION SELECT d.depends_on_id FROM task_dependencies d JOIN down ON d.task_id = down.depends_on_id)
 SELECT (SELECT workspace_id FROM tasks WHERE id = $1) = o.workspace_id, EXISTS (SELECT 1 FROM down WHERE depends_on_id = $1)
 FROM tasks o WHERE o.id = $2 AND o.merged_into IS NULL`, id, on).Scan(&same, &cycle)
@@ -625,8 +646,7 @@ FROM tasks o WHERE o.id = $2 AND o.merged_into IS NULL`, id, on).Scan(&same, &cy
 	if cycle {
 		return conflict("This dependency would make a cycle.")
 	}
-	_, err = tx.Exec(ctx, `INSERT INTO task_dependencies (task_id, depends_on_id) VALUES ($1, $2) ON CONFLICT DO NOTHING`, id, on)
-	return err
+	return nil
 }
 
 func (s *Server) addDependency(w http.ResponseWriter, r *http.Request) error {
@@ -640,7 +660,7 @@ func (s *Server) addDependency(w http.ResponseWriter, r *http.Request) error {
 	if err := readJSON(r, smallBody, &in); err != nil {
 		return err
 	}
-	if err := pgx.BeginFunc(r.Context(), s.pool, func(tx pgx.Tx) error {
+	if err := s.write(r.Context(), func(tx pgx.Tx) error {
 		if _, err := tx.Exec(r.Context(), `SELECT pg_advisory_xact_lock(7410003)`); err != nil { // two adds could make a cycle together
 			return err
 		}
@@ -660,12 +680,14 @@ func (s *Server) removeDependency(w http.ResponseWriter, r *http.Request) error 
 	if err != nil {
 		return err
 	}
-	tag, err := s.pool.Exec(r.Context(), `DELETE FROM task_dependencies WHERE task_id = $1 AND depends_on_id = $2`, id, on)
-	if err != nil {
+	if err := s.write(r.Context(), func(tx pgx.Tx) error {
+		tag, err := tx.Exec(r.Context(), `DELETE FROM task_dependencies WHERE task_id = $1 AND depends_on_id = $2`, id, on)
+		if err == nil && tag.RowsAffected() == 0 {
+			err = notFound("dependency")
+		}
 		return err
-	}
-	if tag.RowsAffected() == 0 {
-		return notFound("dependency")
+	}); err != nil {
+		return err
 	}
 	return s.dependencyChanged(w, r, "task.dependency_remove", id, on)
 }
@@ -694,17 +716,48 @@ func (s *Server) linkSession(w http.ResponseWriter, r *http.Request) error {
 	if err := readJSON(r, smallBody, &in); err != nil {
 		return err
 	}
-	tag, err := s.pool.Exec(r.Context(), `INSERT INTO task_sessions (task_id, session_id, basis) SELECT t.id, s.id, 'user' FROM tasks t, sessions s
+	if err := s.write(r.Context(), func(tx pgx.Tx) error {
+		tag, err := tx.Exec(r.Context(), `INSERT INTO task_sessions (task_id, session_id, basis) SELECT t.id, s.id, 'user' FROM tasks t, sessions s
 WHERE t.id = $1 AND s.id = $2 AND t.merged_into IS NULL AND t.workspace_id = s.workspace_id AND s.id NOT IN (`+hiddenSessions+`) ON CONFLICT (task_id, session_id) DO UPDATE SET basis = 'user'`, id, in.SessionID)
-	if err != nil {
+		if err == nil && tag.RowsAffected() == 0 {
+			err = badRequest(otherPlace)
+		}
 		return err
-	}
-	if tag.RowsAffected() == 0 {
-		return badRequest("The task and the session must exist in the same workspace.")
+	}); err != nil {
+		return err
 	}
 	s.auditRequest(r, "task.link_session", "task", id, map[string]any{"session_id": in.SessionID})
 	s.changed("tasks", "sessions")
 	w.WriteHeader(204)
+	return nil
+}
+
+const otherPlace = "The task and the session must exist in the same workspace."
+
+func checkMerge(ctx context.Context, q querier, id, into uuid.UUID) error {
+	if id == into {
+		return conflict("A task cannot be merged into itself.")
+	}
+	var origin string
+	var from, to uuid.UUID
+	if err := q.QueryRow(ctx, `SELECT origin, workspace_id FROM tasks WHERE id = $1 AND merged_into IS NULL`, id).Scan(&origin, &from); err != nil {
+		return err
+	}
+	if origin != "inferred" && origin != "discovered" {
+		return conflict("Only discovered and inferred tasks can be merged.")
+	}
+	var below bool
+	if err := q.QueryRow(ctx, `WITH RECURSIVE up AS (SELECT id, parent_task_id FROM tasks WHERE id = $1
+ UNION SELECT t.id, t.parent_task_id FROM tasks t JOIN up ON t.id = up.parent_task_id)
+SELECT (SELECT workspace_id FROM tasks WHERE id = $1 AND merged_into IS NULL), EXISTS (SELECT 1 FROM up WHERE id = $2)`, into, id).Scan(&to, &below); err != nil {
+		return invalidField("into_task_id", "This task does not exist")
+	}
+	if from != to {
+		return invalidField("into_task_id", "This task belongs to another workspace")
+	}
+	if below {
+		return conflict("A task cannot be merged into a task below it.")
+	}
 	return nil
 }
 
@@ -719,30 +772,13 @@ func (s *Server) mergeTask(w http.ResponseWriter, r *http.Request) error {
 	if err := readJSON(r, smallBody, &in); err != nil {
 		return err
 	}
-	if id == in.Into {
-		return conflict("A task cannot be merged into itself.")
-	}
-	err = pgx.BeginFunc(r.Context(), s.pool, func(tx pgx.Tx) error {
+	err = s.write(r.Context(), func(tx pgx.Tx) error {
 		ctx := r.Context()
-		var origin string
-		var from, to uuid.UUID
-		if err := tx.QueryRow(ctx, `SELECT origin, workspace_id FROM tasks WHERE id = $1 AND merged_into IS NULL FOR UPDATE`, id).Scan(&origin, &from); err != nil {
+		if _, err := tx.Exec(ctx, `SELECT 1 FROM tasks WHERE id = $1 FOR UPDATE`, id); err != nil {
 			return err
 		}
-		if origin != "inferred" && origin != "discovered" {
-			return conflict("Only discovered and inferred tasks can be merged.")
-		}
-		var below bool
-		if err := tx.QueryRow(ctx, `WITH RECURSIVE up AS (SELECT id, parent_task_id FROM tasks WHERE id = $1
- UNION SELECT t.id, t.parent_task_id FROM tasks t JOIN up ON t.id = up.parent_task_id)
-SELECT (SELECT workspace_id FROM tasks WHERE id = $1 AND merged_into IS NULL), EXISTS (SELECT 1 FROM up WHERE id = $2)`, in.Into, id).Scan(&to, &below); err != nil {
-			return invalidField("into_task_id", "This task does not exist")
-		}
-		if from != to {
-			return invalidField("into_task_id", "This task belongs to another workspace")
-		}
-		if below {
-			return conflict("A task cannot be merged into a task below it.")
+		if err := checkMerge(ctx, tx, id, in.Into); err != nil {
+			return err
 		}
 		for _, q := range []string{
 			`INSERT INTO task_sessions (task_id, session_id, basis) SELECT $2, session_id, 'user' FROM task_sessions WHERE task_id = $1 ON CONFLICT DO NOTHING`,

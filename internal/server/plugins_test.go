@@ -167,6 +167,10 @@ func (d *shelf) answer(id string, c plugin.Command) map[string]any {
 			d.l[at].Status, d.l[at].Version, d.l[at].Digest = plugin.Pending, "2.0.0", "d2"
 		}
 		ack.Ignored = []string{".git"}
+	case plugin.OpCopy:
+		x := d.l[slices.IndexFunc(d.l, func(x plugin.Installed) bool { return x.ID == c.From })]
+		x.ID, x.Key, x.Status, x.SecretsSet, x.Allow, x.ApprovedAt, x.ApprovedManifest = c.ID, c.Key, plugin.NeedsConfig, nil, nil, nil, nil
+		d.l = append(d.l, x)
 	case plugin.OpConfigure:
 		if c.Config != nil {
 			d.l[at].Config, d.l[at].Status = c.Config, plugin.Pending
@@ -315,6 +319,44 @@ func TestPluginLife(t *testing.T) {
 	e.call(e.admin, "DELETE", path, nil, 404)
 }
 
+// One plugin can be there several times, each with its own settings.
+func TestPluginCopies(t *testing.T) {
+	e := newEnv(t)
+	x := installed("kafka", plugin.Approved)
+	x.Config, x.SecretsSet = map[string]any{"base_url": "https://dev.example.com"}, []string{"token"}
+	d := e.shelf(x)
+	path := "/plugins/" + x.ID.String()
+	e.call(e.admin, "PUT", path+"/scope", map[string]any{"enabled": true}, 200)
+	n := d.count()
+	for _, key := range []string{"", "Not Good", "amc-x"} {
+		e.call(e.admin, "POST", path+"/copy", map[string]any{"key": key}, 400)
+	}
+	e.call(e.admin, "POST", "/plugins/"+uuid.NewString()+"/copy", map[string]any{"key": "kafka-uat"}, 404)
+	if d.count() != n {
+		t.Error("a wrong call reached the machine")
+	}
+	p := e.call(e.admin, "POST", path+"/copy", map[string]any{"key": "kafka-uat"}, 200)
+	if c := d.last(); c.Op != plugin.OpCopy || c.From != x.ID || c.ID == x.ID || c.Key != "kafka-uat" {
+		t.Errorf("the machine got %+v", c)
+	}
+	if p["id"] == x.ID.String() || p["key"] != "kafka-uat" || p["name"] != "kafka" || p["status"] != "NEEDS_CONFIG" || p["created_by"] != "test admin" || len(p["scopes"].([]any)) != 0 {
+		t.Errorf("the copy: %v", p)
+	}
+	e.call(e.admin, "PATCH", "/plugins/"+p["id"].(string), map[string]any{"config": map[string]any{"base_url": "https://uat.example.com"}}, 200)
+	for _, y := range items(e.get("/plugins")) {
+		want := map[any]string{"kafka": "https://dev.example.com", "kafka-uat": "https://uat.example.com"}[y["key"]]
+		if y["config"].(map[string]any)["base_url"] != want {
+			t.Errorf("%v has %v", y["key"], y["config"])
+		}
+	}
+	d.set(func(plugin.Command) map[string]any {
+		return map[string]any{"accepted": false, "reason": `unknown command about plugins "copy"`}
+	})
+	if c := codeIn(e.call(e.admin, "POST", path+"/copy", map[string]any{"key": "third"}, 409)); c != "update_collector" {
+		t.Error(c)
+	}
+}
+
 func TestPluginAnswers(t *testing.T) {
 	e := newEnv(t)
 	x := installed("jira", plugin.Approved)
@@ -404,8 +446,12 @@ func TestPluginAccess(t *testing.T) {
 		{"POST", "/plugins/check", map[string]any{"machine_id": d.id}},
 		{"POST", "/plugins/imports?machine_id=" + d.id.String(), nil},
 		{"POST", "/plugins/choose-folder", map[string]any{"machine_id": d.id}},
+		{"POST", "/skills/search", map[string]any{"directory": "skills.sh", "query": "sql"}},
+		{"POST", "/skills/find", map[string]any{"url": "https://github.com/some/skills"}},
+		{"POST", "/skills/install", map[string]any{"machine_id": d.id, "name": "x", "description": "x", "text": "x"}},
 		{"PATCH", id, map[string]any{"key": "other"}},
 		{"DELETE", id, nil},
+		{"POST", id + "/copy", map[string]any{"key": "other"}},
 		{"POST", id + "/approve", map[string]any{"digest": x.Digest, "allow": []string{}}},
 		{"PUT", id + "/scope", map[string]any{"enabled": true}},
 		{"POST", id + "/test", nil},
@@ -736,3 +782,62 @@ func TestPluginSecretStaysHidden(t *testing.T) {
 type writerFunc func([]byte) (int, error)
 
 func (f writerFunc) Write(b []byte) (int, error) { return f(b) }
+
+// The documents come from the machine. Nothing of them is stored.
+func TestPluginDocs(t *testing.T) {
+	e := newEnv(t)
+	x := installed("jira", plugin.Pending) // the person reads before the approval
+	d := e.shelf(x)
+	path := "/plugins/" + x.ID.String() + "/docs"
+	d.set(func(c plugin.Command) map[string]any {
+		return map[string]any{"accepted": true, "plugin": plugin.Ack{Installed: []plugin.Installed{x}, Docs: []plugin.Doc{{Path: "README.md", Text: "# Use\x1b[31m\n<script>x</script>"}}}}
+	})
+	l := items(e.get(path))
+	if len(l) != 1 || l[0]["path"] != "README.md" || !strings.HasPrefix(l[0]["text"].(string), "# Use") {
+		t.Errorf("%v", l)
+	}
+	if c := d.last(); c.Op != plugin.OpDocs || c.ID != x.ID {
+		t.Errorf("asked: %+v", c)
+	}
+	d.set(func(plugin.Command) map[string]any {
+		return map[string]any{"accepted": true, "plugin": plugin.Ack{Installed: []plugin.Installed{x}, Code: plugin.CodeDigestChanged}}
+	})
+	if r := e.call(e.admin, "GET", path, nil, 409); codeIn(r) != plugin.CodeDigestChanged {
+		t.Errorf("%v", r)
+	}
+	e.call(e.admin, "GET", "/plugins/"+uuid.NewString()+"/docs", nil, 404)
+}
+
+// How agents reach databases is the person's decision, and each run is told.
+func TestDataThroughPlugins(t *testing.T) {
+	e := newEnv(t)
+	e.s.cfg.NoLogin = true
+	now := e.get("/settings")
+	if now["data_through_plugins"] != true {
+		t.Fatalf("the default: %v", now)
+	}
+	m := e.machine("a", true)
+	run := func() any {
+		t.Helper()
+		task := e.call(e.admin, "POST", "/tasks", map[string]any{"title": "T", "exec_config": map[string]any{"provider": "fake", "machine_id": m.id, "cwd": "/work/app", "permission_mode": "ask"}}, 201)["id"].(string)
+		e.call(e.admin, "POST", "/tasks/"+task+"/run", nil, 202)
+		return m.next()["data_through_plugins"]
+	}
+	if v := run(); v != true {
+		t.Errorf("a run: %v", v)
+	}
+	now["data_through_plugins"] = false
+	if r := e.call("", "PUT", "/settings", now, 403); codeIn(r) != "forbidden" { // like curl in the shell of an agent
+		t.Errorf("%v", r)
+	}
+	delete(now, "data_through_plugins")
+	now["retention_days"] = 9
+	if got := e.call("", "PUT", "/settings", now, 200); got["data_through_plugins"] != true || got["retention_days"] != 9.0 {
+		t.Errorf("left out: %v", got)
+	}
+	now["data_through_plugins"] = false
+	e.call(e.admin, "PUT", "/settings", now, 200)
+	if v := run(); v != nil && v != false {
+		t.Errorf("a run after it is off: %v", v)
+	}
+}

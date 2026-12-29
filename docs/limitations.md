@@ -2,7 +2,7 @@
 
 **Documents and setup files**
 - Secrets are found by pattern only. A password or key of letters only (in a sentence, a table or as `API_KEY=abcdefghijkl`) can be missed, as can `pass: 123456`; harmless text that looks like a secret is hidden.
-- PDFs and images are not searched for secrets; they are marked as not searched. In Office files the text, deleted text of tracked changes, hidden sheets, comments, headers, footers and notes are searched; a file with pictures or embedded parts is marked. A search that cannot be finished refuses the file.
+- PDFs and images are not searched for secrets; they are marked as not searched. In Office files all text is searched, also deleted text of tracked changes, hidden sheets, comments, headers, footers, notes, styles, attributes, data connections and what pivot tables keep; a file with pictures, embedded parts or packed data (base64) is marked. A search that cannot be finished refuses the file.
 - Word, Excel and PowerPoint files reach the AI as text only, without pictures and layout.
 - AI tidy works only with Claude Code. Codex cannot tidy, because its shell cannot be removed.
 - AI tidy sees text files only; INDEX.md does not list PDF or Office files. Each line of text must still exist after the change, so a proposal that cuts a code block or uses a document twice is refused as a whole.
@@ -63,7 +63,8 @@
 - The yes of the assistant to a power action counts for one minute, and the countdown is 30 seconds. Automated tests use a fake system command, so the real actions need the steps in [setup](setup.md).
 - Stages of a workflow share one folder, without a Git worktree, also when they run side by side. Let only one of them edit files.
 - Workers of a main agent share its folder. They are told to keep to separate files, but nothing enforces it.
-- While workers still run after the main agent ended its turn, a new message to it waits until the run is over.
+- While workers still run after the main agent ended its turn, a new message to it waits until the run is over. The run waits for them without an end of its own (Claude Code would drop them after ten minutes); a worker that hangs holds it until a person stops it or the time limit of the task is reached.
+- The assistant can file, start, stop and change tasks, workspaces and projects, but not yet merge tasks, set what a task waits for, send a stage back, archive a workspace or delete a file. A person does that in the web app.
 - One server process; a second one refuses to start. No high availability.
 - People share the roles admin and viewer. There are no personal accounts and no rights per workspace for people.
 - Files that people attach are not scanned for malware, and are not redacted.
@@ -75,10 +76,14 @@
 
 **Plugins**
 - Declared permissions and hosts are not enforced. A plugin runs with your rights.
-- Only one MCP server on stdio. Skills, hooks, commands, agents and `bin/` are refused.
+- Only one MCP server on stdio, and skills. Hooks, commands, agents and `bin/` are refused.
+- *Databases only through plugins* does not cover this computer, containers, your own tool servers or a deliberate way around. On Windows it is only an instruction. See [security](security.md#databases-only-through-plugins). While it is on, the sandbox of Claude Code also stops some harmless things: `open` and AppleScript on macOS, and scripts of yours that call a host of a connection.
+- A change in the plugin folder is seen at the start of the collector or with *Look again*, not at once.
+- Skills are installed only from public repositories on GitHub, not from private ones or other hosts, and nobody looks for new versions by itself. GitHub answers 60 questions an hour without a login; an install needs two, or none after a look at the same repository.
+- The search uses the open search of skills.sh, which its documentation does not describe and which can change, and that of SkillsMP, which allows 50 searches a day. Installs and stars are the numbers of the directory, not a check of the skill.
 - Zip up to 32 MB, 100 MB unpacked, 2000 files.
 - Plugins reach runs that Mission Control starts, not the assistant and not your own sessions. Codex gets only the tools that run without a question, and a plugin server that does not start ends a Codex run.
 - Switching off counts from the next start; a running tool server lives until its run ends.
 - The window for the approval needs macOS or Linux with `zenity`; a terminal works without it. Windows is not supported.
 - A program that the person chooses to run a plugin can change without a new approval.
-- No real run of Claude Code or Codex with a plugin, and no sample plugin against a real system, has been tried.
+- Tried with real Claude Code on macOS only with the sample `hello` and one skill. Of the sample plugins, `oracle-reader` (one `SELECT 1`), `amazonmq-reader` (`list_queues`) and `kafka-reader` (`list_topics`) were tried against real systems, one call each; their other tools and the other samples were not. No run of Codex with a real model has been tried.

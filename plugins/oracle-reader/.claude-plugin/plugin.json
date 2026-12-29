@@ -1,7 +1,7 @@
 {
   "name": "oracle-reader",
-  "version": "1.0.0",
-  "description": "Runs single SELECT statements on an Oracle database inside a read-only transaction. Use a database account that only has SELECT rights.",
+  "version": "1.1.0",
+  "description": "Runs single SELECT statements on an Oracle database inside a read-only transaction, and reads T24 records. Use a database account that only has SELECT rights.",
   "author": { "name": "Agent Mission Control" },
   "license": "MIT",
   "userConfig": {
@@ -81,6 +81,8 @@
         { "name": "query", "description": "Runs one SELECT statement in a read-only transaction and returns its rows.", "read_only": true },
         { "name": "list_tables", "description": "Lists the tables and views that the account can see.", "read_only": true },
         { "name": "describe_table", "description": "Shows the columns and the primary key of one table or view.", "read_only": true },
+        { "name": "find_t24_table", "description": "Finds the Oracle table of a T24 file in TAFJ_VOC.", "read_only": true },
+        { "name": "read_t24_record", "description": "Reads one T24 record as XML text.", "read_only": true },
         { "name": "check_sql", "description": "Tells whether a statement would be accepted, without contacting the database.", "read_only": true }
       ],
       "permissions": {

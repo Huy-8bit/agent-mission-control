@@ -1,0 +1,64 @@
+{
+  "name": "kafka-reader",
+  "version": "1.0.0",
+  "description": "Reads topics, offsets, consumer groups and messages of Kafka through the REST API of Kafka UI (Kafbat). GET only: no consumer group is joined, no offset is committed and nothing is sent.",
+  "author": { "name": "Agent Mission Control" },
+  "license": "MIT",
+  "network": { "hosts": ["*"] },
+  "userConfig": {
+    "ui_url": {
+      "type": "string",
+      "title": "Kafka UI address",
+      "description": "The address of Kafka UI, such as https://kafka-ui.example.com. Plain http is accepted only for this machine.",
+      "required": true
+    },
+    "cluster": {
+      "type": "string",
+      "title": "Cluster name",
+      "description": "The name of the cluster as Kafka UI shows it.",
+      "required": true
+    },
+    "topic_pattern": {
+      "type": "string",
+      "title": "Allowed topics",
+      "description": "Only topics whose name matches this pattern are listed and read, such as orders.* (* and ? are wildcards).",
+      "default": "*"
+    },
+    "timeout_seconds": {
+      "type": "number",
+      "title": "Time limit (seconds)",
+      "description": "The longest time for one request. 5 to 280.",
+      "default": 60,
+      "min": 5,
+      "max": 280
+    },
+    "ca_file": {
+      "type": "file",
+      "title": "CA certificate file",
+      "description": "A PEM file with the authority that signed the certificate of Kafka UI, when this machine does not know it."
+    },
+    "cookie": {
+      "type": "string",
+      "title": "Login cookie",
+      "description": "The Cookie header of a signed-in browser request, only if Kafka UI asks for a sign-in. It expires.",
+      "sensitive": true
+    }
+  },
+  "metadata": {
+    "missionControl": {
+      "schema": 1,
+      "tools": [
+        { "name": "list_topics", "description": "Lists the topics of the cluster.", "read_only": true },
+        { "name": "describe_topic", "description": "Shows the partitions of a topic with their offsets and message counts.", "read_only": true },
+        { "name": "consumer_groups", "description": "Shows the consumer groups of a topic with state, members and lag.", "read_only": true },
+        { "name": "read_messages", "description": "Shows the newest messages of a topic without joining a consumer group.", "read_only": true },
+        { "name": "search_messages", "description": "Searches a text in the messages of one topic.", "read_only": true }
+      ],
+      "permissions": {
+        "files": "read",
+        "commands": false,
+        "reason": "Sends only GET requests for topics, consumer groups and messages to the Kafka UI in the settings. Reads one file: the CA certificate, when you choose one."
+      }
+    }
+  }
+}

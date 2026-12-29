@@ -35,6 +35,9 @@ func TestAssistant(t *testing.T) {
 
 	call := func(want int, tool string, args map[string]any) any {
 		t.Helper()
+		if want == 200 {
+			m.agree(s, tool, args)
+		}
 		return e.call(m.token, "POST", "/assistant/call", map[string]any{"execution_id": s["execution_id"], "tool": tool, "arguments": args}, want)["result"]
 	}
 	has := func(v any, want string) {
@@ -52,8 +55,9 @@ func TestAssistant(t *testing.T) {
 	if l := call(200, "list_tasks", map[string]any{"search": "100%", "status": []string{"RUNNING"}}).([]any); len(l) != 1 {
 		t.Errorf("tasks: %v", l)
 	}
-	for _, tool := range []string{"get_task", "run_task", "send_message", "stop_task", "set_task_status", "update_task"} { // not its own conversation
-		call(409, tool, map[string]any{"task_id": id, "text": "x", "status": "COMPLETED", "title": "x"})
+	for tool, args := range map[string]map[string]any{"get_task": {}, "run_task": {}, "send_message": {"text": "x"}, "stop_task": {}, "set_task_status": {"status": "COMPLETED"}, "update_task": {"title": "x"}} { // not its own conversation
+		args["task_id"] = id
+		call(409, tool, args)
 	}
 	call(400, "decide_approval", nil)
 	has(call(200, "update_workspace", map[string]any{"workspace_id": store.Inbox, "name": "Main work"}), "Main work")

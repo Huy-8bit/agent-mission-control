@@ -139,6 +139,27 @@ func approvalLines(a *approval, language string) (out []string) {
 		return out
 	}
 
+	skills := func(m *plugin.Manifest) (out []string) {
+		for _, s := range m.Skills {
+			out = append(out, s.Name)
+		}
+		return out
+	}
+	if m.IsSkill() {
+		line(say("Allow the skill %s for the agents of this machine?", "Cho phép agent trên máy này dùng skill %s?"), quoted(m.Name, 40))
+		line(say("Name in Mission Control: %s. Fingerprint: %s", "Tên trong Mission Control: %s. Dấu nhận dạng: %s"), quoted(e.Key, 40), e.Digest[:12])
+		line("")
+		line("%s", say("A skill is a text of somebody else that agents follow, maybe with scripts that they can start. It gives them no new right, but it tells them what to do with the rights they have. Read it first, and only allow it if you trust its author.",
+			"Skill là văn bản do người khác viết mà agent làm theo, có thể kèm script để agent chạy. Skill không cho agent thêm quyền, nhưng bảo agent làm gì với quyền đang có. Hãy đọc trước, và chỉ cho phép nếu bạn tin tác giả."))
+		if e.ApprovedManifest != nil {
+			line("%s", say("Its files changed since your last approval. If you allow it, it is on again at once wherever it was switched on before.",
+				"Tệp của skill đã đổi so với lần duyệt trước. Nếu bạn cho phép, skill bật lại ngay ở mọi nơi đã bật trước đó."))
+		}
+		line("")
+		list(say("Skills", "Skill"), marked(skills(m)))
+		line(say("What it is for, in the author's words: %s", "Dùng để làm gì, theo lời tác giả: %s"), quoted(m.Description, 400))
+		return out
+	}
 	line(say("Allow the plugin %s, version %s, on this machine?", "Cho phép plugin %s, phiên bản %s, chạy trên máy này?"), quoted(m.Name, 40), quoted(m.Version, 64))
 	line(say("Name in Mission Control: %s. Fingerprint: %s", "Tên trong Mission Control: %s. Dấu nhận dạng: %s"), quoted(e.Key, 40), e.Digest[:12])
 	line("")
@@ -259,6 +280,9 @@ func approvalLines(a *approval, language string) (out []string) {
 		line(say("The author's reason: %s", "Lý do của tác giả: %s"), quoted(m.Permissions.Reason, 200))
 	}
 	list(say("Tools", "Công cụ"), marked(names(m)))
+	if len(m.Skills) > 0 {
+		list(say("Skills, texts that agents follow", "Skill, là văn bản agent làm theo"), marked(skills(m)))
+	}
 	list(say("Tools that run WITHOUT asking you", "Công cụ chạy mà KHÔNG hỏi bạn"), marked(a.allow))
 	for _, author := range []bool{false, true} {
 		for i := range m.UserConfig {
@@ -433,7 +457,7 @@ func confirmWindow(ctx context.Context, text, language string) (bool, error) {
 	return strings.TrimSpace(out.String()) == "yes", nil
 }
 
-// ListPlugins, ApprovePlugin and RemovePlugin are for "amc-collector plugin" in a terminal.
+// ListPlugins, SetPluginSecret, ApprovePlugin and RemovePlugin are for "amc-collector plugin" in a terminal.
 // They work on the same files as a running collector, and take turns with it.
 func ListPlugins(state string) ([]plugin.Installed, error) {
 	s := newPluginStore(state)
@@ -457,6 +481,38 @@ func (s *pluginStore) named(name string) (plugin.Installed, error) {
 		}
 	}
 	return plugin.Installed{}, fmt.Errorf("there is no plugin %q; see amc-collector plugin list", name)
+}
+
+// SetPluginSecret stores one secret of a connection. field may be empty if the connection has
+// only one. No error repeats the value.
+func SetPluginSecret(state, name, field, value string) (plugin.Installed, error) {
+	s := newPluginStore(state)
+	p, err := s.named(name)
+	if err != nil {
+		return p, err
+	}
+	if field == "" {
+		var names []string
+		for _, f := range p.Manifest.UserConfig {
+			if f.Sensitive {
+				names = append(names, f.Name)
+			}
+		}
+		if len(names) != 1 {
+			return p, fmt.Errorf("name the secret; %s has: %s", p.Key, strings.Join(names, ", "))
+		}
+		field = names[0]
+	}
+	code, issues, err := s.configure(&plugin.Command{Op: plugin.OpConfigure, ID: p.ID, Secrets: plugin.Secrets{field: &value}})
+	switch {
+	case err != nil:
+		return p, err
+	case len(issues) > 0:
+		return p, issues[0]
+	case code != "":
+		return p, errors.New("the connection is gone; see amc-collector plugin list")
+	}
+	return s.named(p.ID.String())
 }
 
 // ApprovePlugin asks in and out, which must be a terminal; the caller checks that. allow

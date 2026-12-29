@@ -52,15 +52,16 @@ func kindOf(z *zip.Reader) string {
 }
 
 type reader struct {
-	ctx   context.Context
-	z     *zip.Reader
-	index map[string]*zip.File
-	left  int64 // unpacked bytes that may still be read
-	piece int64 // of these, for one piece of XML, which is held in memory
-	out   strings.Builder
-	to    io.Writer // instead of out, and then without a limit
-	full  bool      // no more text is wanted
-	err   error     // why
+	ctx    context.Context
+	z      *zip.Reader
+	index  map[string]*zip.File
+	left   int64 // unpacked bytes that may still be read
+	piece  int64 // of these, for one piece of XML, which is held in memory
+	out    strings.Builder
+	to     io.Writer // instead of out, and then without a limit
+	full   bool      // no more text is wanted
+	missed bool      // something is there that nobody can search
+	err    error     // why
 }
 
 func newReader(z *zip.Reader) *reader {

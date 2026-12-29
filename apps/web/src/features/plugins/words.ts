@@ -7,8 +7,12 @@ export const STATUS: Record<Plugin["status"], { label: string; help: string; ton
   NEEDS_CONFIG: { label: tx("Needs settings"), help: tx("A required value is missing. Fill it in under Settings."), tone: "bg-warn-soft" },
   PENDING: { label: tx("Waiting for approval"), help: tx("It does not run until you approve it on the machine."), tone: "bg-warn-soft" },
   APPROVED: { label: tx("Approved"), help: tx("It runs where it is switched on."), tone: "bg-ok-soft" },
-  CHANGED: { label: tx("Changed on disk"), help: tx("The files on the machine are not the approved ones, so it does not run. Use Update to import it again, then approve it."), tone: "bg-err-soft" },
+  CHANGED: { label: tx("Changed on disk"), help: tx("The installed files are not the approved ones, so it does not run. Look at the plugin folder again, or remove this connection."), tone: "bg-err-soft" },
 };
+
+/** Only text for agents, and no tool server. */
+export const isSkill = (p: Plugin) => !p.manifest.server.command;
+export const titleOf = (p: Plugin) => p.manifest.display_name || p.name;
 
 const ISSUES: Record<Issue["code"], string> = {
   not_a_zip: tx("Not a zip file"),
@@ -30,6 +34,9 @@ const ISSUES: Record<Issue["code"], string> = {
   secret_not_sensitive: tx("A secret that is not marked as one"),
   unknown_config_key: tx("A setting that does not exist"),
   unsupported_component: tx("A part that is not supported"),
+  skill_invalid: tx("The skill is not valid"),
+  in_use: tx("In use"),
+  key_taken: tx("The name is taken"),
 };
 export const issueText = (code: Issue["code"]) => ISSUES[code] ?? code;
 
@@ -46,12 +53,12 @@ export function problemText(e: unknown): string {
     case "needs_config": return tx("A required value is missing. Fill in the settings and save them first.");
     case "no_window": return tx("This machine cannot show a window.");
     case "needs_approval": return tx("Only an approved plugin can do this. Approve it first.");
-    case "in_use": return tx("A run is using this plugin. Wait until it ends, then remove it.");
-    case "key_taken": return tx("Another plugin of this machine has the same tool server name. Rename that one, or remove it.");
-    case "name_differs": return tx("This is a different plugin: its name is not the same. Use Add plugin to install it as a new one.");
-    case "too_large": return tx("The zip is larger than 32 MB.");
+    case "in_use": return tx("A run is using this. Wait until it ends, then try again.");
+    case "name_differs": return tx("The new files have another name. Install them as a skill of their own.");
+    case "source": return tr(e.message);
+    case "key_taken": return tx("Another connection of this machine has this name. Choose another one.");
     default: {
-      const fields = Object.entries(e.fields).map(([k, v]) => `${k}: ${tr(v)}`);
+      const fields = Object.entries(e.fields).filter(([, v]) => v !== e.message).map(([k, v]) => `${k}: ${tr(v)}`);
       return fields.length ? `${errorText(e)} ${fields.join(" · ")}` : errorText(e);
     }
   }

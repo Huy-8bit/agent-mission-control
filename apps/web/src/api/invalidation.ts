@@ -5,46 +5,49 @@ import type { AmcEvent } from "./types";
 export type Scope = Partial<Record<"id" | "session_id" | "task_id" | "agent_id" | "workspace_id", string>>;
 type Topic = { roots: readonly string[]; scope: { session_id?: string; task_id?: string; agent_id?: string; workspace_id?: string } };
 
+/** What a waiting yes would change is read from the present state, so it is read again with it. */
+const PREVIEW = "approval-change";
+
 const BY_GROUP: Record<string, readonly string[]> = {
-  session: ["sessions", "session", "graph", "timeline", "overview", "workspaces", "projects", "repositories", "inbox", "channel"],
-  message: ["sessions", "session", "graph", "task", "activity"],
-  task: ["tasks", "task", "task-graph", "overview", "graph", "workspaces", "projects", "inbox"],
+  session: ["sessions", "session", "graph", "timeline", "overview", "workspaces", "projects", "repositories", "inbox", "channel", PREVIEW],
+  message: ["sessions", "session", "graph", "task", "activity", PREVIEW],
+  task: ["tasks", "task", "task-graph", "overview", "graph", "workspaces", "projects", "inbox", PREVIEW],
   agent: ["graph", "agent", "session", "sessions", "timeline", "overview", "activity", "channel"],
   tool: ["tool-calls", "timeline", "graph", "agent", "session", "sessions", "overview", "activity"],
   command: ["tool-calls", "timeline", "graph", "agent", "session", "sessions", "overview", "activity"],
   file: ["changes", "agent"],
-  approval: ["approvals", "sessions", "session", "tasks", "task", "timeline", "overview", "notifications", "inbox", "activity"],
+  approval: ["approvals", "sessions", "session", "tasks", "task", "timeline", "overview", "notifications", "inbox", "activity", PREVIEW],
   delivery: ["task", "tasks", "inbox"],
   artifact: ["artifacts", "activity"],
   usage: ["session", "sessions", "agent"],
-  execution: ["task", "tasks", "execution", "execution-targets", "timeline", "overview", "session", "inbox", "channel", "activity"],
+  execution: ["task", "tasks", "execution", "execution-targets", "timeline", "overview", "session", "inbox", "channel", "activity", PREVIEW],
   notification: ["notifications"],
-  permission: ["task", "tasks", "approvals", "timeline", "activity", "inbox"],
+  permission: ["task", "tasks", "approvals", "timeline", "activity", "inbox", PREVIEW],
 };
 
 const BY_KIND: Record<string, readonly string[]> = {
-  machines: ["machines", "power", "providers", "execution-targets", "overview", "inbox", "channel", "app", "usage"],
+  machines: ["machines", "power", "providers", "execution-targets", "overview", "inbox", "channel", "app", "usage", PREVIEW],
   providers: ["providers", "usage", "execution-targets", "overview", "inbox"],
-  settings: ["settings"],
+  settings: ["settings", PREVIEW],
   notifications: ["notifications"],
-  workspaces: ["workspaces", "projects", "repositories", "overview", "sessions", "tasks"],
-  projects: ["projects", "workspaces"],
-  repositories: ["repositories", "workspaces", "sessions", "session", "tasks"],
-  tasks: ["tasks", "task", "task-graph", "graph", "overview", "workspaces", "projects", "inbox", "channel"],
-  sessions: ["sessions", "session", "graph", "overview", "workspaces", "projects", "inbox", "channel"],
+  workspaces: ["workspaces", "projects", "repositories", "overview", "sessions", "tasks", PREVIEW],
+  projects: ["projects", "workspaces", PREVIEW],
+  repositories: ["repositories", "workspaces", "sessions", "session", "tasks", PREVIEW],
+  tasks: ["tasks", "task", "task-graph", "graph", "overview", "workspaces", "projects", "inbox", "channel", PREVIEW],
+  sessions: ["sessions", "session", "graph", "overview", "workspaces", "projects", "inbox", "channel", PREVIEW],
   agents: ["graph", "agent", "overview", "channel"],
-  approvals: ["approvals", "overview", "tasks", "task", "sessions", "session", "inbox"],
-  executions: ["task", "tasks", "execution", "execution-targets", "overview", "inbox", "channel"],
+  approvals: ["approvals", "overview", "tasks", "task", "sessions", "session", "inbox", PREVIEW],
+  executions: ["task", "tasks", "execution", "execution-targets", "overview", "inbox", "channel", PREVIEW],
   tool_calls: ["tool-calls", "timeline", "graph", "session", "sessions", "overview"],
-  attachments: ["attachments", "attachment", "task", "inbox"],
-  inbox: ["inbox"],
+  attachments: ["attachments", "attachment", "task", "inbox", PREVIEW],
+  inbox: ["inbox", PREVIEW],
   changes: ["changes"],
   artifacts: ["artifacts"],
   tokens: ["tokens"],
-  factory: ["factory"],
-  knowledge: ["knowledge", "workspaces", "projects"],
+  factory: ["factory", PREVIEW],
+  knowledge: ["knowledge", "workspaces", "projects", PREVIEW],
   audit: ["audit"],
-  plugins: ["plugins"],
+  plugins: ["plugins", PREVIEW],
 };
 
 export function topicOfEvent(e: Pick<AmcEvent, "event_type" | "session_id" | "task_id" | "agent_id" | "workspace_id">): Topic {

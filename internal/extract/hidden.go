@@ -5,6 +5,7 @@ import (
 	"path"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 )
 
@@ -26,8 +27,10 @@ const (
 // picture, an embedded file or a part that is no valid XML.
 func (r *reader) rest() (all bool, err error) {
 	all = true
-	seen, listed := map[string]bool{}, map[string]bool{}
-	if r.index["xl/workbook.xml"] != nil {
+	seen, listed, joined := map[string]bool{}, map[string]bool{}, map[string]bool{}
+	kind := kindOf(r.z) // main reads only the parts of this kind
+	r.write(r.z.Comment + between)
+	if kind == "xlsx" {
 		l, _ := r.listed() // on an error main says so, and then no sheet counts as read
 		for _, s := range l {
 			listed[s.part] = true
@@ -37,7 +40,11 @@ func (r *reader) rest() (all bool, err error) {
 	defer shared.close()
 	for _, f := range r.z.File {
 		n := f.Name
+		if f.Comment != "" {
+			r.write(f.Comment + between)
+		}
 		if strings.HasSuffix(n, "/") {
+			all = all && f.UncompressedSize64 == 0
 			continue
 		}
 		if seen[n] { // find gives only the first of two
@@ -45,17 +52,17 @@ func (r *reader) rest() (all bool, err error) {
 			continue
 		}
 		seen[n] = true
-		base := path.Base(n)
 		switch {
 		case strings.HasSuffix(n, ".rels"):
-			err = r.tokens(n, func(t xml.Token) bool {
+			if err = r.tokens(n, func(t xml.Token) bool {
 				if e, ok := t.(xml.StartElement); ok && attr(e, "TargetMode") == "External" {
 					r.write(attr(e, "Target") + "\n")
 				}
 				return true
-			})
-		case n == "[Content_Types].xml", stylePart.MatchString(base):
-		case n == "word/document.xml", slidePart.MatchString(n):
+			}); err == nil {
+				err = r.each(n)
+			}
+		case n == "word/document.xml", kind == "pptx" && slidePart.MatchString(n):
 			err = r.unseen(n)
 		case strings.HasPrefix(n, "xl/worksheets/") && strings.HasSuffix(n, ".xml"):
 			if err = r.behind(n); err == nil && !listed[n] {
@@ -68,6 +75,10 @@ func (r *reader) rest() (all bool, err error) {
 			}
 		case n == "xl/sharedStrings.xml":
 			err = r.each(n) // also those that no cell uses
+		case pivotPart.MatchString(n):
+			if err = r.everything(n); err == nil {
+				err = r.pivot(n, joined)
+			}
 		case strings.HasSuffix(n, ".xml"), strings.HasSuffix(n, ".vml"):
 			err = r.everything(n)
 		default:
@@ -78,17 +89,30 @@ func (r *reader) rest() (all bool, err error) {
 		}
 		all = all && err == nil
 	}
-	return all, nil
+	for n := range seen {
+		if recordPart.MatchString(n) && !joined[n] {
+			all = false // values whose names are not known
+		}
+	}
+	return all && !r.missed, nil
 }
 
 var (
-	slidePart = regexp.MustCompile(`^ppt/slides/slide\d+\.xml$`)
-	stylePart = regexp.MustCompile(`^(?:styles\w*|theme\d*|webSettings|fontTable|tableStyles|calcChain)\.xml$`)
+	slidePart  = regexp.MustCompile(`^ppt/slides/slide\d+\.xml$`)
+	pivotPart  = regexp.MustCompile(`^xl/pivotCache/pivotCacheDefinition\w*\.xml$`)
+	recordPart = regexp.MustCompile(`^xl/pivotCache/pivotCacheRecords\w*\.xml$`)
 
 	// spoken are attributes that hold what a person wrote.
-	spoken = map[string]bool{"descr": true, "title": true, "alt": true, "tooltip": true, "instr": true, "string": true, "prompt": true, "promptTitle": true, "error": true, "errorTitle": true, "display": true, "href": true}
+	spoken = map[string]bool{"descr": true, "title": true, "alt": true, "tooltip": true, "instr": true, "string": true, "prompt": true, "promptTitle": true, "error": true, "errorTitle": true, "display": true, "href": true, "comment": true}
 	// valued are elements that hold it in the attribute val.
-	valued = map[string]bool{"docVar": true, "alias": true, "tag": true, "default": true, "statusText": true, "helpText": true, "listItem": true, "lvlText": true, "placeholder": true}
+	valued = map[string]bool{"docVar": true, "alias": true, "tag": true, "default": true, "statusText": true, "helpText": true, "listItem": true, "lvlText": true, "placeholder": true, "listEntry": true, "tblCaption": true, "tblDescription": true, "inputCells": true, "filter": true, "customFilter": true}
+
+	// secretly are names of attributes whose value is worth a look, however it is written.
+	secretly = regexp.MustCompile(`(?i)passw|pwd|secret|token|api_?key|credential`)
+	// hashed are elements in which such an attribute holds only a hash.
+	hashed = regexp.MustCompile(`(?i)protection|protectedRange|modifyVerifier|fileSharing`)
+	// placed are elements that hold a number of the layout.
+	placed = map[string]bool{"posOffset": true, "pctPosHOffset": true, "pctPosVOffset": true, "pctWidth": true, "pctHeight": true}
 )
 
 // between ends a text so that nothing takes it together with the next one.
@@ -105,23 +129,185 @@ func said(e xml.StartElement) (out string) {
 	return out
 }
 
+// aside is said and all else in the attributes of an element that may be text. Names and
+// numbers of the format itself are left out.
+func (r *reader) aside(e xml.StartElement) string {
+	out := said(e)
+	if out != "" {
+		out += between[1:]
+	}
+	key, value := "", ""
+	for _, a := range e.Attr {
+		n, v := a.Name.Local, strings.TrimSpace(a.Value)
+		if v == "" || n == "xmlns" || a.Name.Space == "xmlns" {
+			continue
+		}
+		switch n {
+		case "name", "key":
+			key = v
+		case "value", "val", "v":
+			value = v
+		}
+		switch {
+		case r.packed(v):
+		case secretly.MatchString(n):
+			if !hashed.MatchString(e.Name.Local) {
+				out += between[1:] + n + `="` + v + `"` + between
+			}
+		case spoken[n]: // said has it
+		case len(v) >= 16 || strings.ContainsAny(v, " \t\n:=@/;"):
+			out += between[1:] + v + between
+		}
+	}
+	if key != "" && value != "" && !r.packed(value) {
+		out += between[1:] + key + ": " + value + between
+	}
+	return out
+}
+
+// packed says whether a text is a file in letters (base64). Nobody can search it, so the
+// document counts as not read completely.
+func (r *reader) packed(s string) bool {
+	if len(s) < 200 {
+		return false
+	}
+	parts := strings.Fields(s)
+	for i, p := range parts {
+		if i < len(parts)-1 && len(p) < 60 { // these are words
+			return false
+		}
+		for _, c := range []byte(p) {
+			if (c < 'a' || c > 'z') && (c < 'A' || c > 'Z') && (c < '0' || c > '9') && c != '+' && c != '/' && c != '=' {
+				return false
+			}
+		}
+	}
+	r.missed = r.missed || len(parts) > 0
+	return len(parts) > 0
+}
+
+// place says whether the text of an element is only a number of the layout.
+func place(element, s string) bool {
+	_, err := strconv.Atoi(s)
+	return err == nil && placed[element]
+}
+
+// remark is what stands in a part and belongs to no element.
+func remark(t xml.Token) string {
+	s := ""
+	switch t := t.(type) {
+	case xml.Comment:
+		s = string(t)
+	case xml.Directive:
+		s = string(t)
+	case xml.ProcInst:
+		if t.Target != "xml" {
+			s = string(t.Inst)
+		}
+	}
+	if s = strings.TrimSpace(s); s != "" {
+		return between + s + between
+	}
+	return ""
+}
+
+// pivot writes the values that a pivot table keeps of its source, which may be gone, each
+// with the name of its column. joined gets the parts with rows that were read.
+func (r *reader) pivot(name string, joined map[string]bool) error {
+	var columns []string
+	size := 0
+	cell := func(column string, e xml.StartElement) {
+		if v := attr(e, "v"); v != "" && (e.Name.Local == "s" || e.Name.Local == "n") {
+			r.write(column + ": " + v + between)
+		}
+	}
+	if err := r.tokens(name, func(t xml.Token) bool {
+		if e, ok := t.(xml.StartElement); ok && e.Name.Local == "cacheField" {
+			columns = append(columns, attr(e, "name"))
+			if size += len(attr(e, "name")) + 16; size > maxPiece {
+				r.fail(ErrLarge)
+			}
+		} else if ok && len(columns) > 0 {
+			cell(columns[len(columns)-1], e)
+		}
+		return true
+	}); err != nil {
+		return err
+	}
+	rels := path.Join(path.Dir(name), "_rels", path.Base(name)+".rels")
+	if r.index[rels] == nil {
+		return nil
+	}
+	var rows []string
+	if err := r.tokens(rels, func(t xml.Token) bool {
+		if e, ok := t.(xml.StartElement); ok && e.Name.Local == "Relationship" {
+			p := attr(e, "Target")
+			if !strings.HasPrefix(p, "/") {
+				p = path.Join(path.Dir(name), p)
+			}
+			if p = strings.TrimPrefix(p, "/"); recordPart.MatchString(p) && r.index[p] != nil && !joined[p] {
+				joined[p] = true
+				rows = append(rows, p)
+			}
+		}
+		return true
+	}); err != nil {
+		return err
+	}
+	for _, p := range rows {
+		depth, at := 0, 0
+		if err := r.tokens(p, func(t xml.Token) bool {
+			switch t := t.(type) {
+			case xml.StartElement:
+				if depth++; depth == 2 {
+					at = 0
+				} else if depth == 3 {
+					if at < len(columns) {
+						cell(columns[at], t)
+					} else {
+						r.missed = true
+					}
+					at++
+				}
+			case xml.EndElement:
+				depth--
+			}
+			return true
+		}); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // marks is what a pass over a part found.
-type marks struct{ tracked, fields bool }
+type marks struct{ tracked, fields, other bool }
 
 // unseen writes what flow does not show of a part that main has written already.
 func (r *reader) unseen(name string) error {
 	var m marks
+	in := ""
 	if err := r.tokens(name, func(t xml.Token) bool {
-		if e, ok := t.(xml.StartElement); ok {
-			switch e.Name.Local {
+		r.write(remark(t))
+		switch e := t.(type) {
+		case xml.EndElement:
+			in = ""
+		case xml.CharData:
+			switch in {
+			case "t", "delText", "instrText", "delInstrText":
+			default:
+				s := strings.TrimSpace(string(e))
+				m.other = m.other || s != "" && !place(in, s)
+			}
+		case xml.StartElement:
+			in = e.Name.Local
+			switch in {
 			case "del", "ins", "moveFrom", "moveTo", "delText":
 				m.tracked = true
 			case "instrText", "delInstrText":
 				m.fields = true
 			}
-			if s := said(e); s != "" {
-				r.write(s + between[1:])
-			}
+			r.write(r.aside(e))
 		}
 		return true
 	}); err != nil {
@@ -132,7 +318,7 @@ func (r *reader) unseen(name string) error {
 			return err
 		}
 	}
-	if m.tracked || m.fields {
+	if m.tracked || m.fields || m.other {
 		_, err := r.flow(name, whole)
 		return err
 	}
@@ -235,9 +421,7 @@ func (r *reader) flow(name string, v view) (m marks, err error) {
 				}
 			}
 			if v == whole {
-				if s := said(t); s != "" {
-					notes.WriteString(s + between[1:])
-				}
+				notes.WriteString(r.aside(t))
 				if notes.Len() > 1<<20 {
 					flush()
 				}
@@ -277,6 +461,10 @@ func (r *reader) flow(name string, v view) (m marks, err error) {
 					line()
 				}
 			}
+		case xml.Comment, xml.ProcInst, xml.Directive:
+			if v == whole {
+				notes.WriteString(remark(t))
+			}
 		case xml.CharData:
 			if len(names) == 0 || gone > 0 {
 				return true
@@ -302,7 +490,10 @@ func (r *reader) flow(name string, v view) (m marks, err error) {
 				kind = "field"
 			default:
 				s := strings.TrimSpace(string(t))
-				if v != whole || s == "" || n == "definedName" && !strings.Contains(s, `"`) { // else it is the place of a cell
+				if v != whole || s == "" || place(n, s) || n == "definedName" && !strings.Contains(s, `"`) && !strings.ContainsAny(s[:1], "0123456789+-") { // else it is the place of a cell
+					return true
+				}
+				if r.packed(s) {
 					return true
 				}
 				if texts == 0 && empty {
@@ -354,14 +545,13 @@ func (r *reader) behind(name string) error {
 func (r *reader) leaves(name string, want func(string) bool, group string) error {
 	in, open, any := "", 0, false
 	return r.tokens(name, func(t xml.Token) bool {
+		r.write(remark(t))
 		switch t := t.(type) {
 		case xml.StartElement:
 			if in = t.Name.Local; in == group {
 				open++
 			}
-			if s := said(t); s != "" {
-				r.write(s + between[1:])
-			}
+			r.write(r.aside(t))
 		case xml.EndElement:
 			if in = ""; t.Name.Local == group {
 				open--
@@ -371,7 +561,7 @@ func (r *reader) leaves(name string, want func(string) bool, group string) error
 				any = false
 			}
 		case xml.CharData:
-			if in != "" && want(in) && len(strings.TrimSpace(string(t))) > 0 {
+			if in != "" && want(in) && !r.packed(string(t)) && len(strings.TrimSpace(string(t))) > 0 {
 				r.write(string(t))
 				any = true
 			}

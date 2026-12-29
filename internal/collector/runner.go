@@ -389,6 +389,7 @@ func (r *runner) execute(x *run) event.Execution {
 		hooks.Tools = &contracts.ToolServer{Name: assistant.Server, Command: cmd, ReadOnly: assistant.ReadOnly()}
 	}
 	hooks.Servers, hooks.Private = r.servers(x, amc), r.private(x)
+	r.equip(x, &hooks)
 	defer x.endPlugins()
 	if err := r.files.fetch(x.ctx, x.spec.ExecutionID, x.spec.TaskID, x.spec.Attachments); err != nil {
 		r.report(x, "files", event.Delivery{Files: undelivered(x.spec.Attachments, err)})

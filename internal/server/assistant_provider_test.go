@@ -25,6 +25,9 @@ func TestAssistantChoosesProvider(t *testing.T) {
 		for k, v := range args {
 			in[k] = v
 		}
+		if want == 200 {
+			m.agree(s, "create_task", in)
+		}
 		return e.call(m.token, "POST", "/assistant/call", map[string]any{"execution_id": s["execution_id"], "tool": "create_task", "arguments": in}, want)
 	}
 	tasks := func() (n int) {
@@ -117,6 +120,9 @@ func (m *machine) assistantRun() func(int, map[string]any) map[string]any {
 		e.t.Helper()
 		in := map[string]any{"title": "x", "description": "y", "folder": "/work/app", "run": false}
 		maps.Copy(in, args)
+		if want == 200 {
+			m.agree(s, "create_task", in)
+		}
 		out, _ := e.call(m.token, "POST", "/assistant/call", map[string]any{"execution_id": s["execution_id"], "tool": "create_task", "arguments": in}, want)["result"].(map[string]any)
 		return out
 	}

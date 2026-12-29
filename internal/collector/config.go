@@ -36,6 +36,9 @@ type Config struct {
 	// AMCPath is the "amc" binary for the hooks of managed runs. Empty: next to the
 	// collector, then PATH.
 	AMCPath string `json:"amc_path,omitempty"`
+	// PluginFolder is where people put plugins and skills. Empty: "plugins" in the folder of
+	// Mission Control, or beside this file.
+	PluginFolder string `json:"plugin_folder,omitempty"`
 }
 
 // Execution is the local policy for managed runs. The server cannot change it: only a
@@ -130,6 +133,11 @@ func (c *Config) normalize() error {
 		return errors.New("server_url must not contain credentials")
 	}
 	c.ServerURL = strings.TrimRight(c.ServerURL, "/")
+	if c.PluginFolder != "" {
+		if c.PluginFolder, err = expand(c.PluginFolder); err != nil {
+			return err
+		}
+	}
 	for _, l := range [][]string{c.ExcludePaths, c.IncludePaths, c.Execution.AllowedRoots} {
 		for i, p := range l {
 			if l[i], err = expand(p); err != nil {

@@ -130,6 +130,7 @@ it("says in words what the assistant does with the knowledge", async () => {
   renderUi(<><Ask a={makeApproval({ id: uid(10, 91), tool_name: "mcp__mission-control__add_knowledge", input })} />
     <ul>{["list_knowledge", "read_knowledge"].map((name) => <Used key={name} c={{ name, status: "SUCCEEDED", error: null } as unknown as Parameters<typeof Used>[0]["c"]} />)}</ul></>);
   const card = within(screen.getByRole("article", { name: "Add a document to the knowledge" }));
+  await card.findByText("# Deploy");
   for (const x of ["# Deploy", "How we ship", "deploy.md", "Yes", "Text of the document"]) expect(card.getByText(x)).toBeInTheDocument();
   expect(await card.findByText(project.name)).toBeInTheDocument();
   expect(screen.getByText("Look at the knowledge")).toBeInTheDocument();

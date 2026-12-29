@@ -1,4 +1,5 @@
 /** Vietnamese texts. The key is the English text; keys that start with ~ are patterns for messages of the server. */
+import { change } from "./vi/change";
 import { chat } from "./vi/chat";
 import { command } from "./vi/command";
 import { home } from "./vi/home";
@@ -13,7 +14,7 @@ import { team } from "./vi/team";
 import { transfer } from "./vi/transfer";
 
 export const vi: Record<string, string> = {
-  ...shared, ...command, ...chat, ...monitor, ...server, ...home, ...team, ...permission, ...power, ...transfer, ...knowledge, ...plugins,
+  ...shared, ...command, ...chat, ...monitor, ...server, ...home, ...team, ...permission, ...power, ...transfer, ...knowledge, ...plugins, ...change,
   "Missing path parameter \"{0}\" for {1}": "Thiếu tham số đường dẫn \"{0}\" cho {1}",
   "The Mission Control server cannot be reached.": "Không kết nối được tới máy chủ Mission Control.",
   "The server answered {0} {1}": "Máy chủ trả lời {0} {1}",
@@ -1125,7 +1126,7 @@ export const vi: Record<string, string> = {
   "Which tasks failed, and why?": "Task nào bị lỗi, và vì sao?",
   "Create a task for me": "Tạo giúp tôi một task",
   "Create a task:": "Tạo task:",
-  "Ask about your tasks and agents, or say what to do: create a task, run it, stop it, write to its agent, change its status or the knowledge of a folder.": "Hỏi về task và agent của bạn, hoặc bảo nó làm: tạo task, chạy, dừng, nhắn cho agent, đổi trạng thái hay sửa tài liệu của một dự án.",
+  "Ask about your tasks and agents, or say what to do: create a task, run it, stop it, write to its agent, change its status or the knowledge of a folder. It can also change workflows, agent roles and settings.": "Hỏi về task và agent của bạn, hoặc bảo nó làm: tạo task, chạy, dừng, nhắn cho agent, đổi trạng thái hay sửa tài liệu của một dự án. Trợ lý cũng sửa được quy trình, vai trò agent và cài đặt.",
   "It looks things up by itself. Before each change it asks you here. It has no access to your files.": "Nó tự tra cứu thông tin. Trước mỗi thay đổi, nó hỏi bạn ngay tại đây. Nó không đọc được tệp của bạn.",
   "Conversation": "Trò chuyện",
   "Load earlier messages": "Tải tin nhắn cũ hơn",

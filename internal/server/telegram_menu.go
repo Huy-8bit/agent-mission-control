@@ -604,6 +604,8 @@ func (b *telegram) decided(ctx context.Context, at int64, id uuid.UUID, yes bool
 		} else if line != "" {
 			what = line
 		}
+	} else if x.changes() != "" {
+		what = first(b.changeLine(ctx, x), what)
 	}
 	line, in := "✅ "+strong(b.say("Đã cho phép", "Allowed")), "approve"
 	if !yes {

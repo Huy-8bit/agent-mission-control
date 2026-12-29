@@ -1,0 +1,17 @@
+{
+  "mcpServers": {
+    "amazonmq": {
+      "command": "python3",
+      "args": ["${CLAUDE_PLUGIN_ROOT}/server.py"],
+      "env": {
+        "AMAZONMQ_READER_URL": "${user_config.ui_url}",
+        "AMAZONMQ_READER_USER": "${user_config.username}",
+        "AMAZONMQ_READER_QUEUE_PATTERN": "${user_config.queue_pattern}",
+        "AMAZONMQ_READER_CA_FILE": "${user_config.ca_file}",
+        "AMAZONMQ_READER_TIMEOUT": "${user_config.timeout_seconds}",
+        "AMAZONMQ_READER_MAX_PAGE_MB": "${user_config.max_page_mb}",
+        "AMAZONMQ_READER_PASSWORD": "${user_config.password}"
+      }
+    }
+  }
+}

@@ -178,7 +178,7 @@ func (s *Server) putProject(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	x.ID = id
-	err = pgx.BeginFunc(r.Context(), s.pool, func(tx pgx.Tx) error {
+	err = s.write(r.Context(), func(tx pgx.Tx) error {
 		// The import of a profile locks the table. Whoever comes second must wait before it holds a row.
 		if _, err := tx.Exec(r.Context(), `LOCK TABLE projects IN ROW EXCLUSIVE MODE`); err != nil {
 			return err
@@ -206,12 +206,14 @@ func (s *Server) deleteProject(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	tag, err := s.pool.Exec(r.Context(), `DELETE FROM projects WHERE id = $1`, id)
-	if err != nil {
+	if err := s.write(r.Context(), func(tx pgx.Tx) error {
+		tag, err := tx.Exec(r.Context(), `DELETE FROM projects WHERE id = $1`, id)
+		if err == nil && tag.RowsAffected() == 0 {
+			err = notFound("project")
+		}
 		return err
-	}
-	if tag.RowsAffected() == 0 {
-		return notFound("project")
+	}); err != nil {
+		return err
 	}
 	s.auditRequest(r, "project.delete", "project", id, nil)
 	s.changed("projects", "workspaces", "repositories", "tasks")

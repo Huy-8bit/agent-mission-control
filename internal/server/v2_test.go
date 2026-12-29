@@ -569,6 +569,9 @@ func TestAssistantScope(t *testing.T) {
 	m.begin(run)
 	call := func(want int, tool string, args map[string]any) string {
 		t.Helper()
+		if want == 200 {
+			m.agree(run, tool, args)
+		}
 		b, _ := json.Marshal(e.call(m.token, "POST", "/assistant/call", map[string]any{"execution_id": run["execution_id"], "tool": tool, "arguments": args}, want))
 		return string(b)
 	}

@@ -24,6 +24,22 @@ export function useStillOn(p: Plugin | undefined): string {
   }).join(", ");
 }
 
+/** Where a plugin is on, in one line. */
+export function useWhere(): (p: Plugin) => string {
+  const workspaces = useWorkspaces().data ?? [];
+  const projects = useProjects().data ?? [];
+  return (p) => {
+    const names = (on: boolean) => p.scopes.filter((s) => s.enabled === on && (s.workspace_id || s.project_id)).map((s) => {
+      if (s.project_id) return tx("Project {0}", projects.find((x) => x.id === s.project_id)?.name ?? shortId(s.project_id));
+      const w = workspaces.find((x) => x.id === s.workspace_id);
+      return w ? workspaceName(w) : shortId(s.workspace_id ?? "");
+    }).join(", ");
+    const on = names(true), off = names(false);
+    if (onEverywhere(p)) return off ? tx("On everywhere, except: {0}", off) : tx("On everywhere");
+    return on ? tx("On in: {0}", on) : tx("Off");
+  };
+}
+
 export function Scopes({ plugin: p, admin }: { plugin: Plugin; admin: boolean }) {
   const workspaces = useWorkspaces();
   const projects = useProjects();

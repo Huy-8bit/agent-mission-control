@@ -437,7 +437,7 @@ func (s *Server) linkAttachment(w http.ResponseWriter, r *http.Request) error {
 	if to == nil {
 		target, to = "project", in.ProjectID
 	}
-	if err := pgx.BeginFunc(r.Context(), s.pool, func(tx pgx.Tx) error {
+	if err := s.write(r.Context(), func(tx pgx.Tx) error {
 		return linkFiles(r.Context(), tx, []uuid.UUID{id}, target, *to)
 	}); err != nil {
 		return err
@@ -518,7 +518,10 @@ func (s *Server) unlinkAttachment(w http.ResponseWriter, r *http.Request) error 
 	if err != nil {
 		return badRequest("Give task_id or project_id.")
 	}
-	if _, err := s.pool.Exec(r.Context(), `DELETE FROM attachment_links WHERE attachment_id = $1 AND target = $2 AND target_id = $3`, id, target, to); err != nil {
+	if err := s.write(r.Context(), func(tx pgx.Tx) error {
+		_, err := tx.Exec(r.Context(), `DELETE FROM attachment_links WHERE attachment_id = $1 AND target = $2 AND target_id = $3`, id, target, to)
+		return err
+	}); err != nil {
 		return err
 	}
 	s.auditRequest(r, "attachment.unlink", "attachment", id, map[string]any{target + "_id": to})

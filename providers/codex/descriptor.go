@@ -44,6 +44,7 @@ func (a *Adapter) Descriptor() contracts.Descriptor {
 			contracts.RunCallbacks:        c(contracts.Unsupported, "Commands run in a sandbox without network, so the agent cannot reach Mission Control"),
 			contracts.LivePermissionMode:  c(contracts.Unsupported, "Codex reads its settings once, at the start. A new mode applies from the next run"),
 			contracts.RunTools:            c(contracts.Partial, "Only tools that are allowed to run without a question, because a managed run cannot ask. Tool servers run outside the sandbox. One that does not start ends the run with an error"),
+			contracts.NetworkGuards:       c(contracts.Partial, "Commands have no network at all. Tool servers of the person are not covered"),
 		},
 		ExecutionModes: []contracts.ExecutionMode{
 			{ID: modeRead, Name: "Read only", Description: "Commands run in a sandbox that can read files but not write them, without network"},

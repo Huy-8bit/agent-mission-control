@@ -91,6 +91,14 @@ func (a *Adapter) backfill() time.Duration {
 	return 24 * time.Hour
 }
 
+// guardInfo is honest about a system where the provider has no sandbox.
+func guardInfo() contracts.CapabilityInfo {
+	if !guards {
+		return contracts.CapabilityInfo{Level: contracts.Unsupported, Note: "Claude Code has no sandbox for commands on this system. Agents are only told to use the plugins"}
+	}
+	return contracts.CapabilityInfo{Level: contracts.Partial, Note: "Commands open no direct connection to another computer and do not reach the hosts of the plugins. This computer, containers and tool servers of the person are not covered. Linux needs bubblewrap and socat"}
+}
+
 func on(b *bool) bool { return b == nil || *b }
 
 func (a *Adapter) Descriptor() contracts.Descriptor {
@@ -130,6 +138,7 @@ func (a *Adapter) Descriptor() contracts.Descriptor {
 			contracts.RunCallbacks:        c(contracts.Full, ""),
 			contracts.LivePermissionMode:  c(contracts.Partial, "Managed runs only; sub-agents follow too. A request that waits is taken back, and the agent tries the action again under the new mode"),
 			contracts.RunTools:            c(contracts.Full, "Tools that are not allowed beforehand follow the permission mode"),
+			contracts.NetworkGuards:       guardInfo(),
 		},
 		ExecutionModes: []contracts.ExecutionMode{
 			{ID: "manual", Name: "Ask", Description: "Each action that needs permission waits for your decision in Mission Control"},

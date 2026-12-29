@@ -117,7 +117,7 @@ func (s *Server) createWorkspace(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	id := uuid.New()
-	if err := insertWorkspace(r.Context(), s.pool, id, &in); err != nil {
+	if err := s.write(r.Context(), func(tx pgx.Tx) error { return insertWorkspace(r.Context(), tx, id, &in) }); err != nil {
 		if isUnique(err) {
 			return &apiError{Status: 409, Code: "conflict", Message: "A workspace with this name exists.", Fields: map[string]string{"name": "This name is taken"}}
 		}
@@ -197,7 +197,7 @@ func (s *Server) patchWorkspace(w http.ResponseWriter, r *http.Request) error {
 			}
 		}
 	}
-	if err := updateWorkspace(r.Context(), s.pool, id, &in); err != nil {
+	if err := s.write(r.Context(), func(tx pgx.Tx) error { return updateWorkspace(r.Context(), tx, id, &in) }); err != nil {
 		return err
 	}
 	s.auditRequest(r, "workspace.update", "workspace", id, nil)
@@ -213,7 +213,7 @@ func (s *Server) archiveWorkspace(w http.ResponseWriter, r *http.Request) error 
 	if id == store.Inbox {
 		return conflict("Inbox cannot be archived.")
 	}
-	err = pgx.BeginFunc(r.Context(), s.pool, func(tx pgx.Tx) error {
+	err = s.write(r.Context(), func(tx pgx.Tx) error {
 		ctx := r.Context()
 		tag, err := tx.Exec(ctx, `UPDATE workspaces SET archived_at = now() WHERE id = $1 AND archived_at IS NULL`, id)
 		if err != nil {
@@ -307,7 +307,7 @@ func (s *Server) patchRepository(w http.ResponseWriter, r *http.Request) error {
 	if err := json.Unmarshal(b, &in); err != nil {
 		return badRequest("The body is not valid: %s", err)
 	}
-	err = pgx.BeginFunc(r.Context(), s.pool, func(tx pgx.Tx) error {
+	err = s.write(r.Context(), func(tx pgx.Tx) error {
 		ctx := r.Context()
 		var ws uuid.UUID
 		if err := tx.QueryRow(ctx, `SELECT workspace_id FROM repositories WHERE id = $1 FOR UPDATE`, id).Scan(&ws); err != nil {
@@ -377,7 +377,10 @@ func (s *Server) patchMachine(w http.ResponseWriter, r *http.Request) error {
 	if in.DisplayName == "" || len(in.DisplayName) > 100 {
 		return invalidField("display_name", "The name must have 1 to 100 characters")
 	}
-	if _, err := s.pool.Exec(r.Context(), `UPDATE machines SET display_name = $2 WHERE id = $1 AND NOT virtual`, id, in.DisplayName); err != nil {
+	if err := s.write(r.Context(), func(tx pgx.Tx) error {
+		_, err := tx.Exec(r.Context(), `UPDATE machines SET display_name = $2 WHERE id = $1 AND NOT virtual`, id, in.DisplayName)
+		return err
+	}); err != nil {
 		return err
 	}
 	s.auditRequest(r, "machine.rename", "machine", id, map[string]any{"display_name": in.DisplayName})
@@ -420,7 +423,10 @@ func (s *Server) readNotifications(w http.ResponseWriter, r *http.Request) error
 	if err := readJSON(r, smallBody, &in); err != nil {
 		return err
 	}
-	if _, err := s.pool.Exec(r.Context(), `UPDATE notifications SET read_at = now() WHERE read_at IS NULL AND (cardinality($1::uuid[]) = 0 OR id = ANY($1))`, append([]uuid.UUID{}, in.IDs...)); err != nil {
+	if err := s.write(r.Context(), func(tx pgx.Tx) error {
+		_, err := tx.Exec(r.Context(), `UPDATE notifications SET read_at = now() WHERE read_at IS NULL AND (cardinality($1::uuid[]) = 0 OR id = ANY($1))`, append([]uuid.UUID{}, in.IDs...))
+		return err
+	}); err != nil {
 		return err
 	}
 	s.changed("notifications")
@@ -429,17 +435,19 @@ func (s *Server) readNotifications(w http.ResponseWriter, r *http.Request) error
 }
 
 type Settings struct {
-	RetentionDays           int             `json:"retention_days"`
-	RawRetentionDays        int             `json:"raw_retention_days"`
-	MaxConcurrentExecutions int             `json:"max_concurrent_executions"`
-	ApprovalTimeoutSec      int             `json:"approval_timeout_sec"`
-	StaleAfterMin           int             `json:"stale_after_min"`
-	AttachmentDays          int             `json:"attachment_days"`
-	Notify                  map[string]bool `json:"notify"`
+	RetentionDays           int `json:"retention_days"`
+	RawRetentionDays        int `json:"raw_retention_days"`
+	MaxConcurrentExecutions int `json:"max_concurrent_executions"`
+	ApprovalTimeoutSec      int `json:"approval_timeout_sec"`
+	StaleAfterMin           int `json:"stale_after_min"`
+	AttachmentDays          int `json:"attachment_days"`
+	// DataThroughPlugins: agents reach databases, brokers and the like only through plugins.
+	DataThroughPlugins bool            `json:"data_through_plugins"`
+	Notify             map[string]bool `json:"notify"`
 }
 
 func defaultSettings() Settings {
-	return Settings{RetentionDays: 0, RawRetentionDays: 7, MaxConcurrentExecutions: 3, ApprovalTimeoutSec: 600, StaleAfterMin: 30, AttachmentDays: 30,
+	return Settings{RetentionDays: 0, RawRetentionDays: 7, MaxConcurrentExecutions: 3, ApprovalTimeoutSec: 600, StaleAfterMin: 30, AttachmentDays: 30, DataThroughPlugins: true,
 		Notify: map[string]bool{"approval": true, "task_failed": true, "task_waiting": true, "machine_offline": true}}
 }
 
@@ -518,18 +526,27 @@ func (in *Settings) check() error {
 }
 
 func (s *Server) putSettings(w http.ResponseWriter, r *http.Request) error {
-	var in Settings
+	now, err := readSettings(r.Context(), s.pool)
+	if err != nil {
+		return err
+	}
+	in := Settings{DataThroughPlugins: now.DataThroughPlugins} // a caller that does not know it changes nothing
 	if err := readJSON(r, smallBody, &in); err != nil {
 		return err
+	}
+	if in.DataThroughPlugins != now.DataThroughPlugins {
+		if err := personGuard(r, "Only a person changes how agents reach databases. Use the app or an admin token."); err != nil {
+			return err
+		}
 	}
 	if err := in.check(); err != nil {
 		return err
 	}
-	if err := saveSettings(r.Context(), s.pool, &in); err != nil {
+	if err := s.write(r.Context(), func(tx pgx.Tx) error { return saveSettings(r.Context(), tx, &in) }); err != nil {
 		return err
 	}
 	s.settings.mu.Lock()
-	s.settings.v = &in
+	s.settings.v = nil // read again: of two writes at once the last one counts
 	s.settings.mu.Unlock()
 	p := who(r.Context())
 	s.audit(r.Context(), p.Name+" ("+p.Role+")", "settings.update", "settings", "", map[string]any{"settings": in})

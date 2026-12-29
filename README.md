@@ -3,7 +3,7 @@
 See and control the work of AI coding agents on your own machines: sessions, agents and sub-agents, tool calls, file changes, tasks, approvals. Claude Code is supported first, OpenAI Codex second; the core knows no provider by name.
 
 - **A software factory.** Agent roles with their own model, workflows with stages that you approve, knowledge and rules for each project folder, and a chat in every task.
-- **Plugins.** Give agents more tools, written by you, others or an AI: import a folder or zip, approve it on the machine, switch it on per workspace or project. See [plugins](docs/plugins.md) and the [samples](plugins/README.md).
+- **Plugins.** Give agents more tools, written by you, others or an AI: copy its folder into `plugins/`, fill in the connection, approve it on the machine, switch it on per workspace or project. Skills are found on skills.sh and SkillsMP, installed from GitHub, a text or a folder and approved the same way, and agents reach databases only through plugins. See [plugins](docs/plugins.md) and the [samples](plugins/README.md).
 - **Move the setup.** Export roles, workflows, workspaces and projects as a file, and the documents of a workspace or project as a zip, then import them on another machine after a preview. Documents can be read, added, checked and tidied by AI with an undo.
 - **An assistant in the app.** Ask what runs and what waits, or tell it to create, run, stop or correct a task. It asks before each change.
 - **Machine control.** Put a machine to sleep, restart it or shut it down from the app, Telegram or the assistant. Each needs a confirmation and can be cancelled for 30 seconds. macOS only for now.

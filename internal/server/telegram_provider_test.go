@@ -194,6 +194,7 @@ func TestTelegramAssistantAsksWithProvider(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t)
 	m := e.machine("desk", true)
+	m.twoProviders()
 	f := private(t, e)
 	f.write(tgOwner, tgOwner, "Tạo task", nil)
 	s := m.soon()
@@ -201,9 +202,9 @@ func TestTelegramAssistantAsksWithProvider(t *testing.T) {
 	x, exp := uuid.MustParse(s["execution_id"].(string)), time.Now().Add(time.Minute)
 	m.send(m.event(ev{typ: event.ApprovalRequested, session: s["external_session_id"].(string), exec: &x, at: time.Now(), payload: event.ApprovalRequest{
 		ApprovalID: uuid.New(), ToolName: "mcp__mission-control__create_task", Action: "mcp__mission-control__create_task: Read the log", Decidable: true, ExpiresAt: &exp,
-		Input: map[string]any{"title": "Log", "provider": "aaa", "permission_mode": "workspace-write"}}}))
+		Input: map[string]any{"title": "Log", "description": "Read the log", "folder": "/work/app", "provider": "aaa", "permission_mode": "workspace-write"}}}))
 	q := f.waitIn(tgOwner, "Tôi cần bạn đồng ý")
-	if s := q["text"].(string); !strings.Contains(s, "Công cụ AI: <b>aaa</b>") || !strings.Contains(s, "Quyền: <b>workspace-write</b>") || strings.Contains(s, "Model:") {
+	if s := q["text"].(string); !strings.Contains(s, "Công cụ AI: <code>aaa</code>") || !strings.Contains(s, "Quyền: <code>workspace-write</code>") || strings.Contains(s, "Model:") {
 		t.Errorf("request: %s", s)
 	}
 }

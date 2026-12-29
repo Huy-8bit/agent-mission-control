@@ -49,6 +49,7 @@ const (
 	SecretNotSensitive   = "secret_not_sensitive"
 	UnknownConfigKey     = "unknown_config_key"
 	UnsupportedComponent = "unsupported_component"
+	SkillInvalid         = "skill_invalid"
 )
 
 // Issue is one thing that the author or the person must put right.
@@ -133,7 +134,9 @@ type Manifest struct {
 	UserConfig  []ConfigField `json:"user_config"`
 	Tools       []Tool        `json:"tools"`
 	Permissions Permissions   `json:"permissions"`
-	Server      Server        `json:"server"`
+	Server      Server        `json:"server"` // no command: a skill
+	Skills      []Skill       `json:"skills,omitempty"`
+	Docs        []string      `json:"docs,omitempty"` // paths of its documents
 }
 
 // Field returns the config field with this name, or nil.
@@ -175,8 +178,11 @@ type Installed struct {
 // Operations of a Command.
 const (
 	OpList      = "list"
+	OpScan      = "scan" // look at the plugin folder, then list
+	OpDocs      = "docs"
 	OpImport    = "import"
 	OpChoose    = "choose"
+	OpCopy      = "copy"
 	OpConfigure = "configure"
 	OpApprove   = "approve"
 	OpTest      = "test"
@@ -187,11 +193,13 @@ const (
 // logged and never stored.
 type Command struct {
 	Op string `json:"op"`
-	// ID is the plugin. For a new one, in import and choose, the server chooses it.
+	// ID is the plugin. For a new one, in import, choose and copy, the server chooses it.
 	ID uuid.UUID `json:"id,omitzero"`
+	// From is for copy the installed plugin whose files the new one gets.
+	From uuid.UUID `json:"from,omitzero"`
 	// Replace says for import and choose that ID exists and gets a new version.
 	Replace bool   `json:"replace,omitempty"`
-	Key     string `json:"key,omitempty"` // configure: empty keeps it
+	Key     string `json:"key,omitempty"` // configure: empty keeps it; copy: that of the new one
 	// Digest is for import that of the zip (SHA-256 of its bytes), for approve that of the
 	// plugin that the person saw.
 	Digest string `json:"digest,omitempty"`
@@ -229,6 +237,31 @@ type Ack struct {
 	Undeclared []string `json:"undeclared,omitempty"`
 	Missing    []string `json:"missing,omitempty"`
 	TestError  string   `json:"test_error,omitempty"`
+	Docs       []Doc    `json:"docs,omitempty"`
+}
+
+// Folder is what the collector found in the folder where people put plugins.
+type Folder struct {
+	Path      string    `json:"path"`
+	ScannedAt time.Time `json:"scanned_at"`
+	Error     string    `json:"error,omitempty"` // the folder cannot be read
+	Found     []Found   `json:"found"`
+	Problems  []Problem `json:"problems"`
+	Skipped   []string  `json:"skipped"` // folders that are no plugin and no skill
+}
+
+// Found is a plugin or skill in the folder that is installed as it is there.
+type Found struct {
+	Folder string `json:"folder"`
+	Name   string `json:"name"`
+	Digest string `json:"digest"`
+}
+
+// Problem says why a folder was not taken.
+type Problem struct {
+	Folder string  `json:"folder"`
+	Name   string  `json:"name,omitempty"`
+	Issues []Issue `json:"issues"`
 }
 
 // Secrets are changes of secrets by name. Printing or logging them shows only the names.

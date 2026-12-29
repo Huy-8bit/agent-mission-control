@@ -151,7 +151,7 @@ FROM tasks t JOIN workspaces w ON w.id = t.workspace_id WHERE t.id = $1 AND t.me
 			return err
 		}
 		if workflow != nil {
-			return conflict("This task works in stages. Run its stages.")
+			return conflict(runItsStages)
 		}
 		if ws.ExecutionEnabled != nil && !*ws.ExecutionEnabled {
 			return conflict("Execution is off in the settings of this workspace.")
@@ -160,10 +160,10 @@ FROM tasks t JOIN workspaces w ON w.id = t.workspace_id WHERE t.id = $1 AND t.me
 			cfg = &execConfig{}
 		}
 		if cfg.Provider == "" || cfg.MachineID == nil {
-			return invalidField("exec_config", "Choose a machine and a provider first")
+			return invalidField("exec_config", chooseMachine)
 		}
 		if cfg.Cwd == "" && !chat {
-			return invalidField("exec_config.cwd", "Choose a directory first")
+			return invalidField("exec_config.cwd", chooseFolder)
 		}
 		if res != nil && res.mode != "" {
 			cfg.PermissionMode = res.mode
@@ -277,7 +277,7 @@ VALUES ($1, $2, $3, $4, $5, $6, $7, 'QUEUED', $8, $9, $10, now(), $11)`, id, tas
 	})
 	if err != nil {
 		if e := new(apiError); !errors.As(err, &e) && isUnique(err) {
-			return uuid.Nil, conflict("This task or session already has a queued or running attempt.")
+			return uuid.Nil, conflict(runsAlready)
 		}
 		return uuid.Nil, err
 	}
@@ -368,24 +368,41 @@ func (s *Server) resumeSession(w http.ResponseWriter, r *http.Request) error {
 	if in.MaxDurationSec < 0 || in.MaxDurationSec > 24*3600 {
 		return invalidField("max_duration_sec", "The limit is out of range")
 	}
-	var taskID *uuid.UUID
-	if err := s.pool.QueryRow(r.Context(), `SELECT (SELECT coalesce(t.merged_into, t.id) FROM task_sessions ts JOIN tasks t ON t.id = ts.task_id WHERE ts.session_id = v.id ORDER BY (t.origin = 'inferred'), ts.created_at LIMIT 1)
-FROM sessions v WHERE v.id = $1`, id).Scan(&taskID); err != nil {
+	taskID, err := s.taskToResume(r.Context(), id)
+	if err != nil {
 		return err
 	}
-	if taskID == nil {
-		return conflict("This session has no task. Link it to a task first.")
-	}
-	if err := s.guardMode(r, *taskID, in.PermissionMode); err != nil {
+	if err := s.guardMode(r, taskID, in.PermissionMode); err != nil {
 		return err
 	}
-	ex, err := s.resume(r.Context(), id, *taskID, resumeRequest{prompt: in.Prompt, mode: in.PermissionMode, duration: in.MaxDurationSec, by: who(r.Context()).Name, via: viaOf(r)})
+	ex, err := s.resume(r.Context(), id, taskID, resumeRequest{prompt: in.Prompt, mode: in.PermissionMode, duration: in.MaxDurationSec, by: who(r.Context()).Name, via: viaOf(r)})
 	if err != nil {
 		return err
 	}
 	s.auditRequest(r, "session.resume", "session", id, map[string]any{"execution_id": ex})
 	return s.sendExecution(w, r, 202, ex)
 }
+
+// taskToResume finds the task whose new attempt continues a session.
+func (s *Server) taskToResume(ctx context.Context, session uuid.UUID) (uuid.UUID, error) {
+	var id *uuid.UUID
+	err := s.pool.QueryRow(ctx, `SELECT (SELECT coalesce(t.merged_into, t.id) FROM task_sessions ts JOIN tasks t ON t.id = ts.task_id WHERE ts.session_id = v.id ORDER BY (t.origin = 'inferred'), ts.created_at LIMIT 1)
+FROM sessions v WHERE v.id = $1`, session).Scan(&id)
+	if err == nil && id == nil {
+		err = conflict(sessionAlone)
+	}
+	return deref(id), err
+}
+
+const (
+	sessionAlone  = "This session has no task. Link it to a task first."
+	cannotResume  = "This session cannot be resumed now. It may be running, or its machine does not allow execution."
+	runsAlready   = "This task or session already has a queued or running attempt."
+	cannotCancel  = "This execution cannot be cancelled. It is finished, already being cancelled, or the provider does not support it."
+	runItsStages  = "This task works in stages. Run its stages."
+	chooseMachine = "Choose a machine and a provider first"
+	chooseFolder  = "Choose a directory first"
+)
 
 // resume continues a session as a new attempt of a task.
 func (s *Server) resume(ctx context.Context, session, taskID uuid.UUID, res resumeRequest) (uuid.UUID, error) {
@@ -397,7 +414,7 @@ func (s *Server) resume(ctx context.Context, session, taskID uuid.UUID, res resu
 		return uuid.Nil, err
 	}
 	if !can {
-		return uuid.Nil, conflict("This session cannot be resumed now. It may be running, or its machine does not allow execution.")
+		return uuid.Nil, conflict(cannotResume)
 	}
 	// The session gives the place; other limits of the task stay. What was chosen for another
 	// provider, such as its mode and models, does not go with it.
@@ -420,7 +437,7 @@ func (s *Server) cancelExecution(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	if !can {
-		return conflict("This execution cannot be cancelled. It is finished, already being cancelled, or the provider does not support it.")
+		return conflict(cannotCancel)
 	}
 	if _, err := s.pool.Exec(r.Context(), `UPDATE executions SET cancel_requested_at = now(),
  status = CASE WHEN status = 'QUEUED' THEN 'CANCELLED' ELSE status END, ended_at = CASE WHEN status = 'QUEUED' THEN now() END,
@@ -784,7 +801,7 @@ UPDATE executions SET status = 'DISPATCHED', lease_until = now() + interval '60 
 			spec, err = startStage(ctx, tx, id, spec)
 		}
 		if err == nil {
-			spec, err = givePlugins(ctx, tx, id, spec)
+			spec, err = givePlugins(ctx, tx, id, spec, settings.DataThroughPlugins)
 		}
 		return err
 	})

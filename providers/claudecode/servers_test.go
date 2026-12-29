@@ -72,21 +72,21 @@ func TestPrepareServers(t *testing.T) {
 	}
 }
 
-// A role with a list of tools can look into the knowledge, but gets no tool of a plugin
-// that the list does not name.
+// A role with a list of tools can look into the knowledge and read through plugins, but gets
+// no tool of a plugin that can write and that the list does not name.
 func TestRolesGetKnowledge(t *testing.T) {
 	a := newTest(t)
 	own := []string{"Read", "mcp__amc-plugin-jira__search"}
 	spec := testSpec
 	spec.Agents = []contracts.AgentDef{{Key: "narrow", Description: "d", Prompt: "p", Tools: own[:2:2], ReadOnly: true}, {Key: "all", Description: "d", Prompt: "p"}}
-	plugin := contracts.ToolServer{Name: "amc-plugin-jira", Command: []string{"/opt/amc"}, AllowTools: []string{"get_issue"}}
+	plugin := contracts.ToolServer{Name: "amc-plugin-jira", Command: []string{"/opt/amc"}, AllowTools: []string{"get_issue"}, Reads: []string{"list_issues"}}
 	know := contracts.ToolServer{Name: "amc-knowledge", Command: []string{"/opt/amc"}, AllowTools: []string{"knowledge_search", "knowledge_read"}}
 	for name, c := range map[string]struct {
 		servers []contracts.ToolServer
 		want    []string
 	}{
-		"both":           {[]contracts.ToolServer{plugin, know}, append(slices.Clone(own), "mcp__amc-knowledge__knowledge_search", "mcp__amc-knowledge__knowledge_read")},
-		"only a plugin":  {[]contracts.ToolServer{plugin}, own},
+		"both":           {[]contracts.ToolServer{plugin, know}, append(slices.Clone(own), "mcp__amc-plugin-jira__list_issues", "mcp__amc-knowledge__knowledge_search", "mcp__amc-knowledge__knowledge_read")},
+		"only a plugin":  {[]contracts.ToolServer{plugin}, append(slices.Clone(own), "mcp__amc-plugin-jira__list_issues")},
 		"without either": {nil, own},
 	} {
 		dir := t.TempDir()
@@ -107,5 +107,50 @@ func TestRolesGetKnowledge(t *testing.T) {
 	}
 	if len(spec.Agents[0].Tools) != 2 {
 		t.Error("the list of the caller was changed")
+	}
+}
+
+func TestPrepareGuard(t *testing.T) {
+	if !guards {
+		t.Skip("no sandbox on this system")
+	}
+	a, dir := newTest(t), t.TempDir()
+	hooks := contracts.RunHooks{Command: []string{"amc"}, Dir: dir, Guard: &contracts.NetworkGuard{Hosts: []string{"db.example.com"}}}
+	read := func(spec contracts.ExecSpec) (s struct {
+		Sandbox struct {
+			Enabled     bool  `json:"enabled"`
+			Fail        bool  `json:"failIfUnavailable"`
+			Unsandboxed *bool `json:"allowUnsandboxedCommands"`
+			Auto        *bool `json:"autoAllowBashIfSandboxed"`
+			Network     struct {
+				Denied []string `json:"deniedDomains"`
+			} `json:"network"`
+		} `json:"sandbox"`
+		Permissions struct {
+			Deny []string `json:"deny"`
+		} `json:"permissions"`
+	}) {
+		t.Helper()
+		if _, _, err := a.Prepare(context.Background(), testEnv, spec, hooks); err != nil {
+			t.Fatal(err)
+		}
+		b, _ := os.ReadFile(filepath.Join(dir, "settings.json"))
+		if err := json.Unmarshal(b, &s); err != nil {
+			t.Fatal(err)
+		}
+		return s
+	}
+	s := read(testSpec)
+	if x := s.Sandbox; !x.Enabled || !x.Fail || x.Unsandboxed == nil || *x.Unsandboxed || x.Auto == nil || *x.Auto || !slices.Equal(x.Network.Denied, hooks.Guard.Hosts) {
+		t.Errorf("sandbox: %+v", x)
+	}
+	for _, want := range []string{"WebFetch(domain:db.example.com)", "Bash(*docker*db.example.com*)"} {
+		if !slices.Contains(s.Permissions.Deny, want) {
+			t.Errorf("%s is missing in %q", want, s.Permissions.Deny)
+		}
+	}
+	hooks.Guard = nil
+	if s := read(testSpec); s.Sandbox.Enabled {
+		t.Error("a sandbox without a guard")
 	}
 }

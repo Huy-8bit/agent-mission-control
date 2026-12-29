@@ -330,6 +330,12 @@ SELECT $1, $2, $3, $4, $5, $6, $7, c.id, $8, $9, $10, $11, $12, $13, $14, $15, n
 	return msg, nil
 }
 
+// notGiven selects the messages m that no agent has yet.
+const (
+	notGiven    = `(m.status IN ('QUEUED', 'FAILED') OR m.status = 'SENDING' AND m.given_at IS NULL AND m.mechanism <> 'resume')`
+	messageGone = "This message was sent already."
+)
+
 // deleteMessage takes back a message that no agent has. The record stays, as cancelled.
 func (s *Server) deleteMessage(w http.ResponseWriter, r *http.Request) error {
 	id, err := pathID(r, "id")
@@ -340,12 +346,14 @@ func (s *Server) deleteMessage(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	tag, err := s.pool.Exec(r.Context(), `UPDATE task_messages SET status = 'CANCELLED' WHERE id = $1 AND task_id = $2 AND (status IN ('QUEUED', 'FAILED') OR status = 'SENDING' AND given_at IS NULL AND mechanism <> 'resume')`, msg, id)
-	if err != nil {
+	if err := s.write(r.Context(), func(tx pgx.Tx) error {
+		tag, err := tx.Exec(r.Context(), `UPDATE task_messages m SET status = 'CANCELLED' WHERE id = $1 AND task_id = $2 AND `+notGiven, msg, id)
+		if err == nil && tag.RowsAffected() == 0 {
+			err = conflict(messageGone)
+		}
 		return err
-	}
-	if tag.RowsAffected() == 0 {
-		return conflict("This message was sent already.")
+	}); err != nil {
+		return err
 	}
 	s.auditRequest(r, "task.message_cancel", "task", id, map[string]any{"message_id": msg})
 	s.changed("tasks")

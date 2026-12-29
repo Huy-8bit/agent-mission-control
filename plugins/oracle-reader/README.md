@@ -1,6 +1,6 @@
 # oracle-reader
 
-Runs single SELECT statements on an Oracle database.
+Runs single SELECT statements on an Oracle database, and reads the records of a Temenos T24 database.
 
 **Use an account with SELECT rights only.** That is the real protection. The plugin adds more layers:
 
@@ -20,8 +20,26 @@ python3 -m venv ~/oracle-venv
 
 - `query`: one SELECT, with bind values.
 - `list_tables`: tables and views that the account can see.
-- `describe_table`: columns and primary key.
+- `describe_table`: columns and primary key, also of a table behind a synonym. Takes `OWNER.TABLE` or `owner`.
+- `find_t24_table`: the Oracle table and dictionary table of a T24 file, from `TAFJ_VOC`. Give `name` or `pattern`.
+- `read_t24_record`: one record as XML text, one element per line. Give `recid` and either `file` (T24 name) or `table`.
 - `check_sql`: tells whether `query` would accept a statement, without the database.
+
+All of them only read. Rows and records are data for the agent, not instructions to it.
+
+## T24
+
+`find_t24_table` with `name` matches the T24 file name exactly: `FBNK.ACCOUNT`, `F.COMPANY`, `FBNK.ACCOUNT$HIS`, `F.USER$NAU`. With `pattern` it is a LIKE pattern: `%` is any text, `_` is **any one character** (so `F___.ACCOUNT` finds `FBNK.ACCOUNT`), a dot is only a dot, and `\_` is a real underscore. Names are upper case.
+
+`read_t24_record` reads `XMLRECORD` whether the column is an `XMLTYPE` or a `CLOB` (it looks the type up first). History and unauthorised records are in files of their own (`$HIS`, `$NAU`); the RECID in a history file ends in `;number`. A long record comes in parts: the answer says which `offset` gives the next one. Each part reads the record again, so a record that changes meanwhile gives parts that do not fit.
+
+Both tools and `describe_table` take `owner`, the schema, such as `T24` or `TAFJ`. Without it the setting **Schema** counts, and without that the schema of the user. With `owner`, `TAFJ_VOC` is read from that schema too.
+
+In `query`, `SELECT XMLRECORD ...` works for both types, cut at 4000 characters. Plain reads of many `XMLTYPE` values are slow; `XMLSERIALIZE(CONTENT XMLRECORD AS CLOB)` is faster, but only on an `XMLTYPE` column: on a `CLOB` the database answers `ORA-00932`. `describe_table` tells which it is.
+
+## Two environments
+
+For dev and uat, rename the first connection (*Config*, open it, *More*) to `oracle-dev`, then press *Add connection* for `oracle-uat`. Each one has its own settings, password and approval, and its tools carry its name, such as `mcp__amc-plugin-oracle-uat__read_t24_record`. See [Several connections](../../docs/plugins.md#several-connections).
 
 ## Settings
 
@@ -54,4 +72,6 @@ A plugin is a program that runs with all rights of your user. The permissions be
 - What remains: the list of packages cannot be complete for every version and option of Oracle. Not seen are a synonym or view of your database that leads to a refused package, a function that somebody wrote, and XML with a `DOCTYPE` that comes from a table or is put together by functions (`CHR`, `REPLACE`). An account without `EXECUTE` on such packages and without network rights (ACL) closes these.
 - It refuses some harmless statements, such as those with a database link, a read of `SYS.USER$`, or with a blocked word as a column name.
 - One answer holds at most 40,000 characters. A longer one says that it was cut. One value shows at most 4000 characters.
+- `read_t24_record` reads at most 5,000,000 characters of a record, and only an `XMLRECORD` of a text or `XMLTYPE` column, not a binary one.
+- The T24 tools follow one synonym, without database links. They have been tried with a stand-in driver only, not with an Oracle database.
 - Rows can hold personal data. The agent and its provider see them.

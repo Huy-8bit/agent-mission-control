@@ -40,6 +40,14 @@ var (
 
 const maxRoleModels = 50
 
+// Why a change is refused. The preview of the assistant says the same.
+const (
+	roleKeyTaken      = "Another role has this key"
+	workflowNameTaken = "Another workflow has this name"
+	roleStays         = "This role is built in or used by a workflow, so it stays."
+	workflowStays     = "This workflow is built in, so it stays."
+)
+
 type role struct {
 	ID           uuid.UUID `json:"id"`
 	Key          string    `json:"key"`
@@ -147,9 +155,9 @@ func (s *Server) putRole(w http.ResponseWriter, r *http.Request) error {
 	if err := x.check(); err != nil {
 		return err
 	}
-	if err := saveRole(r.Context(), s.pool, &x); err != nil {
+	if err := s.write(r.Context(), func(tx pgx.Tx) error { return saveRole(r.Context(), tx, &x) }); err != nil {
 		if isUnique(err) {
-			return invalidField("key", "Another role has this key")
+			return invalidField("key", roleKeyTaken)
 		}
 		return err
 	}
@@ -160,11 +168,11 @@ func (s *Server) putRole(w http.ResponseWriter, r *http.Request) error {
 
 func (s *Server) deleteRole(w http.ResponseWriter, r *http.Request) error {
 	return s.deleteFactory(w, r, "role", `DELETE FROM agent_roles r WHERE id = $1 AND NOT builtin AND NOT EXISTS (SELECT 1 FROM workflows w, jsonb_array_elements(w.stages) x WHERE x ->> 'role' = r.key)`,
-		"This role is built in or used by a workflow, so it stays.")
+		roleStays)
 }
 
 func (s *Server) deleteWorkflow(w http.ResponseWriter, r *http.Request) error {
-	return s.deleteFactory(w, r, "workflow", `DELETE FROM workflows WHERE id = $1 AND NOT builtin`, "This workflow is built in, so it stays.")
+	return s.deleteFactory(w, r, "workflow", `DELETE FROM workflows WHERE id = $1 AND NOT builtin`, workflowStays)
 }
 
 func (s *Server) deleteFactory(w http.ResponseWriter, r *http.Request, kind, q, refused string) error {
@@ -172,12 +180,14 @@ func (s *Server) deleteFactory(w http.ResponseWriter, r *http.Request, kind, q, 
 	if err != nil {
 		return err
 	}
-	tag, err := s.pool.Exec(r.Context(), q, id)
-	if err != nil {
+	if err := s.write(r.Context(), func(tx pgx.Tx) error {
+		tag, err := tx.Exec(r.Context(), q, id)
+		if err == nil && tag.RowsAffected() == 0 {
+			err = conflict("%s", refused)
+		}
 		return err
-	}
-	if tag.RowsAffected() == 0 {
-		return conflict("%s", refused)
+	}); err != nil {
+		return err
 	}
 	s.auditRequest(r, kind+".delete", kind, id, nil)
 	s.changed("factory")
@@ -245,9 +255,9 @@ func (s *Server) putWorkflow(w http.ResponseWriter, r *http.Request) error {
 	if err := x.check(roles); err != nil {
 		return err
 	}
-	if err := saveWorkflow(r.Context(), s.pool, id, &x); err != nil {
+	if err := s.write(r.Context(), func(tx pgx.Tx) error { return saveWorkflow(r.Context(), tx, id, &x) }); err != nil {
 		if isUnique(err) {
-			return invalidField("name", "Another workflow has this name")
+			return invalidField("name", workflowNameTaken)
 		}
 		return err
 	}

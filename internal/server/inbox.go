@@ -96,7 +96,10 @@ func (s *Server) dismissInbox(w http.ResponseWriter, r *http.Request) error {
 	if in.Restore {
 		q = `DELETE FROM inbox_dismissed WHERE key = ANY($1) AND $2::text IS NOT NULL`
 	}
-	if _, err := s.pool.Exec(r.Context(), q, in.Keys, who(r.Context()).Name); err != nil {
+	if err := s.write(r.Context(), func(tx pgx.Tx) error {
+		_, err := tx.Exec(r.Context(), q, in.Keys, who(r.Context()).Name)
+		return err
+	}); err != nil {
 		return err
 	}
 	s.auditRequest(r, "inbox.dismiss", "inbox", uuid.Nil, map[string]any{"keys": in.Keys, "restore": in.Restore})
@@ -169,7 +172,7 @@ func (s *Server) bulkTasks(w http.ResponseWriter, r *http.Request) error {
 		return invalidField("action", "This action does not exist")
 	}
 	var n int64
-	if err := pgx.BeginFunc(r.Context(), s.pool, func(tx pgx.Tx) error {
+	if err := s.write(r.Context(), func(tx pgx.Tx) error {
 		args := []any{in.IDs}
 		if in.Action == "project" {
 			args = append(args, in.ProjectID)

@@ -154,6 +154,42 @@ func stagePrompt(ctx context.Context, tx pgx.Tx, id uuid.UUID) (string, error) {
 	return b.String(), err
 }
 
+const (
+	notAStage     = "This is not a stage of the same workflow"
+	notEarlier    = "Choose an earlier stage"
+	stageRuns     = "A stage is running. Stop it or wait for its end first."
+	stageIsClosed = "The conversation of that stage cannot be continued now."
+)
+
+type wayBack struct {
+	name, result    string // of the stage that sends back
+	parent, session uuid.UUID
+}
+
+// wayBack checks that the result of a stage can go to an earlier one now.
+func (s *Server) wayBack(ctx context.Context, id, to uuid.UUID) (b wayBack, err error) {
+	var busy, earlier, can bool
+	err = s.pool.QueryRow(ctx, `SELECT a.stage ->> 'name', left(coalesce(a.result, ''), $3), a.parent_task_id, a.id IN (`+after+`),
+ EXISTS (SELECT 1 FROM tasks t JOIN executions e ON e.task_id = t.id WHERE t.parent_task_id = a.parent_task_id AND t.stage IS NOT NULL AND e.status IN ('DISPATCHED', 'RUNNING'))
+FROM tasks a JOIN tasks b ON b.parent_task_id = a.parent_task_id AND b.stage IS NOT NULL WHERE a.id = $1 AND b.id = $2 AND a.stage IS NOT NULL`, id, to, stageResultLimit).
+		Scan(&b.name, &b.result, &b.parent, &earlier, &busy)
+	switch {
+	case err != nil:
+		return b, refError(err, "to_task_id", notAStage)
+	case !earlier:
+		return b, invalidField("to_task_id", notEarlier)
+	case busy:
+		return b, conflict(stageRuns)
+	}
+	if b.session, err = s.sessionFor(ctx, to, nil); err != nil {
+		return b, err
+	}
+	if err = s.pool.QueryRow(ctx, `SELECT can_resume FROM v_sessions WHERE id = $1`, b.session).Scan(&can); err == nil && !can {
+		err = conflict(stageIsClosed)
+	}
+	return b, err
+}
+
 // sendBack gives the result of a stage to an earlier stage, and queues every stage after
 // that one again.
 func (s *Server) sendBack(w http.ResponseWriter, r *http.Request) error {
@@ -172,36 +208,14 @@ func (s *Server) sendBack(w http.ResponseWriter, r *http.Request) error {
 		return invalidField("text", "The message is too long")
 	}
 	ctx := r.Context()
-	var name, result string
-	var parent uuid.UUID
-	var busy, earlier bool
-	err = s.pool.QueryRow(ctx, `SELECT a.stage ->> 'name', left(coalesce(a.result, ''), $3), a.parent_task_id, a.id IN (`+after+`),
- EXISTS (SELECT 1 FROM tasks t JOIN executions e ON e.task_id = t.id WHERE t.parent_task_id = a.parent_task_id AND t.stage IS NOT NULL AND e.status IN ('DISPATCHED', 'RUNNING'))
-FROM tasks a JOIN tasks b ON b.parent_task_id = a.parent_task_id AND b.stage IS NOT NULL WHERE a.id = $1 AND b.id = $2 AND a.stage IS NOT NULL`, id, in.To, stageResultLimit).
-		Scan(&name, &result, &parent, &earlier, &busy)
+	b, err := s.wayBack(ctx, id, in.To)
 	if err != nil {
-		return refError(err, "to_task_id", "This is not a stage of the same workflow")
+		return err
 	}
-	if !earlier {
-		return invalidField("to_task_id", "Choose an earlier stage")
-	}
-	if busy {
-		return conflict("A stage is running. Stop it or wait for its end first.")
-	}
-	text := "The stage “" + name + "” asks for changes. Its result:\n\n" + result
+	parent, session := b.parent, b.session
+	text := "The stage “" + b.name + "” asks for changes. Its result:\n\n" + b.result
 	if strings.TrimSpace(in.Text) != "" {
 		text += "\n\n# From the person\n\n" + in.Text
-	}
-	session, err := s.sessionFor(ctx, in.To, nil)
-	if err != nil {
-		return err
-	}
-	var can bool
-	if err := s.pool.QueryRow(ctx, `SELECT can_resume FROM v_sessions WHERE id = $1`, session).Scan(&can); err != nil {
-		return err
-	}
-	if !can {
-		return conflict("The conversation of that stage cannot be continued now.")
 	}
 	// Queued later stages would start with old results.
 	rows, err := s.pool.Query(ctx, `UPDATE executions e SET status = 'CANCELLED', ended_at = now(), status_reason = 'An earlier stage runs again' FROM tasks t

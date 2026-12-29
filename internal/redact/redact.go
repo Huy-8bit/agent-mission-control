@@ -24,9 +24,12 @@ const (
 	MaxOutput  = 16 << 10
 	MaxMessage = 16 << 10
 	// MaxResult is for the result of a run. Only an isolated run uses all of it.
-	MaxResult  = 64 << 10
-	MaxPatch   = 32 << 10
-	MaxField   = 4 << 10
+	MaxResult = 64 << 10
+	MaxPatch  = 32 << 10
+	MaxField  = 4 << 10
+	// MaxAsked is for a text in a request for approval. The person has to see all of what they
+	// allow, and the server compares it with what is done. It is maxInput, so nothing is lost before.
+	MaxAsked   = 64 << 10
 	MaxContent = 200 << 10
 	maxSummary = 300
 	// maxInput bounds the text the patterns run on. It is larger than every limit
@@ -309,6 +312,9 @@ func limit(t event.Type, m map[string]any) {
 		result = MaxResult
 	}
 	long := map[string]int{"text": MaxMessage, "content": MaxContent, "patch": MaxPatch, "output_excerpt": MaxOutput, "result": result, "description": MaxMessage}
+	if t == event.ApprovalRequested {
+		long["input"] = MaxAsked
+	}
 	for k, v := range m {
 		n, ok := long[k]
 		if !ok {

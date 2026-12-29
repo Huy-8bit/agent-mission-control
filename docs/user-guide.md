@@ -84,7 +84,8 @@ Below a sent message you see its state, up to *Received by the agent*. *Stop and
 - Ask what runs, what failed and why, or say what to do: create a task, run it, stop it, write to its agent, change the knowledge of a project, create a workspace. It can pass on the files that you gave it.
 - It looks things up without asking. Each change appears as a card with everything it will do; nothing happens before you press *Approve*.
 - It runs on your machine with your Claude plan, so the collector must run. It sees the data of Mission Control and what you attach: no other files, no shell, no web. For work on files it creates a task.
-- It cannot answer the requests of other agents, and it changes no settings of the app. It can change the permission mode of a task, but only after you approved that exact change. It can put a machine to sleep, restart or shut it down, only after you approved that exact call; you can still cancel within 30 seconds.
+- It creates, copies, changes and deletes workflows and agent roles, and changes the settings of the app (retention, limits, notifications). The card shows each value before and after, what uses the thing, and why a call would be refused. Only what you asked for changes. If somebody changed the thing meanwhile, nothing happens and the assistant reads it again. Built in workflows and roles, and roles that a workflow uses, cannot be deleted.
+- It cannot answer requests for approval, change its own permissions, add or approve plugins, handle passwords or tokens, or allow more folders. It can change the permission mode of a task, but only after you approved that exact change. It can put a machine to sleep, restart or shut it down, only after you approved that exact call; you can still cancel within 30 seconds.
 
 ## A run that stopped
 
@@ -184,16 +185,21 @@ Only an admin can export or import. Both are on **Export and import** (`g m`). E
 
 **Never exported or sent to an AI.** Files named like secrets (`.env`, tokens, keys, password and credential files, login information, bot settings, cluster access files, `secrets` files), files whose text holds a secret, hidden folders, links, files that are not text or documents, the instruction files that providers read by themselves (`CLAUDE.md`, `CLAUDE.local.md`, `AGENTS.md`), and package, compose and task files. Each one is listed with its reason. See [security](security.md) for how.
 
-## Plugins
+## Plugins, skills and Config
 
-*Plugins* (`u`) adds tools to your agents, for example reading Jira or a database. Each plugin is installed on one machine.
+*Plugins & skills* (`u`) adds tools and skills to your agents, for example reading Jira or a database.
 
-1. *Add plugin*: upload a zip, or choose a folder on the machine.
-2. Fill in the settings and secrets. A stored secret is never shown again. Optionally tick read-only tools that may run without a question.
-3. *Approve*, and answer the window on that machine. Nothing runs before that. An update or a changed setting needs a new approval.
-4. Switch it on: everywhere, for a workspace or for a project. A project goes before its workspace. A change counts from the next start of an agent.
+1. Copy the folder of the plugin or skill into the plugin folder. The page shows its path.
+2. Restart the tool, or press *Look again*.
+3. *Config* (`d`), a page of its own: open the connection, fill in address and login, and save. A stored secret is never shown again. *Add connection* is for another environment, such as uat.
+4. *Approve*, and answer the window on that machine. Nothing runs before that. Changed files or settings need a new approval.
+5. Switch it on: everywhere, for a workspace or for a project. A project goes before its workspace. A change counts from the next start of an agent.
 
-*Test* starts the tool server once and compares its tools. *Update* imports a new version; *Remove* deletes it with its settings and secrets. Declared permissions are what the author says, not a sandbox. The assistant and Telegram (`/plugins`) can list plugins and, after your yes, switch approved ones on or off; the assistant does not use their tools. Details and writing your own: [plugins.md](plugins.md).
+*Guide* shows how to use a plugin. Agents get the same text by themselves, and the assistant can read it, so you can ask it.
+
+**Skills** are texts that agents follow. *Install a skill* searches skills.sh and SkillsMP, or takes one from a public repository on GitHub, a text that you write, or a folder on the machine. Read it before you approve it. The tab *Skills* shows where each one comes from and switches it on or off; open one to edit, update or remove it.
+
+Agents reach databases and similar systems only through plugins, unless you switch that off in *Settings*, *Execution*. Declared permissions are what the author says, not a sandbox. The assistant and Telegram (`/plugins`) can list plugins and, after your yes, switch approved ones on or off; the assistant does not use their tools. Details and writing your own: [plugins.md](plugins.md).
 
 ## More
 

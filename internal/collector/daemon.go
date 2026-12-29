@@ -51,6 +51,8 @@ type Options struct {
 	// Instructions are names of files that providers read as instructions, also of providers
 	// that are switched off. Knowledge never writes them.
 	Instructions []string
+	// PluginFolder is where people put plugins and skills. Empty: there is none.
+	PluginFolder string
 	// Power puts the machine to sleep or switches it off. Without it the daemon refuses.
 	Power PowerSystem
 	// Zero values mean the normal timing. Tests use shorter ones.
@@ -89,6 +91,7 @@ type Daemon struct {
 	lastError string
 	rss       int64
 	rssAt     time.Time
+	inFolder  *plugin.Folder // the last look at the plugin folder
 
 	sourceMu  sync.Mutex
 	sourceNow *sourceState
@@ -237,6 +240,7 @@ func (d *Daemon) Run(ctx context.Context) error {
 	defer os.Remove(path)
 	d.preparePlugins() // before the first event, so that no secret of a plugin gets out
 	d.runner.recover(ctx)
+	d.scanPlugins() // after the runs of before, which can still use an old version
 	d.repairKnowledge()
 	go func() {
 		for d.runner.cleanFiles(); sleep(ctx, 24*time.Hour); {
@@ -395,6 +399,8 @@ type Health struct {
 	PlanUsage []planUsage `json:"plan_usage,omitempty"`
 	// Power is absent in collectors that are too old for power actions.
 	Power *PowerHealth `json:"power,omitempty"`
+	// Plugins is what the last look at the plugin folder found.
+	Plugins *plugin.Folder `json:"plugin_folder,omitempty"`
 }
 
 type providerState struct {
@@ -438,7 +444,7 @@ func (d *Daemon) Status(ctx context.Context) Heartbeat {
 		RunningExecutions: d.runner.running(), MaxExecutions: rules.MaxConcurrent,
 		ExecutionEnabled: rules.Enabled, AllowedRoots: append([]string{}, rules.AllowedRoots...),
 		Capture: d.cfg.Capture, LastError: d.lastError, AppDir: home, Update: ipc.ReadUpdate(d.state), Source: src, PlanUsage: d.planUsage(),
-		Power: d.powerHealth(),
+		Power: d.powerHealth(), Plugins: d.inFolder,
 	}}
 	d.mu.Unlock()
 	for _, id := range d.order {

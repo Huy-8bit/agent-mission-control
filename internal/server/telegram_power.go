@@ -552,6 +552,9 @@ func (b *telegram) wanted(ctx context.Context, x tgApproval) (string, error) {
 		}
 		return b.exactly(x.Action) + "\n\n⚠️ " + b.say("Không đọc được yêu cầu này, hoặc plugin hay nơi áp dụng không còn. Nên từ chối.", "This request cannot be read, or the plugin or the place is gone. Better refuse it."), nil
 	}
+	if x.changes() != "" {
+		return b.changeWanted(ctx, x), nil
+	}
 	if !x.power() {
 		return b.chosen(x.Tool, x.Input) + b.exactly(x.Action), nil
 	}

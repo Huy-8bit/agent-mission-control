@@ -392,13 +392,28 @@ func TestWholeSystem(t *testing.T) {
 			}
 			return r.Content[0].(*sdk.TextContent).Text, !r.IsError
 		}
-		out, ok := use("create_task", map[string]any{"title": "From the assistant", "description": "say hello", "folder": s.work})
-		if !ok {
+		if out, ok := use("get_overview", nil); !ok {
 			t.Fatal(out)
 		}
+		in := map[string]any{"title": "From the assistant", "description": "say hello", "folder": s.work}
+		if out, ok := use("create_task", in); ok {
+			t.Fatalf("created without the yes of a person: %s", out)
+		}
+		// The simulated assistant asks as a real one does.
+		asks := s.call("POST", "/assistant/conversations", map[string]any{"text": "call tool mission-control.create_task " + js(in)})["id"].(string)
+		ask := s.asked(asks, 20*time.Second)
+		if ask == nil {
+			t.Fatal("it did not ask")
+		}
+		if c := s.preview(ask); c["kind"] != "create" || c["problem"] != nil {
+			t.Errorf("preview: %s", js(c))
+		}
+		s.decide(ask, "approve")
+		s.wait(asks, "COMPLETED")
+		_, out, _ := strings.Cut(execution(s.call("GET", "/tasks/"+asks, nil))["result"].(string), "{")
 		var made struct{ ID string }
-		if err := json.Unmarshal([]byte(out), &made); err != nil {
-			t.Fatal(err)
+		if err := json.NewDecoder(strings.NewReader("{" + out)).Decode(&made); err != nil {
+			t.Fatalf("%s: %v", out, err)
 		}
 		s.eventually("the task to run beside the conversation", func() bool { return execution(s.call("GET", "/tasks/"+made.ID, nil))["status"] == "COMPLETED" })
 		s.call("POST", "/executions/"+x["id"].(string)+"/cancel", nil)
